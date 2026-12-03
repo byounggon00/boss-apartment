@@ -103,6 +103,24 @@ export async function handleApi({ request, env, params }) {
     }
   }
 
+  // 주소 → 좌표 (카카오 로컬 API, 도로명주소 좌표는 보통 건물 주출입구 기준). 결과는 30일 캐시
+  if (route === "geo" && method === "GET") {
+    const q = (url.searchParams.get("q") || "").slice(0, 120);
+    if (!q || !env.KAKAO_REST_KEY) return json({ error: "unavailable" }, 503);
+    const cache = caches.default, ck = new Request(`${url.origin}/api/geo?q=${encodeURIComponent(q)}`);
+    const hit = await cache.match(ck);
+    if (hit) return hit;
+    const r = await fetch(`https://dapi.kakao.com/v2/local/search/address.json?query=${encodeURIComponent(q)}`, {
+      headers: { authorization: `KakaoAK ${env.KAKAO_REST_KEY}` },
+    });
+    if (!r.ok) return json({ error: "kakao", status: r.status }, 502);
+    const d = await r.json(), doc = d.documents && d.documents[0];
+    const p = doc && (doc.road_address || doc);
+    const res = json(p ? { x: +p.x, y: +p.y } : {}, 200, { "cache-control": "public, max-age=2592000" });
+    await cache.put(ck, res.clone());
+    return res;
+  }
+
   // 소셜 로그인
   const m = route.match(/^auth\/(kakao|naver|google)(\/callback)?$/);
   if (m) {

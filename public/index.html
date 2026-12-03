@@ -117,7 +117,7 @@ summary::-webkit-details-marker{display:none}
 <nav class="tabs" id="tabs" aria-label="주요 화면"></nav>
 <div id="ovl"></div>
 <div id="toast" role="status" style="position:fixed;left:50%;bottom:80px;transform:translateX(-50%);max-width:440px;width:calc(100% - 32px);padding:12px 14px;border-radius:12px;background:#eceef0;color:#111214;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:50"></div>
-<script src="/data/core.js"></script>
+<script src="/data/core.js?v=20261203b"></script>
 <script>
 {
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -303,9 +303,9 @@ function vHome(A){
     <h1 style="font-size:28px">${esc(S.dong)} ${isP?"시세":"주거"} 대장</h1>
     <button class="pill" style="flex:none;border-radius:10px;border-color:#4a4f55;font-weight:700;font-size:13px" data-act="mode" aria-pressed="${isP}">${ic("box",16)}${isP?"주거 대장 보기":"시세 대장 보기"}</button></div>
   <button class="score" style="padding:0;overflow:hidden" data-go="score-${c.id}" aria-label="${esc(c.name)} 점수 구성 보기">
-    <div style="position:relative;height:160px">${apt(160,c.id)}<div class="kmap" data-sky="${c.lat},${c.lng}" data-lv="3" style="position:absolute;inset:0;pointer-events:none"></div>
+    <div style="position:relative;height:160px">${apt(160,c.id)}<div class="kmap" data-rv="${c.lat},${c.lng}" data-id="${c.id}" style="position:absolute;inset:0;pointer-events:none"></div>
       <span style="position:absolute;left:10px;top:10px;padding:4px 9px;border-radius:6px;background:var(--or);color:#111214;font-size:12px;font-weight:700">${esc(S.dong)} ${isP?"시세":"주거"} 대장 1위${real?" · 진짜 대장":""}</span>
-      <span class="tagov" style="left:auto;right:10px">카카오맵 스카이뷰</span></div>
+      <span class="tagov" style="left:auto;right:10px;z-index:5">카카오 로드뷰 · 단지 입구</span></div>
     <div style="padding:14px 16px;display:flex;justify-content:space-between;align-items:flex-end;gap:12px">
       <div><div style="font-weight:900;font-size:20px">${esc(c.name)}${rbTag(c)}</div><div class="xs" style="color:var(--mute);margin-top:2px">${c.year}년 · ${c.units.toLocaleString()}세대 · ${esc(c.st)} 도보 ${c.stMin}분</div>
         <div class="num" style="font-size:12px;color:#c3c7cc;margin-top:6px;white-space:normal">${isP?`${EB==null?"":BL[EB]+" "+hiMid(bInfo(c,EB))+" · "}${bn(c,EB)<3?`<b style="color:var(--or2)">거래 ${bn(c,EB)}건</b>`:`거래 ${bn(c,EB)}건`} · 주거 ${H.lr}위`:`${rowLine(H,EB)} · 시세 ${prk(H.pr)}`} · 순위 차 <b style="color:${dCol(H.d)}">${dTxt(H.d)}</b></div></div>
@@ -316,7 +316,7 @@ function vHome(A){
   <section class="grp" style="margin-top:24px"><div class="gh"><h2 style="font-size:18px">${esc(S.dong)} ${isP?"시세":"주거"} Top 10</h2><span class="xs">${n}개 단지 중</span></div>${bandChips(EB)}<div style="margin-top:8px"><button data-act="exr" aria-pressed="${!!S.exR}" style="display:inline-flex;align-items:center;gap:6px;border:0;background:none;padding:0;color:${S.exR?"var(--or2)":"var(--mute)"};font-size:12px;font-weight:700"><span style="width:28px;height:16px;border-radius:8px;background:${S.exR?"var(--or)":"#3a3f45"};position:relative;display:inline-block"><i style="position:absolute;top:2px;left:${S.exR?14:2}px;width:12px;height:12px;border-radius:6px;background:#fff"></i></span>재건축 연한 제외</button></div>
     <div style="margin-top:10px;display:grid;grid-template-columns:22px minmax(0,1fr) 34px 34px 46px;gap:6px;font-size:11px;color:var(--mute)"><span>순위</span><span>단지</span><span style="text-align:right">주거</span><span style="text-align:right">시세</span><span style="text-align:right">순위 차</span></div>
     ${top.map((r,i)=>`<button class="row" style="grid-template-columns:22px minmax(0,1fr) 34px 34px 46px;gap:6px;padding:9px 0" data-go="score-${r.c.id}"><span class="rk ${i?"":"one"}" style="font-size:16px">${i+1}</span>
-      <div style="display:grid;grid-template-columns:40px minmax(0,1fr);gap:10px;align-items:center"><div style="position:relative;width:40px;height:40px;border-radius:8px;overflow:hidden">${apt(40,r.c.id)}<div class="kmap" data-sky="${r.c.lat},${r.c.lng}" data-lv="2" style="position:absolute;inset:0;pointer-events:none"></div></div><div><div class="nm" style="font-size:14px">${esc(r.c.name)}${rbTag(r.c)}</div><div class="xs">${rowLine(r,EB)} · ${r.c.year}년</div></div></div>
+      <div style="display:grid;grid-template-columns:40px minmax(0,1fr);gap:10px;align-items:center"><div style="position:relative;width:40px;height:40px;border-radius:8px;overflow:hidden">${apt(40,r.c.id)}</div><div><div class="nm" style="font-size:14px">${esc(r.c.name)}${rbTag(r.c)}</div><div class="xs">${rowLine(r,EB)} · ${r.c.year}년</div></div></div>
       <span class="num" style="text-align:right;font-weight:700;font-size:14px;${isP?"color:var(--mute)":""}">${isP?r.lr+"위":f1(r.sc.total)}</span><span class="num" style="text-align:right;font-weight:700;font-size:14px;${isP?"":"color:var(--mute)"}">${prk(r.pr)}</span><span style="text-align:right">${vTag(r.d)}</span></button>`).join("")}
     <button class="btn" style="margin-top:10px;width:100%;justify-content:space-between;padding:0 14px;border-color:var(--line);font-weight:500;font-size:14px" data-go="gap"><span>우리 단지가 없나요? 11위 아래는 우리 단지 탭에서</span><span style="color:var(--or2);font-weight:700">›</span></button>
     <div class="xs" style="margin-top:6px">순위 차 = 시세 순위 − 주거 순위. ▲9는 주거 순위보다 시세 순위가 9계단 낮다는 뜻이고, ▼는 그 반대예요. 가격 금액이 아니라 순위 차이예요. 준공 30년 이상은 재건축 기대가 시세에 반영될 수 있어 "재건축 연한"으로 표시하고, 토글로 빼고 볼 수 있어요.</div></section>
@@ -329,7 +329,7 @@ function vScore(A,id){
   const c=CID[id]||rankDong(S.dong)[0].c,R=rankDong(c.dong),mr=R.find(r=>r.c.id===c.id),sc=mr.sc,revs=A[c.id].revs.sort((a,b)=>b.at-a.at).slice(0,3);
   const res=QK.map(([k,n])=>({name:n,...resident(c,A,k)}));
   return `<div class="top"><button class="back" data-back aria-label="뒤로">${ic("back",18)}</button><div class="brand">단지 점수</div><button class="pill" data-act="share">${ic("share",15)}공유</button></div>
-  <div class="hero" style="height:240px;position:relative">${apt(240,c.id)}<div class="kmap" data-rv="${c.lat},${c.lng}" style="position:absolute;inset:0"></div><span class="tagov" style="z-index:5;pointer-events:none">카카오 로드뷰 · 끌어서 둘러보기</span></div>
+  <div class="hero" style="height:240px;position:relative">${apt(240,c.id)}<div class="kmap" data-rv="${c.lat},${c.lng}" data-id="${c.id}" style="position:absolute;inset:0"></div><span class="tagov" style="z-index:5;pointer-events:none">카카오 로드뷰 · 단지 입구 · 끌어서 둘러보기</span></div>
   <div class="pad" style="margin-top:14px"><h1 style="font-size:26px">${esc(c.name)}</h1><div class="s" style="margin-top:4px">${esc(c.dong)} 주거 ${mr.lr}위 · 시세 ${prk(mr.pr)} · ${c.year}년 · ${c.units.toLocaleString()}세대</div>
     <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:14px"><div><div class="s">주거 점수</div><div class="big" style="font-size:64px">${f1(sc.total)}</div></div>
       <div style="text-align:right"><div class="s">순위 차</div>${vTag(mr.d,1)}<div class="xs">주거 ${mr.lr}위 · 시세 ${prk(mr.pr)} · ${pw(c.price)}</div></div></div>
@@ -357,7 +357,7 @@ function vTop(A){
   <div class="pad" style="margin-top:18px"><h1>${curGu()} Top 10</h1><div class="s" style="margin-top:6px">K-apt 등록 ${C.filter(c=>c.gu===curGu()).length}개 단지 · 거래 없는 단지는 시세 순위에서 빠져요</div></div>
   <div class="chips" role="group" aria-label="순위 기준">${TOPT.map(t=>`<button class="chip" data-tab="${t[0]}" aria-pressed="${t[0]===cur[0]}">${t[1]}</button>`).join("")}</div>
   <div class="xs pad" style="margin-top:4px">${cur[2]}</div><div class="pad">${bandChips(effBand(null))}</div><div class="pad" style="margin-top:8px"><button data-act="exr" aria-pressed="${!!S.exR}" style="display:inline-flex;align-items:center;gap:6px;border:0;background:none;padding:0;color:${S.exR?"var(--or2)":"var(--mute)"};font-size:12px;font-weight:700"><span style="width:28px;height:16px;border-radius:8px;background:${S.exR?"var(--or)":"#3a3f45"};position:relative;display:inline-block"><i style="position:absolute;top:2px;left:${S.exR?14:2}px;width:12px;height:12px;border-radius:6px;background:#fff"></i></span>재건축 연한 제외</button></div>
-  <div class="pad" style="margin-top:8px">${L.map((r,i)=>`<button class="row" data-go="score-${r.c.id}"><span class="rk ${i?"":"one"}">${i+1}</span><div style="display:grid;grid-template-columns:40px minmax(0,1fr);gap:10px;align-items:center"><div style="position:relative;width:40px;height:40px;border-radius:8px;overflow:hidden">${apt(40,r.c.id)}<div class="kmap" data-sky="${r.c.lat},${r.c.lng}" data-lv="2" style="position:absolute;inset:0;pointer-events:none"></div></div><div><div class="nm">${esc(r.c.name)}${rbTag(r.c)}</div><div class="xs">${esc(r.meta)}</div></div></div><span class="tot">${r.fmt(r.v)}</span><div class="mini"><i style="width:${Math.abs(r.v)/mx*100}%"></i></div></button>`).join("")}</div>
+  <div class="pad" style="margin-top:8px">${L.map((r,i)=>`<button class="row" data-go="score-${r.c.id}"><span class="rk ${i?"":"one"}">${i+1}</span><div style="display:grid;grid-template-columns:40px minmax(0,1fr);gap:10px;align-items:center"><div style="position:relative;width:40px;height:40px;border-radius:8px;overflow:hidden">${apt(40,r.c.id)}</div><div><div class="nm">${esc(r.c.name)}${rbTag(r.c)}</div><div class="xs">${esc(r.meta)}</div></div></div><span class="tot">${r.fmt(r.v)}</span><div class="mini"><i style="width:${Math.abs(r.v)/mx*100}%"></i></div></button>`).join("")}</div>
   <div class="note" style="background:var(--panel)">11위 아래는 공개하지 않아요. 우리 단지 순위는 <button data-go="gap" style="border:0;background:none;padding:0;color:var(--or2);font-weight:700;font-size:13px">우리 단지</button>에서 볼 수 있어요.</div>${SAMPLE}`;
 }
 
@@ -668,13 +668,26 @@ const API={
 const KJS="2204f000bb111a9fb7f9b3ab8bff0127";
 let kP=null;
 function kakaoReady(){if(kP)return kP;kP=new Promise((res,rej)=>{const sc=document.createElement("script");sc.src=`https://dapi.kakao.com/v2/maps/sdk.js?appkey=${KJS}&autoload=false`;sc.onload=()=>{try{kakao.maps.load(()=>res(kakao))}catch(e){rej(e)}};sc.onerror=rej;document.head.appendChild(sc)});return kP}
+let ADDR=null;const GATE={};
+function gateOf(id){
+  if(GATE[id])return GATE[id];
+  return GATE[id]=(ADDR?Promise.resolve(ADDR):fetch("/data/addr.json?v=20261203c").then(r=>r.json()).then(j=>ADDR=j))
+    .then(A=>A[id]?fetch("/api/geo?q="+encodeURIComponent(A[id])).then(r=>r.ok?r.json():{}):{})
+    .then(g=>g&&g.y?{la:g.y,ln:g.x}:null).catch(()=>null);
+}
+const bearing=(a,b,c,d)=>{const t=Math.atan2((d-b)*Math.cos(a*Math.PI/180),c-a)*180/Math.PI;return (t+360)%360};
 function hydrateMaps(){
   const els=[...document.querySelectorAll(".kmap:not([data-done])")];if(!els.length)return;
   kakaoReady().then(k=>{els.forEach(el=>{if(!el.isConnected)return;el.dataset.done="1";
     const [la,ln]=(el.dataset.sky||el.dataset.rv).split(",").map(Number);if(!la)return;const pos=new k.maps.LatLng(la,ln);
     const sky=()=>{el.innerHTML="";el.style.pointerEvents="none";new k.maps.StaticMap(el,{center:pos,level:+(el.dataset.lv||3),mapTypeId:k.maps.MapTypeId.SKYVIEW})};
-    if(el.dataset.rv){const rv=new k.maps.Roadview(el),cl=new k.maps.RoadviewClient();cl.getNearestPanoId(pos,200,id=>{if(id)rv.setPanoId(id,pos);else sky()})}
-    else sky();
+    if(!el.dataset.rv){sky();return}
+    const rv=new k.maps.Roadview(el),cl=new k.maps.RoadviewClient();
+    const show=(p,r)=>cl.getNearestPanoId(p,r,id=>{if(!id){if(r<200)return show(pos,200);return sky()}
+      rv.setPanoId(id,p);
+      k.maps.event.addListener(rv,"init",()=>{const q=rv.getPosition();rv.setViewpoint({pan:bearing(q.getLat(),q.getLng(),la,ln),tilt:0,zoom:0})});
+    });
+    (el.dataset.id?gateOf(el.dataset.id):Promise.resolve(null)).then(g=>{if(!el.isConnected)return;g?show(new k.maps.LatLng(g.la,g.ln),60):show(pos,200)});
   })}).catch(()=>{});
 }
 /* ---------- 시작 ---------- */
@@ -684,7 +697,7 @@ if(S.dong&&!DONGS.includes(S.dong))S.dong=null;
 render();
 (async()=>{
   const u=await API.me();db=API;if(u&&u.uid){me=u.uid;S.logged=u.provider;ls.set("dj2-login",u.provider)}else{me=null;S.logged=null;ls.set("dj2-login","")}
-  fetch("/data/tr.json").then(r=>r.json()).then(j=>{TR=j;render()}).catch(()=>{});
+  fetch("/data/tr.json?v=20261203b").then(r=>r.json()).then(j=>{TR=j;render()}).catch(()=>{});
   if(!db)return;
   db.collection("ratings").onSnapshot(snap=>{const n={};snap.docs.forEach(d=>{if(d.exists)n[d.id]=d.data()});docs=n;
     if(S.screen==="rate"&&S.draft&&!S.draft.cid&&mine().home)S.draft=fromMine();
