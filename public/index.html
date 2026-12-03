@@ -329,7 +329,7 @@ function vScore(A,id){
   const c=CID[id]||rankDong(S.dong)[0].c,R=rankDong(c.dong),mr=R.find(r=>r.c.id===c.id),sc=mr.sc,revs=A[c.id].revs.sort((a,b)=>b.at-a.at).slice(0,3);
   const res=QK.map(([k,n])=>({name:n,...resident(c,A,k)}));
   return `<div class="top"><button class="back" data-back aria-label="뒤로">${ic("back",18)}</button><div class="brand">단지 점수</div><button class="pill" data-act="share">${ic("share",15)}공유</button></div>
-  <div class="hero" style="height:240px;position:relative">${apt(240,c.id)}<div class="kmap" data-rv="${c.lat},${c.lng}" data-id="${c.id}" style="position:absolute;inset:0"></div><span class="tagov" style="z-index:5;pointer-events:none">카카오 로드뷰 · 단지 입구 · 끌어서 둘러보기</span></div>
+  <div class="hero" style="height:240px;position:relative">${apt(240,c.id)}<div class="kmap" data-rv="${c.lat},${c.lng}" data-id="${c.id}" style="position:absolute;inset:0"></div><span class="tagov" style="z-index:5;pointer-events:none">로드뷰 · 끌어서 둘러보기</span><div style="position:absolute;top:10px;left:10px;z-index:6;display:flex;gap:6px"><button class="pill" data-act="nextview" data-id="${c.id}" style="min-height:32px;font-size:12px;background:rgba(17,18,20,.8)">다른 각도 ▸</button>${isAdmin()?`<button class="pill" data-act="saveview" data-id="${c.id}" style="min-height:32px;font-size:12px;background:var(--or);color:#111214;border-color:var(--or)">대표로 지정</button>`:""}</div></div>
   <div class="pad" style="margin-top:14px"><h1 style="font-size:26px">${esc(c.name)}</h1><div class="s" style="margin-top:4px">${esc(c.dong)} 주거 ${mr.lr}위 · 시세 ${prk(mr.pr)} · ${c.year}년 · ${c.units.toLocaleString()}세대</div>
     <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:14px"><div><div class="s">주거 점수</div><div class="big" style="font-size:64px">${f1(sc.total)}</div></div>
       <div style="text-align:right"><div class="s">순위 차</div>${vTag(mr.d,1)}<div class="xs">주거 ${mr.lr}위 · 시세 ${prk(mr.pr)} · ${pw(c.price)}</div></div></div>
@@ -626,6 +626,10 @@ document.addEventListener("click",async e=>{
   if(ds.dong){S.pickGu=null;S.allDong=false;S.allGu=false;S.dong=ds.dong;ls.set("dj2-dong",ds.dong);S.sel=null;S.onbStep=0;go("home");return}
   if(ds.login){location.href="/api/auth/"+ds.login+"?next="+encodeURIComponent(location.hash||"#home");return}
   if(ds.band!==undefined&&e.target.closest("[data-band]")){S.band=ds.band===""?null:+ds.band;ls.set("dj2-band",ds.band);render();return}
+  if(ds.act==="nextview"){const el=rvEl(ds.id);if(el&&el._next)el._next();return}
+  if(ds.act==="saveview"){const el=rvEl(ds.id);if(!el||!el._rv)return;const r=el._rv,vp=r.getViewpoint();
+    fetch("/api/views/"+ds.id,{method:"PUT",headers:{"content-type":"application/json","x-admin-key":ls.get("dj2-admin")},body:JSON.stringify({pano:r.getPanoId(),pan:vp.pan,tilt:vp.tilt,zoom:vp.zoom})})
+      .then(x=>{if(x.ok){VIEWS[ds.id]=[r.getPanoId(),vp.pan,vp.tilt,vp.zoom];toast("대표 각도로 저장했어요")}else toast(x.status===403?"운영자 키가 맞지 않아요":"저장하지 못했어요")});return}
   if(ds.act==="allgu"){S.allGu=!S.allGu;render();return}
   if(ds.act==="alldong"){S.allDong=!S.allDong;render();return}
   if(ds.act==="exr"){S.exR=!S.exR;ls.set("dj2-exr",S.exR?"1":"0");render();return}
@@ -678,22 +682,34 @@ function gateOf(id){
     .then(g=>g&&g.y?{la:g.y,ln:g.x}:null).catch(()=>null);
 }
 const bearing=(a,b,c,d)=>{const t=Math.atan2((d-b)*Math.cos(a*Math.PI/180),c-a)*180/Math.PI;return (t+360)%360};
+let VIEWS=null;const viewsP=fetch("/api/views").then(r=>r.ok?r.json():{}).catch(()=>({})).then(v=>VIEWS=v);
+const isAdmin=()=>!!ls.get("dj2-admin");
+const ring=(la,ln,m,deg)=>[la+m/111000*Math.cos(deg*Math.PI/180),ln+m/(88200)*Math.sin(deg*Math.PI/180)];
 function hydrateMaps(){
   const els=[...document.querySelectorAll(".kmap:not([data-done])")];if(!els.length)return;
-  kakaoReady().then(k=>{els.forEach(el=>{if(!el.isConnected)return;el.dataset.done="1";
+  Promise.all([kakaoReady(),viewsP]).then(([k])=>{els.forEach(el=>{if(!el.isConnected)return;el.dataset.done="1";
     const [la,ln]=(el.dataset.sky||el.dataset.rv).split(",").map(Number);if(!la)return;const pos=new k.maps.LatLng(la,ln);
     const sky=()=>{el.innerHTML="";el.style.pointerEvents="none";new k.maps.StaticMap(el,{center:pos,level:+(el.dataset.lv||3),mapTypeId:k.maps.MapTypeId.SKYVIEW})};
     if(!el.dataset.rv){sky();return}
-    const rv=new k.maps.Roadview(el),cl=new k.maps.RoadviewClient();
-    const show=(p,r)=>cl.getNearestPanoId(p,r,id=>{if(!id){if(r<200)return show(pos,200);return sky()}
-      let ok=false;const to=setTimeout(()=>{if(!ok&&el.isConnected)sky()},6000);
-      k.maps.event.addListener(rv,"init",()=>{ok=true;clearTimeout(to);rv.relayout();const q=rv.getPosition();rv.setViewpoint({pan:bearing(q.getLat(),q.getLng(),la,ln),tilt:0,zoom:-1})});
-      rv.setPanoId(id,p);
-    });
-    (el.dataset.id?gateOf(el.dataset.id):Promise.resolve(null)).then(g=>{if(!el.isConnected)return;g?show(new k.maps.LatLng(g.la,g.ln),60):show(pos,200)});
+    const rv=new k.maps.Roadview(el),cl=new k.maps.RoadviewClient(),id=el.dataset.id;
+    el._rv=rv;el._seen=new Set();el._k=0;el._vp=null;
+    let first=true;const to=setTimeout(()=>{if(first&&el.isConnected)sky()},7000);
+    k.maps.event.addListener(rv,"init",()=>{first=false;clearTimeout(to);rv.relayout();
+      if(el._vp){rv.setViewpoint(el._vp);el._vp=null;return}
+      const q=rv.getPosition();rv.setViewpoint({pan:bearing(q.getLat(),q.getLng(),la,ln),tilt:0,zoom:-1})});
+    // 후보 지점: 입구 → 단지 중심 → 둘레 110m 6곳
+    el._go=(pt,r,next)=>cl.getNearestPanoId(new k.maps.LatLng(pt[0],pt[1]),r,p=>{if(p&&!el._seen.has(p)){el._seen.add(p);rv.setPanoId(p,pos)}else next&&next()});
+    el._cands=g=>[...(g?[[g.la,g.ln,60]]:[]),[la,ln,150],...[0,60,120,180,240,300].map(d=>[...ring(la,ln,110,d),50])];
+    el._next=()=>{const C=el._cands(el._gate);const step=()=>{if(el._k>=C.length){el._k=0;el._seen.clear();toast("처음 각도로 돌아가요");}const c=C[el._k++];el._go([c[0],c[1]],c[2],step)};step()};
+    const v=VIEWS&&VIEWS[id];
+    gateOf(id).then(g=>{el._gate=g;if(!el.isConnected)return;
+      if(v){el._vp={pan:v[1],tilt:v[2],zoom:v[3]};el._seen.add(v[0]);rv.setPanoId(v[0],pos)}
+      else{const C=el._cands(g);const step=()=>{if(el._k>=C.length)return sky();const c=C[el._k++];el._go([c[0],c[1]],c[2],step)};step()}});
   })}).catch(()=>{});
 }
+function rvEl(id){return document.querySelector(`.kmap[data-id="${id}"]`)}
 /* ---------- 시작 ---------- */
+if(location.hash.startsWith("#admin=")){const k=decodeURIComponent(location.hash.slice(7));if(k==="off")ls.set("dj2-admin","");else ls.set("dj2-admin",k);try{history.replaceState(null,"","#home")}catch(e){}}
 if(S.logged==="")S.logged=null;
 {const h=location.hash.slice(1);if(VALID.test(h)&&h!=="onboard"){S.screen=h;if(!S.dong){S.dong="길음동"}}}
 if(S.dong&&!DONGS.includes(S.dong))S.dong=null;

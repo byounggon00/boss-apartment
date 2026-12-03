@@ -103,6 +103,33 @@ export async function handleApi({ request, env, params }) {
     }
   }
 
+  // 단지 대표 로드뷰 각도 (운영자가 지정)
+  if (route === "views" || route.startsWith("views/")) {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS views (cid TEXT PRIMARY KEY, pano INTEGER, pan REAL, tilt REAL, zoom REAL, updated INTEGER)").run();
+    if (route === "views" && method === "GET") {
+      const { results } = await env.DB.prepare("SELECT cid, pano, pan, tilt, zoom FROM views").all();
+      const o = {};
+      for (const r of results) o[r.cid] = [r.pano, r.pan, r.tilt, r.zoom];
+      return json(o, 200, { "cache-control": "public, max-age=60" });
+    }
+    const cid = route.slice(6);
+    if (!/^[A-Za-z0-9]{4,20}$/.test(cid)) return json({ error: "bad id" }, 400);
+    if (!env.ADMIN_KEY || request.headers.get("x-admin-key") !== env.ADMIN_KEY) return json({ error: "admin only" }, 403);
+    if (method === "DELETE") {
+      await env.DB.prepare("DELETE FROM views WHERE cid = ?").bind(cid).run();
+      return json({ ok: true });
+    }
+    if (method === "PUT") {
+      let d;
+      try { d = await request.json(); } catch { return json({ error: "bad json" }, 400); }
+      const n = (v) => (typeof v === "number" && isFinite(v) ? v : 0);
+      if (!d.pano) return json({ error: "pano" }, 400);
+      await env.DB.prepare("INSERT INTO views (cid, pano, pan, tilt, zoom, updated) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(cid) DO UPDATE SET pano=excluded.pano, pan=excluded.pan, tilt=excluded.tilt, zoom=excluded.zoom, updated=excluded.updated")
+        .bind(cid, Math.round(n(d.pano)), n(d.pan), n(d.tilt), n(d.zoom), Date.now()).run();
+      return json({ ok: true });
+    }
+  }
+
   // 주소 → 좌표 (카카오 로컬 API, 도로명주소 좌표는 보통 건물 주출입구 기준). 결과는 30일 캐시
   if (route === "geo" && method === "GET") {
     const q = (url.searchParams.get("q") || "").slice(0, 120);
