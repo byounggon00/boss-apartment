@@ -239,7 +239,7 @@ function topGu(tab,A){
     else if(tab==="like"){v=part(c,A).like;fmt=y=>y+"명"}
     else {const a=A[c.id].ten,avg=(c.tenAvg*c.tenN+a.sum+3.5*5)/(c.tenN+a.n+5);v=avg;fmt=y=>f1(y)+"점";meta=`${c.dong} · 세입자 ${Math.round(c.tenN+a.n*2)}명`}
     return {c,v,meta,fmt};
-  }).sort((a,b)=>b.v-a.v).slice(0,10);
+  }).sort((a,b)=>b.v-a.v).slice(0,S.allGu?99999:10);
 }
 /* ---------- 그림 ---------- */
 let svgN=0;
@@ -292,7 +292,7 @@ function scatter(hiIds){
 }
 function vHome(A){
   const EB=effBand(S.dong),R=rankDong(S.dong,S.exR,EB),isP=S.mode==="price",LR=R[0],PR=R.find(r=>r.pr===1)||R[0],H=isP?PR:LR,c=H.c,sc=H.sc;
-  const list=isP?[...R].sort((a,b)=>(a.pr??1e9)-(b.pr??1e9)):R,top=list.slice(0,10),n=R.length;
+  const list=isP?[...R].sort((a,b)=>(a.pr??1e9)-(b.pr??1e9)):R,top=list.slice(0,S.allDong?999:10),n=R.length;
   const real=LR===PR;
   const under=R.filter(r=>r.d>=3&&r.c.n>=5).sort((a,b)=>b.d-a.d||a.lr-b.lr).slice(0,3);
   return `<div class="top"><div class="brand">대장 아파트</div>
@@ -313,12 +313,12 @@ function vHome(A){
     <div style="padding:0 16px 14px">${pillars(sc)}<div class="xs" style="margin-top:6px">단지 = 연식 · 세대수 · 커뮤니티 시설 · 주차 · 브랜드</div></div></button>
   </div>
   ${partBlock(c,A)}
-  <section class="grp" style="margin-top:24px"><div class="gh"><h2 style="font-size:18px">${esc(S.dong)} ${isP?"시세":"주거"} Top 10</h2><span class="xs">${n}개 단지 중</span></div>${bandChips(EB)}<div style="margin-top:8px"><button data-act="exr" aria-pressed="${!!S.exR}" style="display:inline-flex;align-items:center;gap:6px;border:0;background:none;padding:0;color:${S.exR?"var(--or2)":"var(--mute)"};font-size:12px;font-weight:700"><span style="width:28px;height:16px;border-radius:8px;background:${S.exR?"var(--or)":"#3a3f45"};position:relative;display:inline-block"><i style="position:absolute;top:2px;left:${S.exR?14:2}px;width:12px;height:12px;border-radius:6px;background:#fff"></i></span>재건축 연한 제외</button></div>
+  <section class="grp" style="margin-top:24px"><div class="gh"><h2 style="font-size:18px">${esc(S.dong)} ${isP?"시세":"주거"} ${S.allDong?"전체":"Top 10"}</h2><span class="xs">${n}개 단지 중</span></div>${bandChips(EB)}<div style="margin-top:8px"><button data-act="exr" aria-pressed="${!!S.exR}" style="display:inline-flex;align-items:center;gap:6px;border:0;background:none;padding:0;color:${S.exR?"var(--or2)":"var(--mute)"};font-size:12px;font-weight:700"><span style="width:28px;height:16px;border-radius:8px;background:${S.exR?"var(--or)":"#3a3f45"};position:relative;display:inline-block"><i style="position:absolute;top:2px;left:${S.exR?14:2}px;width:12px;height:12px;border-radius:6px;background:#fff"></i></span>재건축 연한 제외</button></div>
     <div style="margin-top:10px;display:grid;grid-template-columns:22px minmax(0,1fr) 34px 34px 46px;gap:6px;font-size:11px;color:var(--mute)"><span>순위</span><span>단지</span><span style="text-align:right">주거</span><span style="text-align:right">시세</span><span style="text-align:right">순위 차</span></div>
     ${top.map((r,i)=>`<button class="row" style="grid-template-columns:22px minmax(0,1fr) 34px 34px 46px;gap:6px;padding:9px 0" data-go="score-${r.c.id}"><span class="rk ${i?"":"one"}" style="font-size:16px">${i+1}</span>
       <div style="display:grid;grid-template-columns:minmax(0,1fr);gap:0;align-items:center"><div style="display:none">${apt(40,r.c.id)}</div><div><div class="nm" style="font-size:14px">${esc(r.c.name)}${rbTag(r.c)}</div><div class="xs">${rowLine(r,EB)} · ${r.c.year}년</div></div></div>
       <span class="num" style="text-align:right;font-weight:700;font-size:14px;${isP?"color:var(--mute)":""}">${isP?r.lr+"위":f1(r.sc.total)}</span><span class="num" style="text-align:right;font-weight:700;font-size:14px;${isP?"":"color:var(--mute)"}">${prk(r.pr)}</span><span style="text-align:right">${vTag(r.d)}</span></button>`).join("")}
-    <button class="btn" style="margin-top:10px;width:100%;justify-content:space-between;padding:0 14px;border-color:var(--line);font-weight:500;font-size:14px" data-go="gap"><span>우리 단지가 없나요? 11위 아래는 우리 단지 탭에서</span><span style="color:var(--or2);font-weight:700">›</span></button>
+    ${n>10?`<button class="btn" data-act="alldong" style="margin-top:10px;width:100%;justify-content:center;border-color:var(--line);font-size:14px">${S.allDong?"Top 10만 보기 ▴":`${esc(S.dong)} 전체 ${n}개 단지 보기 ▾`}</button>`:""}
     <div class="xs" style="margin-top:6px">순위 차 = 시세 순위 − 주거 순위. ▲9는 주거 순위보다 시세 순위가 9계단 낮다는 뜻이고, ▼는 그 반대예요. 가격 금액이 아니라 순위 차이예요. 준공 30년 이상은 재건축 기대가 시세에 반영될 수 있어 "재건축 연한"으로 표시하고, 토글로 빼고 볼 수 있어요.</div></section>
   <section class="grp"><div class="gh"><h2>${esc(S.dong)} 주거 대비 저평가</h2><button data-go="top10" data-tabset="under" style="border:0;background:none;color:var(--or2);font-weight:700;font-size:13px">${curGu()} 전체 ›</button></div>
     <div class="xs" style="margin-top:2px">주거 순위보다 시세 순위가 낮은 단지 · 최근 1년 거래 5건 이상</div>
@@ -354,11 +354,11 @@ function vScore(A,id){
 function vTop(A){
   const cur=TOPT.find(t=>t[0]===S.tab)||TOPT[0],L=topGu(cur[0],A),mx=Math.max(...L.map(r=>Math.abs(r.v)));
   return `<div class="top"><button class="back" data-back aria-label="뒤로">${ic("back",18)}</button><div class="brand">대장 아파트</div></div>
-  <div class="pad" style="margin-top:18px"><h1>${curGu()} Top 10</h1><div class="s" style="margin-top:6px">K-apt 등록 ${C.filter(c=>c.gu===curGu()).length}개 단지 · 거래 없는 단지는 시세 순위에서 빠져요</div></div>
+  <div class="pad" style="margin-top:18px"><h1>${curGu()} ${S.allGu?"전체 순위":"Top 10"}</h1><div class="s" style="margin-top:6px">K-apt 등록 ${C.filter(c=>c.gu===curGu()).length}개 단지 · 거래 없는 단지는 시세 순위에서 빠져요</div></div>
   <div class="chips" role="group" aria-label="순위 기준">${TOPT.map(t=>`<button class="chip" data-tab="${t[0]}" aria-pressed="${t[0]===cur[0]}">${t[1]}</button>`).join("")}</div>
   <div class="xs pad" style="margin-top:4px">${cur[2]}</div><div class="pad">${bandChips(effBand(null))}</div><div class="pad" style="margin-top:8px"><button data-act="exr" aria-pressed="${!!S.exR}" style="display:inline-flex;align-items:center;gap:6px;border:0;background:none;padding:0;color:${S.exR?"var(--or2)":"var(--mute)"};font-size:12px;font-weight:700"><span style="width:28px;height:16px;border-radius:8px;background:${S.exR?"var(--or)":"#3a3f45"};position:relative;display:inline-block"><i style="position:absolute;top:2px;left:${S.exR?14:2}px;width:12px;height:12px;border-radius:6px;background:#fff"></i></span>재건축 연한 제외</button></div>
   <div class="pad" style="margin-top:8px">${L.map((r,i)=>`<button class="row" data-go="score-${r.c.id}"><span class="rk ${i?"":"one"}">${i+1}</span><div style="display:grid;grid-template-columns:minmax(0,1fr);gap:0;align-items:center"><div style="display:none">${apt(40,r.c.id)}</div><div><div class="nm">${esc(r.c.name)}${rbTag(r.c)}</div><div class="xs">${esc(r.meta)}</div></div></div><span class="tot">${r.fmt(r.v)}</span><div class="mini"><i style="width:${Math.abs(r.v)/mx*100}%"></i></div></button>`).join("")}</div>
-  <div class="note" style="background:var(--panel)">11위 아래는 공개하지 않아요. 우리 단지 순위는 <button data-go="gap" style="border:0;background:none;padding:0;color:var(--or2);font-weight:700;font-size:13px">우리 단지</button>에서 볼 수 있어요.</div>${SAMPLE}`;
+  <div class="pad"><button class="btn" data-act="allgu" style="margin-top:12px;width:100%;justify-content:center;border-color:var(--line);font-size:14px">${S.allGu?"Top 10만 보기 ▴":`${curGu()} 전체 ${C.filter(c=>c.gu===curGu()&&!(S.exR&&c.rb)).length.toLocaleString()}개 단지 순위 보기 ▾`}</button></div>${SAMPLE}`;
 }
 
 
@@ -623,9 +623,11 @@ document.addEventListener("click",async e=>{
   if(ds.fac){const f=S.draft.facs,i=f.indexOf(ds.fac);i<0?f.push(ds.fac):f.splice(i,1);render();return}
   if(ds.fit){const [k,v]=ds.fit.split(":");S.fit[k]=v==="null"?null:k==="kid"?v:+v;saveFit();render();return}
   if(ds.pgu){S.pickGu=ds.pgu;render();return}
-  if(ds.dong){S.pickGu=null;S.dong=ds.dong;ls.set("dj2-dong",ds.dong);S.sel=null;S.onbStep=0;go("home");return}
+  if(ds.dong){S.pickGu=null;S.allDong=false;S.allGu=false;S.dong=ds.dong;ls.set("dj2-dong",ds.dong);S.sel=null;S.onbStep=0;go("home");return}
   if(ds.login){location.href="/api/auth/"+ds.login+"?next="+encodeURIComponent(location.hash||"#home");return}
   if(ds.band!==undefined&&e.target.closest("[data-band]")){S.band=ds.band===""?null:+ds.band;ls.set("dj2-band",ds.band);render();return}
+  if(ds.act==="allgu"){S.allGu=!S.allGu;render();return}
+  if(ds.act==="alldong"){S.allDong=!S.allDong;render();return}
   if(ds.act==="exr"){S.exR=!S.exR;ls.set("dj2-exr",S.exR?"1":"0");render();return}
   switch(ds.act){
     case "geo":
@@ -685,7 +687,7 @@ function hydrateMaps(){
     const rv=new k.maps.Roadview(el),cl=new k.maps.RoadviewClient();
     const show=(p,r)=>cl.getNearestPanoId(p,r,id=>{if(!id){if(r<200)return show(pos,200);return sky()}
       let ok=false;const to=setTimeout(()=>{if(!ok&&el.isConnected)sky()},6000);
-      k.maps.event.addListener(rv,"init",()=>{ok=true;clearTimeout(to);rv.relayout();const q=rv.getPosition();rv.setViewpoint({pan:bearing(q.getLat(),q.getLng(),la,ln),tilt:0,zoom:0})});
+      k.maps.event.addListener(rv,"init",()=>{ok=true;clearTimeout(to);rv.relayout();const q=rv.getPosition();rv.setViewpoint({pan:bearing(q.getLat(),q.getLng(),la,ln),tilt:0,zoom:-1})});
       rv.setPanoId(id,p);
     });
     (el.dataset.id?gateOf(el.dataset.id):Promise.resolve(null)).then(g=>{if(!el.isConnected)return;g?show(new k.maps.LatLng(g.la,g.ln),60):show(pos,200)});
