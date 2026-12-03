@@ -1,0 +1,146 @@
+// 대장 아파트 API — Cloudflare Pages Functions + D1
+// 경로: /api/me, /api/ratings (GET·PUT), /api/logout, /api/auth/:provider, /api/auth/:provider/callback
+
+const PROVIDERS = {
+  kakao: {
+    auth: "https://kauth.kakao.com/oauth/authorize",
+    token: "https://kauth.kakao.com/oauth/token",
+    profile: "https://kapi.kakao.com/v2/user/me",
+    id: (p) => p.id,
+    idKey: "KAKAO_CLIENT_ID", secretKey: "KAKAO_CLIENT_SECRET",
+    scope: "",
+  },
+  naver: {
+    auth: "https://nid.naver.com/oauth2.0/authorize",
+    token: "https://nid.naver.com/oauth2.0/token",
+    profile: "https://openapi.naver.com/v1/nid/me",
+    id: (p) => p.response && p.response.id,
+    idKey: "NAVER_CLIENT_ID", secretKey: "NAVER_CLIENT_SECRET",
+    scope: "",
+  },
+  google: {
+    auth: "https://accounts.google.com/o/oauth2/v2/auth",
+    token: "https://oauth2.googleapis.com/token",
+    profile: "https://openidconnect.googleapis.com/v1/userinfo",
+    id: (p) => p.sub,
+    idKey: "GOOGLE_CLIENT_ID", secretKey: "GOOGLE_CLIENT_SECRET",
+    scope: "openid",
+  },
+};
+
+const json = (d, status = 200, headers = {}) =>
+  new Response(JSON.stringify(d), { status, headers: { "content-type": "application/json; charset=utf-8", ...headers } });
+
+const rid = (n = 16) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, "0")).join("");
+
+function cookie(req, name) {
+  const m = (req.headers.get("cookie") || "").match(new RegExp("(?:^|; )" + name + "=([^;]+)"));
+  return m ? decodeURIComponent(m[1]) : null;
+}
+const setCookie = (name, val, maxAge) =>
+  `${name}=${encodeURIComponent(val)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`;
+
+async function session(env, req) {
+  const sid = cookie(req, "sid");
+  if (!sid) return null;
+  return await env.DB.prepare(
+    "SELECT u.uid, u.provider FROM sessions s JOIN users u ON u.uid = s.uid WHERE s.sid = ? AND s.expires > ?"
+  ).bind(sid, Date.now()).first();
+}
+
+async function login(env, provider, pid, next) {
+  let u = await env.DB.prepare("SELECT uid FROM users WHERE provider = ? AND pid = ?").bind(provider, String(pid)).first();
+  if (!u) {
+    u = { uid: rid(8) };
+    await env.DB.prepare("INSERT INTO users (uid, provider, pid, created) VALUES (?, ?, ?, ?)")
+      .bind(u.uid, provider, String(pid), Date.now()).run();
+  }
+  const sid = rid(24), days = 60;
+  await env.DB.prepare("INSERT INTO sessions (sid, uid, expires) VALUES (?, ?, ?)")
+    .bind(sid, u.uid, Date.now() + days * 864e5).run();
+  return new Response(null, {
+    status: 302,
+    headers: { location: "/" + (next && next.startsWith("#") ? next : "#home"), "set-cookie": setCookie("sid", sid, days * 86400) },
+  });
+}
+
+export async function onRequest({ request, env, params }) {
+  const url = new URL(request.url);
+  const route = (params.route || []).join("/");
+  const method = request.method;
+
+  // 내 정보
+  if (route === "me") {
+    const s = await session(env, request);
+    return json(s ? { uid: s.uid, provider: s.provider } : {});
+  }
+
+  // 로그아웃
+  if (route === "logout" && method === "POST") {
+    const sid = cookie(request, "sid");
+    if (sid) await env.DB.prepare("DELETE FROM sessions WHERE sid = ?").bind(sid).run();
+    return json({ ok: true }, 200, { "set-cookie": setCookie("sid", "", 0) });
+  }
+
+  // 참여 데이터 (관심·임장·가격 투표·주민 평가)
+  if (route === "ratings") {
+    if (method === "GET") {
+      const { results } = await env.DB.prepare("SELECT uid, data FROM ratings ORDER BY updated DESC LIMIT 5000").all();
+      return json({ docs: results.map((r) => ({ id: r.uid, data: JSON.parse(r.data) })) }, 200, { "cache-control": "no-store" });
+    }
+    if (method === "PUT") {
+      const s = await session(env, request);
+      if (!s) return json({ error: "login" }, 401);
+      const body = await request.text();
+      if (body.length > 30000) return json({ error: "too large" }, 413);
+      let d;
+      try { d = JSON.parse(body); } catch { return json({ error: "bad json" }, 400); }
+      if (typeof d !== "object" || Array.isArray(d)) return json({ error: "bad shape" }, 400);
+      await env.DB.prepare(
+        "INSERT INTO ratings (uid, data, updated) VALUES (?, ?, ?) ON CONFLICT(uid) DO UPDATE SET data = excluded.data, updated = excluded.updated"
+      ).bind(s.uid, JSON.stringify(d), Date.now()).run();
+      return json({ ok: true });
+    }
+  }
+
+  // 소셜 로그인
+  const m = route.match(/^auth\/(kakao|naver|google)(\/callback)?$/);
+  if (m) {
+    const name = m[1], P = PROVIDERS[name], cb = !!m[2];
+    const clientId = env[P.idKey], secret = env[P.secretKey];
+    const redirect = `${url.origin}/api/auth/${name}/callback`;
+
+    // 키가 아직 없으면 테스트용 임시 계정으로 로그인 (배포 전 확인용)
+    if (!clientId) {
+      if (env.ALLOW_GUEST !== "1") return json({ error: `${name} 로그인 키가 설정되지 않았어요` }, 503);
+      return login(env, "guest", rid(8), url.searchParams.get("next"));
+    }
+
+    if (!cb) {
+      const state = rid(12);
+      const q = new URLSearchParams({ response_type: "code", client_id: clientId, redirect_uri: redirect, state });
+      if (P.scope) q.set("scope", P.scope);
+      return new Response(null, {
+        status: 302,
+        headers: [
+          ["location", `${P.auth}?${q}`],
+          ["set-cookie", setCookie("oauth_state", state, 600)],
+          ["set-cookie", setCookie("oauth_next", url.searchParams.get("next") || "#home", 600)],
+        ],
+      });
+    }
+
+    const code = url.searchParams.get("code"), state = url.searchParams.get("state");
+    if (!code || !state || state !== cookie(request, "oauth_state")) return json({ error: "state" }, 400);
+    const form = new URLSearchParams({ grant_type: "authorization_code", client_id: clientId, redirect_uri: redirect, code, state });
+    if (secret) form.set("client_secret", secret);
+    const tok = await (await fetch(P.token, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: form })).json();
+    if (!tok.access_token) return json({ error: "token", detail: tok }, 400);
+    const prof = await (await fetch(P.profile, { headers: { authorization: `Bearer ${tok.access_token}` } })).json();
+    const pid = P.id(prof);
+    if (!pid) return json({ error: "profile" }, 400);
+    return login(env, name, pid, cookie(request, "oauth_next"));
+  }
+
+  return json({ error: "not found" }, 404);
+}
