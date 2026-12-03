@@ -4,7 +4,8 @@
 - `public/index.html` — 앱 화면
 - `public/data/core.js` — 서울 단지 데이터 (단지·점수 재료·평형별 시세)
 - `public/data/tr.json` — 단지별 최근 실거래 (단지 상세를 볼 때 불러옴)
-- `functions/api/[[route]].js` — API (로그인, 관심·투표·평가 저장)
+- `src/index.js`, `src/api.js` — Worker (정적 파일 + API: 로그인, 관심·투표·평가 저장)
+- `wrangler.jsonc` — Worker 설정 (D1 연결, 정적 파일 폴더)
 - `schema.sql` — D1 데이터베이스 테이블
 
 ## 처음 한 번 설정
