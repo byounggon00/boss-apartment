@@ -532,7 +532,7 @@ function vOnb(){
     <button class="btn" style="margin-top:10px;width:100%" data-act="manual">다른 동네 고르기</button></div>`;
   return `<div class="onb" style="justify-content:flex-start;padding-top:28px"><div style="display:flex;align-items:center;gap:10px">${S.dong?`<button class="back" data-act="closepick" aria-label="닫기">${ic("back",18)}</button>`:""}<div class="mk">동네 고르기</div></div>
     <h1 style="font-size:30px;margin-top:14px">어느 동네의<br>대장이 궁금하세요?</h1><div class="s" style="margin-top:8px">서울 25개 구 · ${C.length.toLocaleString()}개 단지</div><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:14px">${GUS.slice().sort().map(g=>`<button class="pill" data-pgu="${g}" aria-pressed="${(S.pickGu||curGu())===g}" style="min-height:34px;font-size:13px;${(S.pickGu||curGu())===g?"background:var(--ink);color:#111214":""}">${g}</button>`).join("")}</div>
-    <div class="dlist">${DONGS.filter(d=>DGUM[d]===(S.pickGu||curGu())).map(d=>`<button data-dong="${d}" aria-pressed="${S.dong===d}">${d}<span class="xs" style="display:block">${C.filter(c=>c.dong===d).length}개 단지</span></button>`).join("")}</div></div>`;
+    <div class="dlist">${(g=>`<button data-gufull="${g}" style="grid-column:1/-1;border-color:var(--or2)"><b>${g} 전체 보기</b><span class="xs" style="display:block">${C.filter(c=>c.gu===g).length.toLocaleString()}개 단지 · 구 전체 순위</span></button>`)(S.pickGu||curGu())}${DONGS.filter(d=>DGUM[d]===(S.pickGu||curGu())).map(d=>`<button data-dong="${d}" aria-pressed="${S.dong===d}">${d}<span class="xs" style="display:block">${C.filter(c=>c.dong===d).length}개 단지</span></button>`).join("")}</div></div>`;
 }
 function vLogin(){
   return `<div class="ov" data-act="closeov"><div class="in" role="dialog" aria-modal="true" aria-labelledby="lgt">
@@ -623,6 +623,7 @@ document.addEventListener("click",async e=>{
   if(ds.fac){const f=S.draft.facs,i=f.indexOf(ds.fac);i<0?f.push(ds.fac):f.splice(i,1);render();return}
   if(ds.fit){const [k,v]=ds.fit.split(":");S.fit[k]=v==="null"?null:k==="kid"?v:+v;saveFit();render();return}
   if(ds.pgu){S.pickGu=ds.pgu;render();return}
+  if(ds.gufull){const g=ds.gufull,ds0=DONGS.filter(d=>DGUM[d]===g)[0];if(!S.dong||DGUM[S.dong]!==g){S.dong=ds0;ls.set("dj2-dong",ds0)}S.pickGu=null;S.allGu=true;S.allDong=false;go("top10");return}
   if(ds.dong){S.pickGu=null;S.allDong=false;S.allGu=false;S.dong=ds.dong;ls.set("dj2-dong",ds.dong);S.sel=null;S.onbStep=0;go("home");return}
   if(ds.login){location.href="/api/auth/"+ds.login+"?next="+encodeURIComponent(location.hash||"#home");return}
   if(ds.band!==undefined&&e.target.closest("[data-band]")){S.band=ds.band===""?null:+ds.band;ls.set("dj2-band",ds.band);render();return}
