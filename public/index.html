@@ -760,7 +760,7 @@ function vDuel(A,arg){
   const win=(r,s)=>r[5]&&r[1]!=null&&r[2]!=null&&r[1]!==r[2]&&((s===0)===(r[1]>r[2]));
   const wa=rows.filter(r=>r[5]&&win(r,0)).length,wb=rows.filter(r=>r[5]&&win(r,1)).length;
   const side=(c,o)=>{const on=x.my&&x.my.p===c.id;return `<div style="min-width:0;padding:12px;border-radius:14px;border:${on?"2px solid var(--or)":"1px solid var(--line)"};background:${on?"var(--accbg)":"var(--card)"};display:flex;flex-direction:column">
-    <div style="border-radius:10px;overflow:hidden;height:84px">${apt(84,c.id)}</div>
+    <div style="border-radius:10px;overflow:hidden;height:150px;position:relative">${apt(150,c.id)}<div class="kmap" data-rv="${c.lat},${c.lng}" data-id="${c.id}" style="position:absolute;inset:0"></div></div>
     <button data-go="score-${c.id}" style="border:0;background:none;padding:0;text-align:left;color:inherit;margin-top:8px"><b style="line-height:1.3;display:block;${dNameCss(c.name)}">${nmBr(c.name)}${rbTag(c)}</b><span class="xs" style="display:block;margin-top:3px">${rka(c)}</span></button>
     <div style="flex:1"></div>
     <button class="opt" data-dv="${dKey(a.id,b.id,t)}~${c.id}" aria-pressed="${on}" style="margin-top:10px;width:100%;min-height:46px;font-size:14px;${on?"background:var(--or);color:var(--onor);border-color:var(--or)":""}">${on?crown+" 내 대장":"여기가 대장"}</button></div>`};
@@ -771,7 +771,7 @@ function vDuel(A,arg){
   return `<div class="top"><button class="back" data-back aria-label="뒤로">${ic("back",18)}</button><div class="brand">맞대결</div><button class="pill" data-act="dshare" data-a="${a.id}" data-b="${b.id}" data-t="${t}">${ic("share",15)}공유</button></div>
   <div class="pad" style="margin-top:6px"><h1 style="font-size:clamp(21px,6.2vw,26px);word-break:keep-all">${esc(dTitle(a,b,t))}</h1><div class="s" style="margin-top:4px">${esc(where)} · 데이터는 아래에 있어요. 판정은 여러분이 해요.</div></div>
   <div class="pad" style="margin-top:14px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;position:relative">${side(a,b)}${side(b,a)}
-    <span style="position:absolute;left:50%;top:34px;transform:translateX(-50%);width:36px;height:36px;border-radius:18px;background:var(--or);color:var(--onor);display:flex;align-items:center;justify-content:center;font:900 13px Geist,sans-serif;box-shadow:0 0 0 4px var(--bg)">VS</span></div>
+    <span style="position:absolute;left:50%;top:69px;z-index:6;pointer-events:none;transform:translateX(-50%);width:36px;height:36px;border-radius:18px;background:var(--or);color:var(--onor);display:flex;align-items:center;justify-content:center;font:900 13px Geist,sans-serif;box-shadow:0 0 0 4px var(--bg)">VS</span></div>
   <section class="box" style="margin-top:12px">${(voted||S.dpeek)&&x.n?`<div style="display:flex;justify-content:space-between;align-items:baseline"><b style="font-size:15px">투표 결과</b><span class="xs num">${x.n}명 투표</span></div>
     <div class="seg" style="margin-top:10px;height:12px;background:var(--track)"><i style="width:${dPct(x,a.id)}%;background:var(--or)"></i><i style="width:${dPct(x,b.id)}%;background:var(--grey2)"></i></div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px"><div><b class="num" style="font-size:22px;color:var(--or2)">${dPct(x,a.id)}%</b><div class="xs">${tagLine(a)||"&nbsp;"}</div></div><div style="text-align:right"><b class="num" style="font-size:22px">${dPct(x,b.id)}%</b><div class="xs">${tagLine(b)||"&nbsp;"}</div></div></div>
