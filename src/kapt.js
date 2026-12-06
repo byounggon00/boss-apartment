@@ -48,18 +48,30 @@ async function call(env, op, id) {
     const m = x.match(/<returnAuthMsg>([^<]*)<|<resultMsg>([^<]*)</);
     throw new Error(`${r.status} ${m ? m[1] || m[2] : x.slice(0, 120)}`);
   }
+  if (j.OpenAPI_ServiceResponse) { // 공공데이터포털 게이트웨이 오류 (HTTP_ERROR 04 등) — 잠깐 뒤 다시 하면 대개 돼요
+    const m = j.OpenAPI_ServiceResponse.cmmMsgHeader || {};
+    const e = new Error(`일시 오류 ${m.errMsg || ""} ${m.returnReasonCode || ""}`.trim()); e.retry = /^0?4$|^0?1$|^99$/.test(String(m.returnReasonCode || "")) || /HTTP/.test(m.errMsg || ""); throw e;
+  }
   const h = (j.response ? j.response.header : j.header) || {};
   if (h.resultCode != null && !/^0+$/.test(String(h.resultCode))) throw new Error(`${h.resultCode} ${h.resultMsg || ""}`);
   return { it: item(j), raw: x };
 }
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function call3(env, op, id) {
+  for (let i = 0; ; i++) {
+    try { return await call(env, op, id); }
+    catch (e) { if (!e.retry || i >= 2) throw e; await sleep(400 + i * 800); }
+  }
+}
+
 async function one(env, id) {
   const now = Date.now();
   try {
-    const b = await call(env, "getAphusBassInfoV5", id);
+    const b = await call3(env, "getAphusBassInfoV5", id);
     if (!b.it) throw new Error("단지 정보 없음 (K-apt 미등록) | " + b.raw.replace(/\s+/g, " ").slice(0, 160));
     let d = null;
-    try { d = (await call(env, "getAphusDtlInfoV5", id)).it; } catch { /* 상세가 없는 단지도 있어요 */ }
+    try { d = (await call3(env, "getAphusDtlInfoV5", id)).it; } catch { /* 상세가 없는 단지도 있어요 */ }
     await env.DB.prepare("INSERT INTO kapt (id, b, d, at, tried, err) VALUES (?, ?, ?, ?, ?, NULL) ON CONFLICT(id) DO UPDATE SET b = excluded.b, d = excluded.d, at = excluded.at, tried = excluded.tried, err = NULL")
       .bind(id, JSON.stringify(b.it), d ? JSON.stringify(d) : null, now, now).run();
     return { id, ok: true };
@@ -80,13 +92,14 @@ export async function runKapt(env, n = 10) {
   const due = all.filter((id) => {
     const s = st[id];
     if (!s) return true;
-    if (s.err) return now - (s.tried || 0) > 3600e3; // 실패는 1시간 뒤 다시
+    if (s.err) return (/미등록/.test(s.err) && !s.err.includes(" | ")) || now - (s.tried || 0) > (/미등록/.test(s.err) ? 7 * DAY : 600e3); // 진짜 미등록은 일주일 뒤, 일시 오류는 10분 뒤
     return now - (s.at || 0) > 30 * DAY;
   }).sort((a, b) => ((st[a] ? 1 : 0) - (st[b] ? 1 : 0)));
   const out = [];
   for (const id of due.slice(0, n)) {
     const r = await one(env, id);
     out.push(r);
+    await sleep(120);
     if (r.err && /SERVICE_KEY|등록되지 않은|인증|권한|LIMITED|^30 |^22 |^403 |^401 /i.test(r.err)) break; // 키·신청 문제면 더 돌 필요 없어요
   }
   return { done: out, left: Math.max(0, due.length - out.length) };

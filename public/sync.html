@@ -116,7 +116,7 @@ async function kload(){try{const d=await kcall("GET");$("kd").textContent=`${d.o
   $("kdiff").innerHTML=d.diff.length?`<div class="xs" style="margin-top:10px;font-weight:700">앱 값 → 공식 값 (공식 값으로 반영돼요)</div>`+d.diff.map(x=>`<div class="row"><span>${esc(x.name||x.id)}</span><span class="xs" style="text-align:right">${x.units[0]!==x.units[1]?`${x.units[0]}→<b>${x.units[1]}</b>세대`:""}${x.year[0]!==x.year[1]&&x.year[1]?` ${x.year[0]}→<b>${x.year[1]}</b>년`:""}</span></div>`).join(""):""}catch(e){$("kmsg").textContent=e.message}}
 $("kfast").onclick=async()=>{if(KFAST){KFAST=false;return}KFAST=true;$("kfast").textContent="멈추기";let n=0,ok=0,fail=0;
   while(KFAST){try{const r=await kcall("POST","?n=20");if(r.error){$("kmsg").textContent=r.error;break}const D=r.done||[];if(!D.length){$("kmsg").textContent="다 받았어요";break}
-      n+=D.length;ok+=D.filter(x=>x.ok).length;fail=D.every(x=>x.err&&!/미등록/.test(x.err))?fail+1:0;$("kmsg").textContent=`${n}곳 처리 · 성공 ${ok} · 남은 ${r.left}`+(D.find(x=>x.err)?` · 최근 실패: ${D.find(x=>x.err).err.split(" | ")[0]}`:"");
+      n+=D.length;ok+=D.filter(x=>x.ok).length;fail=D.every(x=>x.err&&!/미등록|일시 오류/.test(x.err))?fail+1:0;$("kmsg").textContent=`${n}곳 처리 · 성공 ${ok} · 남은 ${r.left}`+(D.find(x=>x.err)?` · 최근 실패: ${D.find(x=>x.err).err.split(" | ")[0]}`:"");
       if(fail>=2){$("kmsg").textContent+=" · 연속 실패라 멈췄어요. 연결 진단을 눌러 보세요";break}if(n%50===0)await kload()}catch(e){$("kmsg").textContent=e.message;break}}
   KFAST=false;$("kfast").textContent="빠르게 채우기";await kload()};
 document.addEventListener("click",e=>{const a=e.target.closest("[data-kp]");if(!a)return;e.preventDefault();kping(a.dataset.kp)});
