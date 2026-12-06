@@ -2,7 +2,7 @@
 import { handleApi, pollMeta } from "./api.js";
 import { runSync } from "./sync.js";
 import { runKapt } from "./kapt.js";
-const KAPT_CRON = "3-58/5 * * * *";
+const KAPT_CRON = "3-58/5 0-12 * * *"; // 한국 시간 오전 9시~밤 10시 (K-apt 서버가 밤에 자주 멈춰요)
 
 export default {
   async fetch(request, env) {

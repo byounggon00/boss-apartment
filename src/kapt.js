@@ -66,7 +66,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // 기본정보: V5 두 번 → 안 되면 V4 주소로 한 번 (같은 서비스의 이전 판)
 async function basic(env, id, bud) {
   let err;
-  for (const [base, op, wait] of [[BASE, "getAphusBassInfoV5", 0], [BASE, "getAphusBassInfoV5", 700], [V4, "getAphusBassInfoV4", 0]]) {
+  for (const [base, op, wait] of [[BASE, "getAphusBassInfoV5", 0], [BASE, "getAphusBassInfoV5", 900]]) {
     if (wait) await sleep(wait);
     try { return await call(env, op, id, bud, base); }
     catch (e) { if (e.budget) throw e; err = e; if (!e.retry && base === BASE && !/^(404|500|502|503)/.test(e.message)) throw e; }
@@ -86,6 +86,7 @@ async function one(env, id, bud) {
     return { id, ok: true };
   } catch (e) {
     if (e.budget) return { id, budget: true }; // 이번 실행 몫을 다 써서 다음으로 미뤄요 (실패 아님)
+    if (e.retry) return { id, down: String(e.message || e) }; // 포털·K-apt 서버 문제: 단지 탓이 아니라 기록하지 않아요
     const err = String(e.message || e).slice(0, 200);
     await env.DB.prepare("INSERT INTO kapt (id, tried, err) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET tried = excluded.tried, err = excluded.err").bind(id, now, err).run();
     return { id, err };
@@ -103,14 +104,16 @@ export async function runKapt(env, n = 10) {
     const due = all.filter((id) => {
       const s = st[id];
       if (!s) return true;
-      if (s.err) return (/미등록/.test(s.err) && !s.err.includes(" | ")) || now - (s.tried || 0) > (/미등록/.test(s.err) ? 7 * DAY : 600e3);
+      if (s.err) return (/미등록/.test(s.err) && !s.err.includes(" | ")) || /일시 오류|subrequests|연결 실패/.test(s.err) || now - (s.tried || 0) > (/미등록/.test(s.err) ? 7 * DAY : 600e3);
       return now - (s.at || 0) > 30 * DAY;
     }).sort((a, b) => ((st[a] ? 1 : 0) - (st[b] ? 1 : 0)));
     const bud = new Budget(38), out = [];
+    let downN = 0;
     for (const id of due.slice(0, n)) {
       if (bud.n < 4) break;
       const r = await one(env, id, bud);
       if (r.budget) break;
+      if (r.down) { downN++; if (downN >= 2) return { done: out, left: due.length - out.length, paused: "K-apt 서버가 지금 응답하지 않아요 (" + r.down + "). 나중에 자동으로 다시 해요" }; continue; }
       out.push(r);
       if (r.err && /SERVICE_KEY|등록되지 않은|인증|권한|LIMITED|^30 |^22 |^403 |^401 /i.test(r.err)) break; // 키·신청 문제면 더 돌 필요 없어요
       await sleep(150);
@@ -148,7 +151,7 @@ export async function kaptStatus(env) {
   await ensure(env);
   const all = await ids(env), app = APP;
   const { results } = await env.DB.prepare("SELECT id, b, d, at, err FROM kapt").all();
-  const ok = results.filter((r) => r.b), errs = results.filter((r) => r.err);
+  const ok = results.filter((r) => r.b), errs = results.filter((r) => r.err && !/일시 오류|subrequests|연결 실패/.test(r.err) && !(/미등록/.test(r.err) && !r.err.includes(" | ")));
   const diff = [];
   for (const r of ok) {
     const a = app && app[r.id];
@@ -170,7 +173,7 @@ export async function kaptStatus(env) {
 // 진단: 단지 하나를 그대로 물어보고 원문 일부를 보여줘요
 export async function kaptPing(env, id) {
   const out = [];
-  for (const [op, base] of [["getAphusBassInfoV5", BASE], ["getAphusBassInfoV4", V4], ["getAphusDtlInfoV5", BASE]]) {
+  for (const [op, base] of [["getAphusBassInfoV5", BASE], ["getAphusDtlInfoV5", BASE]]) {
     const t = Date.now();
     try { const r = await call(env, op, id, null, base); out.push({ op, ms: Date.now() - t, fields: r.it ? Object.keys(r.it).length : 0, head: r.raw.slice(0, 600) }); }
     catch (e) { out.push({ op, ms: Date.now() - t, error: String(e.message || e) }); }
