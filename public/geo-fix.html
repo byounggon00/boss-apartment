@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>좌표 채우기 · 대장 아파트 운영</title>
+<style>
+  body{margin:0;background:#f3f5f9;color:#101a30;font:15px/1.5 "Noto Sans KR",system-ui,sans-serif}
+  .w{max-width:520px;margin:0 auto;padding:24px 18px 60px}
+  h1{font-size:22px;margin:0}
+  .s{color:#56607a;font-size:13px;margin-top:4px}
+  .box{margin-top:16px;padding:16px;border-radius:16px;background:#fff;border:1px solid #dfe4ec}
+  .bar{height:8px;border-radius:4px;background:#e6e9ef;overflow:hidden;margin-top:10px}
+  .bar i{display:block;height:100%;width:0;background:#d9a520;transition:width .2s}
+  .row{display:flex;justify-content:space-between;margin-top:8px;font-size:14px}
+  .num{font-variant-numeric:tabular-nums;font-weight:800}
+  button{width:100%;min-height:50px;margin-top:10px;border-radius:14px;border:1px solid #101a30;background:#fff;color:#101a30;font:inherit;font-weight:800;cursor:pointer}
+  button.or{background:#d9a520;border-color:#d9a520}
+  button:disabled{opacity:.45}
+  .log{margin-top:10px;max-height:220px;overflow:auto;font-size:12px;color:#56607a;white-space:pre-wrap}
+</style>
+</head>
+<body>
+<div class="w">
+  <h1>좌표 없는 단지 채우기</h1>
+  <div class="s">K-apt에 좌표가 없는 단지의 주소를 카카오 주소 검색(서버 경유)으로 좌표로 바꿔요. 화면을 켜 둔 채로 기다려 주세요. 중간에 꺼져도 이어서 할 수 있어요.</div>
+  <div class="box">
+    <div class="row"><span>전체</span><span class="num" id="tot">–</span></div>
+    <div class="row"><span>찾음</span><span class="num" id="ok" style="color:#4d8a70">0</span></div>
+    <div class="row"><span>못 찾음</span><span class="num" id="ng" style="color:#2f63d8">0</span></div>
+    <div class="bar"><i id="bar"></i></div>
+    <button class="or" id="go">시작하기</button>
+    <button id="save" disabled>결과 파일 저장</button>
+    <button id="reset" style="border:0;background:none;font-weight:500;color:#56607a;min-height:36px">처음부터 다시</button>
+    <div class="log" id="log"></div>
+  </div>
+  <div class="s" style="margin-top:12px">끝나면 '결과 파일 저장'으로 받은 geo-fix.json 파일을 대화에 올려 주세요. 그 파일로 학교·역 거리와 점수를 다시 계산해요.</div>
+</div>
+<script>
+const KEY="dj2-geofix",$=id=>document.getElementById(id);
+let L=[],R={},run=false;
+try{R=JSON.parse(localStorage.getItem(KEY)||"{}")}catch(e){R={}}
+const inSeoul=(y,x)=>y>37.41&&y<37.72&&x>126.76&&x<127.19;
+function draw(){const ok=Object.values(R).filter(v=>v.y).length,ng=Object.values(R).filter(v=>!v.y).length;
+  $("tot").textContent=L.length;$("ok").textContent=ok;$("ng").textContent=ng;$("bar").style.width=(L.length?(ok+ng)/L.length*100:0)+"%";
+  $("save").disabled=!(ok+ng);}
+function log(t){const el=$("log");el.textContent=t+"\n"+el.textContent.slice(0,4000)}
+async function geo(q){if(!q)return null;for(let i=0;i<3;i++){try{const r=await fetch("/api/geo?q="+encodeURIComponent(q));
+  if(r.status===503)throw new Error("서버에 카카오 키가 설정되지 않았어요");if(!r.ok){await new Promise(z=>setTimeout(z,800));continue}
+  const j=await r.json();return j&&j.x?{x:+j.x,y:+j.y}:null}catch(e){if(/카카오 키/.test(e.message))throw e;await new Promise(z=>setTimeout(z,800))}}return null}
+async function start(){if(run)return;run=true;$("go").disabled=true;$("go").textContent="진행 중…";
+  try{for(const it of L){if(R[it.c])continue;
+      let p=await geo(it.r),src="road";if(!p||!inSeoul(p.y,p.x)){p=await geo(it.j);src="jibun"}
+      if(p&&inSeoul(p.y,p.x)){R[it.c]={y:+p.y.toFixed(6),x:+p.x.toFixed(6),s:src}}else{R[it.c]={y:null,x:null};log("못 찾음 · "+it.n+" · "+(it.r||it.j))}
+      localStorage.setItem(KEY,JSON.stringify(R));draw();await new Promise(z=>setTimeout(z,120))}
+    $("go").textContent="끝났어요";log("완료")}catch(e){log("멈춤 · "+e.message);$("go").textContent="다시 시도";$("go").disabled=false}
+  run=false}
+$("go").onclick=start;
+$("save").onclick=()=>{const out=L.map(it=>({c:it.c,n:it.n,...(R[it.c]||{})}));const b=new Blob([JSON.stringify(out)],{type:"application/json"});
+  const a=document.createElement("a");a.href=URL.createObjectURL(b);a.download="geo-fix.json";document.body.appendChild(a);a.click();a.remove()};
+$("reset").onclick=()=>{if(run||!confirm("지금까지 찾은 결과를 지우고 처음부터 할까요?"))return;R={};localStorage.removeItem(KEY);$("log").textContent="";$("go").disabled=false;$("go").textContent="시작하기";draw()};
+fetch("/data/geo-missing.json").then(r=>r.json()).then(j=>{L=j;draw();const done=L.filter(it=>R[it.c]).length;if(done){$("go").textContent=done<L.length?"이어서 하기":"끝났어요";if(done>=L.length)$("go").disabled=true}});
+</script>
+</body>
+</html>

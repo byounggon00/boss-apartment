@@ -1,6 +1,8 @@
 // 대장 아파트 API — Cloudflare Pages Functions + D1
 // 경로: /api/me, /api/ratings (GET·PUT), /api/logout, /api/poll(s), /api/auth/:provider, /api/auth/:provider/callback
 
+import { runSync, syncStatus, trJson } from "./sync.js";
+
 const PROVIDERS = {
   kakao: {
     auth: "https://kauth.kakao.com/oauth/authorize",
@@ -214,6 +216,28 @@ export async function handleApi({ request, env, params }) {
       return json({ ok: true }, 200, hdr);
     }
     return json({ error: "not found" }, 404);
+  }
+
+
+  // 실거래 자동 수집 결과 (앱이 받아 감) · 30분 캐시
+  if (route === "tr" && method === "GET") {
+    const cache = caches.default, ck = new Request(`${url.origin}/api/tr?v=1`);
+    const hit = await cache.match(ck);
+    if (hit) return hit;
+    const res = new Response(await trJson(env), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=1800" } });
+    await cache.put(ck, res.clone());
+    return res;
+  }
+  // 운영자: 수집 상태 보기 / 지금 한 번 돌리기
+  if (route === "admin/sync") {
+    if (!env.ADMIN_KEY || request.headers.get("x-admin-key") !== env.ADMIN_KEY) return json({ error: "admin only" }, 403);
+    if (method === "GET") return json(await syncStatus(env), 200, { "cache-control": "no-store" });
+    if (method === "POST") {
+      const n = Math.max(1, Math.min(3, +url.searchParams.get("n") || 1));
+      const r = await runSync(env, n);
+      await caches.default.delete(new Request(`${url.origin}/api/tr?v=1`));
+      return json(r);
+    }
   }
 
   // 단지 대표 로드뷰 각도 (운영자가 지정)

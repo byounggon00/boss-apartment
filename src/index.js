@@ -1,5 +1,6 @@
 // 대장 아파트 Worker: /api/* 는 API, /p/:id 는 의견 받기 링크(카톡 미리보기용 제목을 붙여서), 나머지는 public 폴더의 정적 파일
 import { handleApi, pollMeta } from "./api.js";
+import { runSync } from "./sync.js";
 
 export default {
   async fetch(request, env) {
@@ -27,5 +28,9 @@ export default {
         .transform(new Response(page.body, { status: 200, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } }));
     }
     return env.ASSETS.fetch(request);
+  },
+  // 밤마다 실거래가 조금씩 받아 오기 (wrangler.jsonc 의 triggers.crons)
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(runSync(env, 1));
   },
 };

@@ -1,0 +1,150 @@
+// 실거래가 자동 수집 — 국토교통부_아파트 매매 실거래가 상세 자료 (공공데이터포털)
+// 밤마다 정해진 시간에 조금씩 돌아요(Cron). 한 번에 '구 하나 × 한 달' 작업 1~2개만 해서
+// 무료 요금제의 실행 시간·호출 수 제한 안에 들어가게 했어요.
+//  - 이번 달·지난달: 매일 다시 받기 (늦게 신고된 거래·해제 거래 반영)
+//  - 2~12개월 전: 일주일에 한 번
+// 결과는 단지별 최근 거래 목록(trk)으로 묶어 두고, /api/tr 로 내려줘요.
+
+const LAWD = {
+  "종로구": "11110", "중구": "11140", "용산구": "11170", "성동구": "11200", "광진구": "11215",
+  "동대문구": "11230", "중랑구": "11260", "성북구": "11290", "강북구": "11305", "도봉구": "11320",
+  "노원구": "11350", "은평구": "11380", "서대문구": "11410", "마포구": "11440", "양천구": "11470",
+  "강서구": "11500", "구로구": "11530", "금천구": "11545", "영등포구": "11560", "동작구": "11590",
+  "관악구": "11620", "서초구": "11650", "강남구": "11680", "송파구": "11710", "강동구": "11740",
+};
+const API = "https://apis.data.go.kr/1613000/RTMSDataSvcAptTradeDev/getRTMSDataSvcAptTradeDev";
+const DAY = 864e5;
+
+let ready = false;
+async function ensure(env) {
+  if (ready) return;
+  await env.DB.batch([
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS trades (k TEXT, gu TEXT, ym TEXT, d TEXT, ar REAL, fl INTEGER, amt INTEGER, dl INTEGER)"),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS trades_gym ON trades (gu, ym)"),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS trades_k ON trades (k)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS trk (k TEXT PRIMARY KEY, j TEXT, upd INTEGER)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS sync_jobs (key TEXT PRIMARY KEY, ok_at INTEGER, tried_at INTEGER, n INTEGER, miss INTEGER, err TEXT)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS tr_unmatched (key TEXT PRIMARY KEY, gu TEXT, dong TEXT, name TEXT, jibun TEXT, n INTEGER, last TEXT)"),
+  ]);
+  ready = true;
+}
+
+// 한국 시간 기준 최근 12개월 (이번 달 포함)
+function months(now = Date.now()) {
+  const k = new Date(now + 9 * 3600e3), out = [];
+  let y = k.getUTCFullYear(), m = k.getUTCMonth() + 1;
+  for (let i = 0; i < 12; i++) {
+    out.push(`${y}${String(m).padStart(2, "0")}`);
+    if (--m === 0) { m = 12; y--; }
+  }
+  return out;
+}
+
+async function dueJobs(env, max) {
+  const M = months(), now = Date.now();
+  const { results } = await env.DB.prepare("SELECT key, ok_at, tried_at FROM sync_jobs").all();
+  const st = Object.fromEntries(results.map((r) => [r.key, r]));
+  const L = [];
+  M.forEach((ym, i) => {
+    for (const gu of Object.keys(LAWD)) {
+      const key = `${gu}|${ym}`, s = st[key] || {}, age = now - (s.ok_at || 0);
+      if ((i <= 1 ? age > 20 * 3600e3 : age > 7 * DAY) && now - (s.tried_at || 0) > 30 * 60e3) L.push({ gu, ym, i, ok: s.ok_at || 0 });
+    }
+  });
+  L.sort((a, b) => a.i - b.i || a.ok - b.ok);
+  return L.slice(0, max);
+}
+
+const tag = (x, t) => { const m = x.match(new RegExp(`<${t}>([^<]*)</${t}>`)); return m ? m[1].trim() : ""; };
+
+async function fetchMonth(env, gu, ym) {
+  const items = [];
+  for (let p = 1; p <= 5; p++) {
+    const u = `${API}?serviceKey=${encodeURIComponent(env.MOLIT_KEY)}&LAWD_CD=${LAWD[gu]}&DEAL_YMD=${ym}&pageNo=${p}&numOfRows=1000`;
+    const r = await fetch(u);
+    const x = await r.text();
+    const code = tag(x, "resultCode");
+    if (!r.ok || (code && !/^0+$/.test(code))) throw new Error(`API ${r.status} ${code} ${tag(x, "resultMsg") || x.slice(0, 120)}`);
+    const parts = x.split("<item>").slice(1);
+    for (const it of parts) items.push(it);
+    const total = +tag(x, "totalCount") || 0;
+    if (items.length >= total || !parts.length) break;
+  }
+  return items;
+}
+
+async function runJob(env, map, job) {
+  const { gu, ym } = job, key = `${gu}|${ym}`, now = Date.now();
+  await env.DB.prepare("INSERT INTO sync_jobs (key, tried_at) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET tried_at = excluded.tried_at").bind(key, now).run();
+  try {
+    const items = await fetchMonth(env, gu, ym);
+    const rows = [], miss = {};
+    for (const it of items) {
+      if (tag(it, "cdealType")) continue; // 해제된 거래
+      const dong = tag(it, "umdNm"), name = tag(it, "aptNm"), jibun = tag(it, "jibun");
+      const k = map.n[`${gu}|${dong}|${name}`] || map.j[`${gu}|${dong}|${jibun}`];
+      const y = tag(it, "dealYear"), m = tag(it, "dealMonth"), dd = tag(it, "dealDay");
+      const amt = parseInt(tag(it, "dealAmount").replace(/,/g, ""), 10), ar = Math.round(parseFloat(tag(it, "excluUseAr")) * 10) / 10;
+      if (!y || !amt || !ar) continue;
+      if (!k) { const mk = `${gu}|${dong}|${name}`; (miss[mk] = miss[mk] || { gu, dong, name, jibun, n: 0 }).n++; continue; }
+      const d = String(y).slice(2) + String(m).padStart(2, "0") + String(dd).padStart(2, "0");
+      rows.push([k, d, ar, parseInt(tag(it, "floor"), 10) || 0, amt, tag(it, "dealingGbn") === "직거래" ? 1 : 0]);
+    }
+    const ks = [...new Set(rows.map((r) => r[0]))];
+    // 그 달 그 구의 거래를 통째로 갈아끼워요 (해제·정정 반영). 쿼리 수를 줄이려고 JSON 한 덩어리로 넣어요
+    const { results: old } = await env.DB.prepare("SELECT DISTINCT k FROM trades WHERE gu = ? AND ym = ?").bind(gu, ym).all();
+    const touched = [...new Set([...ks, ...old.map((r) => r.k)])];
+    const M = Object.values(miss);
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM trades WHERE gu = ? AND ym = ?").bind(gu, ym),
+      env.DB.prepare(
+        "INSERT INTO trades (k, gu, ym, d, ar, fl, amt, dl) SELECT json_extract(value,'$[0]'), ?2, ?3, json_extract(value,'$[1]'), json_extract(value,'$[2]'), json_extract(value,'$[3]'), json_extract(value,'$[4]'), json_extract(value,'$[5]') FROM json_each(?1)"
+      ).bind(JSON.stringify(rows), gu, ym),
+      env.DB.prepare("DELETE FROM trades WHERE d < ?").bind(months().pop().slice(2) + "01"),
+      env.DB.prepare(
+        "INSERT OR REPLACE INTO trk (k, j, upd) SELECT k, json_group_array(json_array(d, ar, fl, amt, dl)), ?2 FROM (SELECT * FROM trades WHERE k IN (SELECT value FROM json_each(?1)) ORDER BY d DESC) GROUP BY k"
+      ).bind(JSON.stringify(touched), now),
+      env.DB.prepare(
+        "INSERT INTO tr_unmatched (key, gu, dong, name, jibun, n, last) SELECT json_extract(value,'$.gu')||'|'||json_extract(value,'$.dong')||'|'||json_extract(value,'$.name'), json_extract(value,'$.gu'), json_extract(value,'$.dong'), json_extract(value,'$.name'), json_extract(value,'$.jibun'), json_extract(value,'$.n'), ?2 FROM json_each(?1) WHERE true ON CONFLICT(key) DO UPDATE SET n = excluded.n, last = excluded.last"
+      ).bind(JSON.stringify(M), ym),
+      env.DB.prepare("UPDATE sync_jobs SET ok_at = ?, n = ?, miss = ?, err = NULL WHERE key = ?").bind(now, rows.length, M.reduce((a, x) => a + x.n, 0), key),
+    ]);
+    return { key, n: rows.length, miss: M.length };
+  } catch (e) {
+    await env.DB.prepare("UPDATE sync_jobs SET err = ? WHERE key = ?").bind(String(e.message || e).slice(0, 300), key).run();
+    return { key, err: String(e.message || e) };
+  }
+}
+
+export async function runSync(env, max = 1) {
+  if (!env.MOLIT_KEY) return { error: "MOLIT_KEY 없음" };
+  await ensure(env);
+  const jobs = await dueJobs(env, max);
+  if (!jobs.length) return { done: [] };
+  const map = await (await env.ASSETS.fetch(new Request("https://assets.local/data/tmap.json"))).json();
+  const done = [];
+  for (const j of jobs) done.push(await runJob(env, map, j));
+  return { done };
+}
+
+export async function syncStatus(env) {
+  await ensure(env);
+  const { results } = await env.DB.prepare("SELECT key, ok_at, tried_at, n, miss, err FROM sync_jobs").all();
+  const M = months(), all = M.length * Object.keys(LAWD).length;
+  const ok = results.filter((r) => r.ok_at), errs = results.filter((r) => r.err).slice(0, 10);
+  const last = ok.reduce((a, r) => Math.max(a, r.ok_at), 0);
+  const cnt = await env.DB.prepare("SELECT COUNT(*) AS n, MAX(d) AS maxd FROM trades").first();
+  const { results: un } = await env.DB.prepare("SELECT gu, dong, name, jibun, n FROM tr_unmatched ORDER BY n DESC LIMIT 30").all();
+  return {
+    key: !!env.MOLIT_KEY, jobs: all, done: ok.filter((r) => M.includes(r.key.split("|")[1])).length, last, trades: cnt ? cnt.n : 0, latest: cnt ? cnt.maxd : null,
+    errors: errs.map((r) => ({ key: r.key, err: r.err, at: r.tried_at })), unmatched: un,
+  };
+}
+
+// 앱이 받아 가는 단지별 최근 거래. 행마다 이미 JSON이라 붙이기만 해요
+export async function trJson(env) {
+  await ensure(env);
+  const { results } = await env.DB.prepare("SELECT k, j FROM trk").all();
+  const r = await env.DB.prepare("SELECT MAX(ok_at) AS t FROM sync_jobs").first();
+  return `{"t":${(r && r.t) || 0},"tr":{${results.map((x) => `"${x.k}":${x.j}`).join(",")}}}`;
+}

@@ -198,6 +198,20 @@ function demoDocs(){if(DEMOC)return JSON.parse(JSON.stringify(DEMOC));
       d.vnote={[cid]:v};out[id]=d}}
   DEMOC=out;return JSON.parse(JSON.stringify(out))}
 function demoToggle(){ls.set("dj2-demo",DEMO()?"0":"1");DEMOC=null;docs=withDemo(realDocs);for(const k in RKC)delete RKC[k];render();toast(DEMO()?"샘플 데이터를 켰어요 · 이 폰에만 보여요":"샘플 데이터를 껐어요")}
+
+/* ---------- 실거래 자동 갱신: 서버가 국토부에서 받아 둔 최근 거래를 합쳐요 ---------- */
+let TRAT=0;
+function trMerge(api){if(!api||!api.tr||typeof TR!=="object")return;const ch=[];let mx="";
+  for(const [k,rows] of Object.entries(api.tr)){if(!CID[k]||!Array.isArray(rows))continue;const base=TR[k]||[],key=r=>r[0]+"|"+r[2]+"|"+r[3],seen=new Set(base.map(key)),add=rows.filter(r=>Array.isArray(r)&&!seen.has(key(r)));
+    if(!add.length)continue;TR[k]=[...base,...add].sort((x,y)=>y[0].localeCompare(x[0]));ch.push(k)}
+  for(const L of Object.values(TR))if(L[0]&&L[0][0]>mx)mx=L[0][0];if(!ch.length||!mx)return;
+  const cut=String(+mx.slice(0,2)-1).padStart(2,"0")+mx.slice(2),pp=r=>r[3]/(r[1]/3.3058),top3=a=>{const z=a.map(pp).sort((x,y)=>y-x).slice(0,3);return Math.round(z.reduce((s,v)=>s+v,0)/z.length)};
+  for(const k of ch){const c=CID[k];TR[k]=TR[k].filter(r=>r[0]>cut);const nd=TR[k].filter(r=>!r[4]);
+    BAND[k]=[0,1,2].map(b=>{const g=nd.filter(r=>(b===0?r[1]<=60:b===1?r[1]>60&&r[1]<=85.0001:r[1]>85.0001));if(!g.length)return 0;const am=g.map(r=>r[3]).sort((x,y)=>x-y),h=am.length>>1,cnt={};g.forEach(r=>{const a=Math.round(r[1]);cnt[a]=(cnt[a]||0)+1});
+      const ar=+Object.entries(cnt).sort((x,y)=>y[1]-x[1]||y[0]-x[0])[0][0];return [top3(g),g.length,am.length%2?am[h]:Math.round((am[h-1]+am[h])/2),am[am.length-1],ar]});
+    if(nd.length){const mid=nd.filter(r=>r[1]>=59&&r[1]<=86);c.price=top3(mid.length?mid:nd);c.n=nd.length}}
+  for(const k in RKC)delete RKC[k];TRAT=api.t||0;
+  const y=s=>"20"+s.slice(0,2)+"."+s.slice(2,4);SAMPLE=SAMPLE.replace(/실거래가\([^,]*,/,`실거래가(${y(cut)}~${y(mx)}${TRAT?" · "+(d=>(d.getMonth()+1)+"."+d.getDate())(new Date(TRAT))+" 갱신":""},`);render()}
 /* ---------- 거주자 평가 집계 ---------- */
 const okR=v=>Number.isInteger(v)&&v>=1&&v<=5;
 function agg(){
@@ -338,7 +352,7 @@ const pgH=(i,t)=>`<h1 style="font-size:21px;font-weight:900;display:flex;align-i
 const hIc=(i,t)=>`<h2 class="ib" style="font-size:18px;display:flex;white-space:nowrap;flex:none;align-items:center;gap:8px"><span style="flex:none;width:26px;height:26px;border-radius:8px;background:var(--or);color:var(--onor);display:inline-flex;align-items:center;justify-content:center">${ic(i,15,2.2)}</span>${t}</h2>`;
 const crownN=(n,fs)=>`<span style="display:inline-flex;flex-direction:column;align-items:center;line-height:1;color:var(--or2)"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" style="margin-bottom:2px"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"/></svg><span style="font-size:${fs}px;font-weight:900">${n}</span></span>`;
 const crown='<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"/></svg>';
-const SAMPLE='<div class="xs pad" style="margin-top:12px"><button data-go="method" style="border:0;background:none;padding:0;color:var(--or2);font-weight:700;font-size:12px;margin-bottom:4px">점수 기준 · 산식 공개 ›</button><br>공공데이터 기준: 아파트 실거래가(2025.12~2026.11, 해제 거래 제외) · K-apt 단지정보 · 학교·지하철역 위치. 학원은 같은 동 기준이에요. 관심·임장·주민 평가 숫자는 실제 참여만 세요. 투자 권유가 아니에요.</div>';
+let SAMPLE='<div class="xs pad" style="margin-top:12px"><button data-go="method" style="border:0;background:none;padding:0;color:var(--or2);font-weight:700;font-size:12px;margin-bottom:4px">점수 기준 · 산식 공개 ›</button><br>공공데이터 기준: 아파트 실거래가(2025.12~2026.11, 해제 거래 제외) · K-apt 단지정보 · 학교·지하철역 위치. 학원은 같은 동 기준이에요. 관심·임장·주민 평가 숫자는 실제 참여만 세요. 투자 권유가 아니에요.</div>';
 
 /* ---------- 내 정보 ---------- */
 function mine(){return (me&&docs[me])||{}}
@@ -2140,7 +2154,7 @@ if(S.dong&&!DONGS.includes(S.dong))S.dong=null;
 render();
 (async()=>{
   const u=await API.me();db=API;if(u&&u.uid){me=u.uid;S.logged=u.provider;ls.set("dj2-login",u.provider)}else{me=null;S.logged=null;ls.set("dj2-login","")}
-  fetch("/data/tr.json?v=20261204c").then(r=>r.json()).then(j=>{TR=j;render()}).catch(()=>{});
+  fetch("/data/tr.json?v=20261204c").then(r=>r.json()).then(j=>{TR=j;render();return fetch("/api/tr").then(r=>r.ok?r.json():null).then(trMerge)}).catch(()=>{});
   if(!db)return;
   db.collection("ratings").onSnapshot(snap=>{const n={};snap.docs.forEach(d=>{if(d.exists)n[d.id]=d.data()});docs=withDemo(n);if(me&&!S._pvj){S._pvj=1;try{const j=JSON.parse(ls.get("dj2-pvjoin")||"null");if(j){ls.set("dj2-pvjoin","");duelJoin(j.a,j.b,j.p);setTimeout(()=>toast("내 표를 모두의 결과에 반영했어요"),300)}}catch(_){}}
     if(S.screen==="rate"&&S.draft&&!S.draft.cid&&mine().home)S.draft=fromMine();
