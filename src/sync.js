@@ -25,6 +25,8 @@ async function ensure(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS trk (k TEXT PRIMARY KEY, j TEXT, upd INTEGER)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS sync_jobs (key TEXT PRIMARY KEY, ok_at INTEGER, tried_at INTEGER, n INTEGER, miss INTEGER, err TEXT)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS tr_unmatched (key TEXT PRIMARY KEY, gu TEXT, dong TEXT, name TEXT, jibun TEXT, n INTEGER, last TEXT)"),
+    // 운영자가 손으로 이은 거래 이름 → 단지 (k = "-" 이면 '목록에 없는 단지'로 숨김)
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS tmap_x (key TEXT PRIMARY KEY, k TEXT, at INTEGER)"),
   ]);
   ready = true;
 }
@@ -115,7 +117,7 @@ async function runJob(env, map, job) {
       const y = tag(it, "dealYear"), m = tag(it, "dealMonth"), dd = tag(it, "dealDay");
       const amt = parseInt(tag(it, "dealAmount").replace(/,/g, ""), 10), ar = Math.round(parseFloat(tag(it, "excluUseAr")) * 10) / 10;
       if (!y || !amt || !ar) continue;
-      if (!k) { const mk = `${gu}|${dong}|${name}`; (miss[mk] = miss[mk] || { gu, dong, name, jibun, n: 0 }).n++; continue; }
+      if (!k) { const mk = `${gu}|${dong}|${name}`; if (map.skip && map.skip.has(mk)) continue; (miss[mk] = miss[mk] || { gu, dong, name, jibun, n: 0 }).n++; continue; }
       const d = String(y).slice(2) + String(m).padStart(2, "0") + String(dd).padStart(2, "0");
       rows.push([k, d, ar, parseInt(tag(it, "floor"), 10) || 0, amt, tag(it, "dealingGbn") === "직거래" ? 1 : 0]);
     }
@@ -134,7 +136,7 @@ async function runJob(env, map, job) {
         "INSERT OR REPLACE INTO trk (k, j, upd) SELECT k, json_group_array(json_array(d, ar, fl, amt, dl)), ?2 FROM (SELECT * FROM trades WHERE k IN (SELECT value FROM json_each(?1)) ORDER BY d DESC) GROUP BY k"
       ).bind(JSON.stringify(touched), now),
       env.DB.prepare(
-        "INSERT INTO tr_unmatched (key, gu, dong, name, jibun, n, last) SELECT json_extract(value,'$.gu')||'|'||json_extract(value,'$.dong')||'|'||json_extract(value,'$.name'), json_extract(value,'$.gu'), json_extract(value,'$.dong'), json_extract(value,'$.name'), json_extract(value,'$.jibun'), json_extract(value,'$.n'), ?2 FROM json_each(?1) WHERE true ON CONFLICT(key) DO UPDATE SET n = excluded.n, last = excluded.last"
+        "INSERT INTO tr_unmatched (key, gu, dong, name, jibun, n, last) SELECT json_extract(value,'$.gu')||'|'||json_extract(value,'$.dong')||'|'||json_extract(value,'$.name')||'|'||?2, json_extract(value,'$.gu'), json_extract(value,'$.dong'), json_extract(value,'$.name'), json_extract(value,'$.jibun'), json_extract(value,'$.n'), ?2 FROM json_each(?1) WHERE true ON CONFLICT(key) DO UPDATE SET n = excluded.n, last = excluded.last"
       ).bind(JSON.stringify(M), ym),
       env.DB.prepare("UPDATE sync_jobs SET ok_at = ?, n = ?, miss = ?, err = NULL WHERE key = ?").bind(now, rows.length, M.reduce((a, x) => a + x.n, 0), key),
     ]);
@@ -151,6 +153,9 @@ export async function runSync(env, max = 1) {
   const jobs = await dueJobs(env, max);
   if (!jobs.length) return { done: [] };
   const map = await (await env.ASSETS.fetch(new Request("https://assets.local/data/tmap.json"))).json();
+  const { results: X } = await env.DB.prepare("SELECT key, k FROM tmap_x").all();
+  map.skip = new Set();
+  for (const x of X) { if (x.k === "-") map.skip.add(x.key); else map.n[x.key] = x.k; }
   const done = [];
   for (const j of jobs) done.push(await runJob(env, map, j));
   return { done };
@@ -163,10 +168,16 @@ export async function syncStatus(env) {
   const ok = results.filter((r) => r.ok_at), errs = results.filter((r) => r.err).slice(0, 10);
   const last = ok.reduce((a, r) => Math.max(a, r.ok_at), 0);
   const cnt = await env.DB.prepare("SELECT COUNT(*) AS n, MAX(d) AS maxd FROM trades").first();
-  const { results: un } = await env.DB.prepare("SELECT gu, dong, name, jibun, n FROM tr_unmatched ORDER BY n DESC LIMIT 30").all();
+  // 같은 이름의 달별 기록을 합쳐서, 운영자가 이미 처리한 건 빼고 보여줘요
+  const { results: un } = await env.DB.prepare(
+    "SELECT u.gu, u.dong, u.name, MAX(u.jibun) AS jibun, SUM(u.n) AS n, COUNT(*) AS m, MAX(u.last) AS last FROM tr_unmatched u LEFT JOIN tmap_x x ON x.key = u.gu||'|'||u.dong||'|'||u.name WHERE x.key IS NULL GROUP BY u.gu, u.dong, u.name ORDER BY n DESC LIMIT 120"
+  ).all();
+  const um = await env.DB.prepare("SELECT COUNT(*) AS c, SUM(n) AS n FROM (SELECT SUM(u.n) AS n FROM tr_unmatched u LEFT JOIN tmap_x x ON x.key = u.gu||'|'||u.dong||'|'||u.name WHERE x.key IS NULL GROUP BY u.gu, u.dong, u.name)").first();
+  const { results: links } = await env.DB.prepare("SELECT key, k, at FROM tmap_x ORDER BY at DESC LIMIT 60").all();
   return {
     key: !!env.MOLIT_KEY, jobs: all, done: ok.filter((r) => M.includes(r.key.split("|")[1])).length, last, trades: cnt ? cnt.n : 0, latest: cnt ? cnt.maxd : null,
     errors: errs.map((r) => ({ key: r.key, err: r.err, at: r.tried_at })), unmatched: un,
+    unTotal: { names: (um && um.c) || 0, trades: (um && um.n) || 0 }, links,
   };
 }
 
@@ -176,4 +187,19 @@ export async function trJson(env) {
   const { results } = await env.DB.prepare("SELECT k, j FROM trk").all();
   const r = await env.DB.prepare("SELECT MAX(ok_at) AS t FROM sync_jobs").first();
   return `{"t":${(r && r.t) || 0},"tr":{${results.map((x) => `"${x.k}":${x.j}`).join(",")}}}`;
+}
+
+// 운영자가 거래 이름을 단지에 잇거나(k=단지 id), 목록에 없음으로 숨기거나(k="-"), 되돌려요(k="").
+// 이으면 그 구의 12개월을 다시 받도록 줄을 세워서, 빠졌던 거래가 채워지게 해요.
+export async function tmapSet(env, key, k) {
+  await ensure(env);
+  const p = String(key || "").split("|");
+  if (p.length !== 3 || !LAWD[p[0]] || !p[2]) return { error: "bad key" };
+  if (k && k !== "-" && !/^[A-Za-z0-9]{4,20}$/.test(k)) return { error: "bad id" };
+  const st = [];
+  if (!k) st.push(env.DB.prepare("DELETE FROM tmap_x WHERE key = ?").bind(key));
+  else st.push(env.DB.prepare("INSERT INTO tmap_x (key, k, at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET k = excluded.k, at = excluded.at").bind(key, k, Date.now()));
+  if (k !== "-") st.push(env.DB.prepare("UPDATE sync_jobs SET ok_at = NULL, tried_at = NULL WHERE key LIKE ?").bind(p[0] + "|%"));
+  await env.DB.batch(st);
+  return { ok: true, requeued: k === "-" ? 0 : 12 };
 }

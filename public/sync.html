@@ -21,6 +21,15 @@
   .bar i{display:block;height:100%;width:0;background:#d9a520}
   .err{color:#c0392b;font-size:12.5px;word-break:break-all}
   .xs{font-size:12.5px;color:#56607a}
+  .u{padding:12px 0;border-top:1px solid #eef1f5}
+  .u:first-of-type{border-top:0}
+  .cands{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+  .c{width:auto;min-height:36px;margin:0;padding:0 12px;border-radius:999px;border:1px solid #dfe4ec;background:#fff;font-size:13px;font-weight:700}
+  .c.best{border-color:#d9a520;background:#fff7e0}
+  .c.no{color:#56607a}
+  .srch{min-height:38px;margin-top:8px;font-size:14px}
+  .lk{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-top:1px solid #eef1f5;font-size:13.5px}
+  .lk button{width:auto;min-height:32px;margin:0;padding:0 10px;font-size:12.5px;border-color:#dfe4ec}
 </style>
 </head>
 <body>
@@ -44,8 +53,12 @@
     <div class="xs" id="msg" style="margin-top:8px"></div>
   </div>
   <div class="box" id="eb" hidden><b>오류</b><div id="errs"></div></div>
-  <div class="box" id="ub" hidden><b>단지를 못 찾은 거래</b><div class="xs">앱 목록에 없는 단지예요(신축·소규모 등). 거래가 많은 순.</div><div id="un"></div></div>
+  <div class="box" id="ub" hidden><b>단지를 못 찾은 거래</b> <span class="xs" id="ut"></span>
+    <div class="xs" style="margin-top:4px">국토부 이름이 앱 단지명과 달라서 시세에 못 들어간 거래예요. 맞는 단지를 누르면 이어지고, 그 구의 12개월을 다시 받아 채워요(1시간쯤). 앱에 없는 소규모 단지면 '목록에 없음'.</div>
+    <div id="un"></div></div>
+  <div class="box" id="lb" hidden><b>최근 처리한 것</b><div id="lks"></div></div>
 </div>
+<script src="/data/core.js"></script>
 <script>
 const $=id=>document.getElementById(id),K="dj2-admin";$("key").value=localStorage.getItem(K)||"";
 const t=v=>v?new Date(v).toLocaleString("ko-KR",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"}):"–";
@@ -56,8 +69,26 @@ async function load(){localStorage.setItem(K,$("key").value.trim());try{const d=
   $("dn").textContent=d.done+" / "+d.jobs;$("bar").style.width=(d.jobs?d.done/d.jobs*100:0)+"%";$("tn").textContent=(d.trades||0).toLocaleString()+"건";
   $("lt").textContent=d.latest?"20"+d.latest.slice(0,2)+"."+d.latest.slice(2,4)+"."+d.latest.slice(4):"–";$("la").textContent=t(d.last);
   $("eb").hidden=!d.errors.length;$("errs").innerHTML=d.errors.map(e=>`<div class="row"><span>${esc(e.key)}</span><span class="err">${esc(e.err)}</span></div>`).join("");
-  $("ub").hidden=!d.unmatched.length;$("un").innerHTML=d.unmatched.map(u=>`<div class="row"><span>${esc(u.gu)} ${esc(u.dong)} · ${esc(u.name)}</span><span class="num">${u.n}건</span></div>`).join("")
+  UN=d.unmatched||[];$("ub").hidden=!UN.length;$("ut").textContent=d.unTotal?`· ${d.unTotal.trades.toLocaleString()}건 / 이름 ${d.unTotal.names}개`:"";drawUn();
+  const L=d.links||[];$("lb").hidden=!L.length;$("lks").innerHTML=L.map(x=>{const p=x.key.split("|"),c=CI[x.k];return `<div class="lk"><span>${esc(p[2])} <span class="xs">${esc(p[1])}</span> → ${x.k==="-"?'<span class="xs">목록에 없음</span>':`<b>${esc(c?c.name:x.k)}</b>`}</span><button data-undo="${esc(x.key)}">되돌리기</button></div>`}).join("")
   }catch(e){$("msg").textContent=e.message;$("st").hidden=false}}
+// 앱 단지 목록 (core.js) 으로 후보를 골라요
+const C=(typeof RAW!=="undefined"?RAW:[]).map(r=>({id:r[0],name:String(r[1]).replace(/\s*\(분양\)$/,""),dong:DONGS[r[2]],gu:DGU[r[2]]})),CI=Object.fromEntries(C.map(c=>[c.id,c]));
+let UN=[];const done=new Set();
+const nm=s=>String(s||"").replace(/\([^)]*\)/g,"").replace(/아파트|APT|apt|단지|\s|·|-/g,"").toLowerCase();
+const bg=s=>{const o=new Set();for(let i=0;i<s.length-1;i++)o.add(s.slice(i,i+2));if(s.length===1)o.add(s);return o};
+const sim=(a,b)=>{const A=bg(a),B=bg(b);if(!A.size||!B.size)return 0;let n=0;for(const x of A)if(B.has(x))n++;return 2*n/(A.size+B.size)};
+function cands(u){const a=nm(u.name);return C.filter(c=>c.gu===u.gu).map(c=>{const b=nm(c.name);let s=sim(a,b);if(a&&b&&(a.includes(b)||b.includes(a)))s+=.3;if(c.dong===u.dong)s+=.25;return {c,s}}).filter(x=>x.s>=.35).sort((x,y)=>y.s-x.s).slice(0,3)}
+function drawUn(){$("un").innerHTML=UN.filter(u=>!done.has(u.gu+"|"+u.dong+"|"+u.name)).map((u,i)=>{const key=u.gu+"|"+u.dong+"|"+u.name,cs=cands(u);
+  return `<div class="u" data-key="${esc(key)}"><div style="display:flex;justify-content:space-between;gap:8px"><span><b>${esc(u.name)}</b><br><span class="xs">${esc(u.gu)} ${esc(u.dong)}${u.jibun?" "+esc(u.jibun):""}</span></span><span class="num" style="white-space:nowrap">${u.n}건<br><span class="xs" style="font-weight:500">${u.m||1}개월</span></span></div>
+    <div class="cands">${cs.map((x,j)=>`<button class="c${j===0&&x.s>=.8?" best":""}" data-link="${x.c.id}">${esc(x.c.name)}${x.c.dong!==u.dong?` <span class="xs">${esc(x.c.dong)}</span>`:""}</button>`).join("")}<button class="c no" data-link="-">목록에 없음</button></div>
+    <input class="srch" data-q="${esc(u.gu)}" placeholder="다른 단지 검색 (${esc(u.gu)})" autocomplete="off"><div class="cands" data-res></div></div>`}).join("")||'<div class="xs" style="margin-top:8px">남은 게 없어요 👍</div>'}
+async function setMap(key,k){const r=await fetch("/api/admin/sync?tmap=1",{method:"POST",headers:{"x-admin-key":$("key").value.trim(),"content-type":"application/json"},body:JSON.stringify({key,k})});if(r.status===403)throw new Error("운영자 키가 맞지 않아요");const d=await r.json();if(d.error)throw new Error(d.error);return d}
+document.addEventListener("click",async e=>{const b=e.target.closest("button");if(!b)return;
+  if(b.dataset.link){const w=b.closest("[data-key]"),key=w.dataset.key;b.disabled=true;try{await setMap(key,b.dataset.link);done.add(key);w.remove();$("msg").textContent=b.dataset.link==="-"?"목록에 없음으로 숨겼어요":`이었어요 → ${CI[b.dataset.link]?CI[b.dataset.link].name:""} · ${key.split("|")[0]} 12개월을 다시 받아요`;$("msg").scrollIntoView({block:"nearest"})}catch(x){alert(x.message);b.disabled=false}}
+  if(b.dataset.undo){b.disabled=true;try{await setMap(b.dataset.undo,"");await load()}catch(x){alert(x.message);b.disabled=false}}});
+document.addEventListener("input",e=>{const t=e.target;if(!t.classList.contains("srch"))return;const q=nm(t.value),out=t.nextElementSibling;
+  out.innerHTML=q.length<1?"":C.filter(c=>nm(c.name).includes(q)).sort((a,b)=>(b.gu===t.dataset.q)-(a.gu===t.dataset.q)).slice(0,8).map(c=>`<button class="c" data-link="${c.id}">${esc(c.name)} <span class="xs">${esc(c.gu===t.dataset.q?c.dong:c.gu+" "+c.dong)}</span></button>`).join("")});
 $("load").onclick=load;
 $("run").onclick=async()=>{$("run").disabled=true;$("msg").textContent="받는 중…";try{const r=await call("POST");const x=(r.done||[])[0];
   $("msg").textContent=r.error?r.error:!x?"지금은 받을 작업이 없어요 (모두 최신)":x.err?`${x.key} 실패: ${x.err}`:`${x.key} · ${x.n}건 저장 · 못 찾은 단지 ${x.miss}곳`;await load()}catch(e){$("msg").textContent=e.message}$("run").disabled=false};

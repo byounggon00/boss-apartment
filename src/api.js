@@ -1,7 +1,7 @@
 // 대장 아파트 API — Cloudflare Pages Functions + D1
 // 경로: /api/me, /api/ratings (GET·PUT), /api/logout, /api/poll(s), /api/auth/:provider, /api/auth/:provider/callback
 
-import { runSync, syncStatus, trJson, molitPing } from "./sync.js";
+import { runSync, syncStatus, trJson, molitPing, tmapSet } from "./sync.js";
 
 const PROVIDERS = {
   kakao: {
@@ -233,6 +233,10 @@ export async function handleApi({ request, env, params }) {
     if (!env.ADMIN_KEY || request.headers.get("x-admin-key") !== env.ADMIN_KEY) return json({ error: "admin only" }, 403);
     if (method === "GET" && url.searchParams.get("ping")) return json(await molitPing(env), 200, { "cache-control": "no-store" });
     if (method === "GET") return json(await syncStatus(env), 200, { "cache-control": "no-store" });
+    if (method === "POST" && url.searchParams.get("tmap")) {
+      const b = await request.json().catch(() => ({}));
+      return json(await tmapSet(env, b.key, b.k || ""));
+    }
     if (method === "POST") {
       const n = Math.max(1, Math.min(3, +url.searchParams.get("n") || 1));
       const r = await runSync(env, n);
