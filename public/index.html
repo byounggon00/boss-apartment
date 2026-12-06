@@ -933,6 +933,17 @@ async function pollVote(id,k){const st=(S.pollc||{})[id];if(!st||!st.d||st.d.own
   try{const r=await fetch(`/api/poll/${id}/vote`,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({pick:k}),credentials:"same-origin"});if(!r.ok)throw 0;
     const V=st.d.votes||[],my=V.find(v=>v.mine);if(my)my.pick=k;else V.unshift({pick:k,mine:true,at:Date.now()});st.d.votes=V;
     const [a,b]=st.d.ids;if(me&&dbState!=="loading"&&Object.keys(docs).length)duelJoin(a,b,k);render();pollLoad(id,true)}catch(_){toast("보내지 못했어요. 잠시 후 다시 눌러 주세요")}}
+// 비교할 단지 고르기: 검색 + 자주 쓰는 것(기본·우리 집·관심)
+function cmpOpts(cid){const c=CID[cid];if(!c)return [];const R=rankDong(c.dong),mr=R.find(r=>r.c.id===cid),def=R.length>=2&&mr?(mr.lr===1?R[1]:R[0]):null,HMc=myHome(),likes=Object.keys(mine().likes||{}).filter(k=>CID[k]&&k!==cid);
+  return [["",def?(mr.lr===1?"2위 ":"대장 ")+def.c.name:"기본"],...(HMc&&HMc.id!==cid?[[HMc.id,"우리 집 · "+HMc.name]]:[]),...likes.filter(k=>!HMc||k!==HMc.id).slice(0,5).map(k=>[k,"관심 · "+CID[k].name])]}
+const cmpNorm=t=>String(t||"").replace(/\s|아파트/g,"").toLowerCase();
+function cmpRes(cid){const q=cmpNorm(S.cmpQ),sel=(S.cmpWith||{})[cid]||"";
+  const L=q?C.filter(x=>x.id!==cid&&(cmpNorm(x.name).includes(q)||cmpNorm(x.dong).startsWith(q))).sort((a,b)=>(cmpNorm(b.name).startsWith(q)-cmpNorm(a.name).startsWith(q))||b.units-a.units).slice(0,12).map(x=>[x.id,x.name,`${x.gu} ${x.dong} · ${x.year}년 · ${x.units.toLocaleString()}세대`]):cmpOpts(cid).map(([v,l])=>[v,l,""]);
+  if(q&&!L.length)return `<div class="s" style="padding:18px 0;text-align:center">"${esc(S.cmpQ)}"에 맞는 단지가 없어요</div>`;
+  return (q?"":`<div class="xs" style="margin-top:4px;font-weight:700">자주 쓰는 비교</div>`)+L.map(([v,l,m])=>`<button data-cmpto="${v}" style="display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding:12px 2px;border:0;border-bottom:1px solid var(--line);background:none;color:inherit;text-align:left"><span style="min-width:0"><b style="display:block;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(l)}</b>${m?`<span class="xs">${esc(m)}</span>`:""}</span>${v===sel?`<span style="flex:none;color:var(--nv)">${ic("check",18,2.6)}</span>`:""}</button>`).join("")}
+function vCmpSheet(){const cid=S.cmpFor;if(!CID[cid])return "";
+  return sheet("cmpt","비교할 단지",`<div style="display:flex;align-items:center;gap:8px;margin-top:2px;padding:0 12px;min-height:46px;border-radius:14px;border:1.5px solid var(--line);background:var(--card)"><span style="display:inline-flex;color:var(--mute)">${ic("search",17)}</span><input id="cmpq" value="${esc(S.cmpQ||"")}" placeholder="단지 이름이나 동으로 찾기" autocomplete="off" style="flex:1;min-width:0;border:0;background:none;color:var(--ink);font:inherit;font-size:16px;outline:none"></div>
+    <div id="cmpres" style="margin-top:8px">${cmpRes(cid)}</div>`)}
 function vSavedSheet(){const c=CID[S.savedCid];if(!c)return "";const h=mine().home||{},RL=[["s","학군"],["t","교통"],["c","커뮤니티"],["m","관리"]].filter(([k])=>h[k]);
   return `<div class="ov" data-act="closeov"><div class="in" role="dialog" aria-modal="true" aria-labelledby="svt" style="text-align:center;padding-top:26px">
     <span class="pop" style="display:inline-flex;width:64px;height:64px;border-radius:50%;align-items:center;justify-content:center;background:var(--or);color:var(--onor)">${ic("check",32,3)}</span>
@@ -1008,7 +1019,7 @@ function cmpBlock(c){
   if(!O&&R.length<2)return "";const isL=!O&&mr.lr===1,lr=O?{c:O,sc:score(O)}:(isL?R[1]:R[0]),L=lr.c,HMc=myHome(),tag=O?(HMc&&HMc.id===O.id?"우리 집":"선택한 단지"):(isL?"2위":"대장");
   const likes=Object.keys(mine().likes||{}).filter(k=>CID[k]&&k!==c.id),def=R.length>=2?(mr.lr===1?R[1]:R[0]):null,opts=[["",def?(mr.lr===1?"2위 ":"대장 ")+def.c.name:"기본"],...(HMc&&HMc.id!==c.id?[[HMc.id,"우리 집 · "+HMc.name]]:[]),...likes.filter(k=>!HMc||k!==HMc.id).map(k=>[k,"관심 · "+CID[k].name]),...R.filter(r=>r.c.id!==c.id&&(!def||r.c.id!==def.c.id)&&(!HMc||r.c.id!==HMc.id)&&!likes.includes(r.c.id)).slice(0,15).map(r=>[r.c.id,"같은 동 · "+r.c.name])];
   return `<section class="grp"><div class="gh" style="gap:10px;align-items:center"><h2 style="min-width:0">${tag} ${esc(L.name)}${(c=>{const k=c.charCodeAt(0);return k>=0xAC00&&k<=0xD7A3&&(k-0xAC00)%28?"과":"와"})(L.name.trim().slice(-1))} 비교</h2><button data-go="score-${L.id}" aria-label="${esc(L.name)} 상세 보기" style="flex:none;display:inline-flex;align-items:center;gap:4px;min-height:32px;padding:0 10px 0 8px;border-radius:999px;border:1px solid ${isL?"var(--line)":"var(--accbd)"};background:${isL?"var(--card)":"var(--accbg)"};color:${isL?"var(--ink2)":"var(--or2)"};font-size:12.5px;font-weight:800">${isL||O?"":`<span style="display:inline-flex">${crown}</span>`}${O?"상세":isL?"2위":"대장"} 보기 ›</button></div>
-    <label style="display:flex;align-items:center;gap:8px;margin-top:10px"><span class="xs" style="flex:none;font-weight:700">비교할 단지</span><select data-cmpsel="${c.id}" style="flex:1;min-width:0;min-height:38px;padding:0 10px;border-radius:10px;font-size:13.5px;background:var(--card)">${opts.map(([v,l])=>`<option value="${v}" ${((O?sel:"")===v)?"selected":""}>${esc(l)}</option>`).join("")}</select></label>
+    <div style="display:flex;align-items:center;gap:8px;margin-top:10px"><span class="xs" style="flex:none;font-weight:700">비교할 단지</span><button data-act="cmppick" data-cid="${c.id}" style="flex:1;min-width:0;display:flex;align-items:center;gap:8px;min-height:40px;padding:0 12px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);text-align:left;font-size:13.5px;font-weight:700"><span style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc((opts.find(([v])=>v===(O?sel:""))||(O?[0,O.name]:opts[0]))[1])}</span><span style="flex:none;display:inline-flex;color:var(--mute)">${ic("search",15)}</span></button></div>
     ${(()=>{const lbar=(val,max,h,col,op,name,solid)=>{const pc=Math.max(0,Math.min(100,val/max*100)),H=Math.max(h,20),lb=(clr,clip)=>`<span style="position:absolute;left:8px;right:8px;top:0;bottom:0;display:flex;align-items:center;font-size:11px;font-weight:700;color:${clr};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;${clip?`clip-path:inset(0 ${100-pc}% 0 0);-webkit-clip-path:inset(0 ${100-pc}% 0 0)`:""}">${esc(name)}</span>`;
       return `<div style="position:relative;height:${H}px;border-radius:7px;background:var(--track);overflow:hidden"><div style="position:absolute;left:0;top:0;bottom:0;width:${pc}%;background:${col};opacity:${op};border-radius:7px"></div>${lb("var(--ink2)")}${solid?`<span style="position:absolute;inset:0;clip-path:inset(0 ${100-pc}% 0 0);-webkit-clip-path:inset(0 ${100-pc}% 0 0)">${lb("var(--onbar)")}</span>`:""}</div>`};
     const bars=(v,o,max,h,col="var(--or)",oc="var(--grey2)",oo=1)=>`<div style="display:grid;grid-template-columns:minmax(0,1fr) 40px;gap:8px;align-items:center;margin-top:6px">${lbar(v,max,h,col,1,c.name,true)}<span class="num" style="text-align:right;font-weight:700;font-size:14px">${f1(v)}</span></div>
@@ -1784,7 +1795,7 @@ function render(){
   app.querySelectorAll(".kmap[data-rv]:not([data-done])").forEach(e=>{const o=keep[e.dataset.id];if(o&&o.dataset.rv===e.dataset.rv){delete keep[e.dataset.id];o.style.cssText=e.style.cssText;e.replaceWith(o);requestAnimationFrame(()=>{try{o._rv.relayout()}catch(_){}})}});
   const base=scr.split("-")[0],act=base==="duel"||base==="duels"?"field":base==="method"||base==="report"?"my":base==="visit"||base==="pick"||base==="search"||base==="score"||base==="map"||base==="top10"?"home":base==="rate"||base==="gap"||base==="col"?"my":base;
   $("tabs").innerHTML=TABS.map(([k,l,i])=>`<button data-go="${k}" ${act===k?'aria-current="page"':""}>${ic(i)}${l}</button>`).join("");
-  $("ovl").innerHTML=ov==="login"?vLogin():ov==="share"?vShare():ov==="cols"?vColsSheet():ov==="fname"?vFnameSheet():ov==="pub"?vPubSheet():ov==="nick"?vNickSheet():ov==="rq"?vRqSheet():ov==="ld"?vLduelSheet():ov==="ask"?vAskSheet():ov==="ans"?vAnsSheet():ov==="pay"?vPaySheet():ov==="saved"?vSavedSheet():ov==="pollnew"?vPollNewSheet():"";
+  $("ovl").innerHTML=ov==="login"?vLogin():ov==="share"?vShare():ov==="cols"?vColsSheet():ov==="fname"?vFnameSheet():ov==="pub"?vPubSheet():ov==="nick"?vNickSheet():ov==="rq"?vRqSheet():ov==="ld"?vLduelSheet():ov==="ask"?vAskSheet():ov==="ans"?vAnsSheet():ov==="pay"?vPaySheet():ov==="saved"?vSavedSheet():ov==="pollnew"?vPollNewSheet():ov==="cmppick"?vCmpSheet():"";
   hydrateMaps();for(const gc of document.querySelectorAll('#guchips [aria-pressed="true"],#dongchips [aria-pressed="true"]')){if(gc){const p=gc.parentElement;p.scrollLeft=gc.offsetLeft-p.clientWidth/2+gc.offsetWidth/2}}if(scr==="search"){const q=$("qs");if(q&&!S.qs)q.focus()}
   if(scr==="top10"){const g=document.getElementById("guchips"),on=g&&g.querySelector("[aria-pressed=true]");if(on&&!g.dataset.c){g.dataset.c=1;g.scrollLeft=on.offsetLeft-g.clientWidth/2+on.clientWidth/2}}
 }
@@ -2001,10 +2012,14 @@ document.addEventListener("click",async e=>{
   if(ds.band!==undefined&&e.target.closest("[data-band]")){S.band=ds.band===""?null:+ds.band;ls.set("dj2-band",ds.band);render();return}
   if(ds.act==="nextview"){const el=rvEl(ds.id);if(el&&el._next)el._next();return}
   if(ds.act==="saveview"){const el=rvEl(ds.id);if(!el||!el._rv)return;const r=el._rv,vp=r.getViewpoint();
-    fetch("/api/views/"+ds.id,{method:"PUT",headers:{"content-type":"application/json","x-admin-key":ls.get("dj2-admin")},body:JSON.stringify({pano:r.getPanoId(),pan:vp.pan,tilt:vp.tilt,zoom:vp.zoom})})
+    const body=JSON.stringify({pano:r.getPanoId(),pan:vp.pan,tilt:vp.tilt,zoom:vp.zoom}),put=()=>fetch("/api/views/"+ds.id,{method:"PUT",headers:{"content-type":"application/json","x-admin-key":ls.get("dj2-admin")},body});
+    // 키가 바뀌었으면 여기서 새 키를 받아 저장하고 한 번 더 시도해요
+    put().then(x=>{if(x.status!==403)return x;const k=(prompt("운영자 키가 바뀌었어요. 새 운영자 키를 입력해 주세요")||"").trim();if(!k)return x;ls.set("dj2-admin",k);return put()})
       .then(x=>{if(x.ok){VIEWS[ds.id]=[r.getPanoId(),vp.pan,vp.tilt,vp.zoom];toast("대표 각도로 저장했어요")}else toast(x.status===403?"운영자 키가 맞지 않아요":"저장하지 못했어요")});return}
   if(ds.act==="demo"){demoToggle();return}
   if(ds.act==="pnnew"){openPollNew(ds.cid);return}
+  if(ds.act==="cmppick"){S.cmpFor=ds.cid;S.cmpQ="";ov="cmppick";render();setTimeout(()=>{const q=$("cmpq");if(q)q.focus()},60);return}
+  if(ds.cmpto!=null&&S.cmpFor){S.cmpWith=S.cmpWith||{};if(ds.cmpto)S.cmpWith[S.cmpFor]=ds.cmpto;else delete S.cmpWith[S.cmpFor];ov="";const y=window.scrollY;render();window.scrollTo(0,y);return}
   if(ds.act==="dfam"){sendDuel(ds.a,ds.b,ds.t||"");return}
   if(ds.pnid){const P=S.pn;if(P){const k=ds.pnid,i=P.ids.indexOf(k);if(i>=0)P.ids.splice(i,1);else if(P.ids.length<2)P.ids.push(k);else{P.ids.shift();P.ids.push(k)}render()}return}
     if(ds.act==="pnsearch"){S.pnSearch=true;ov="";go("search");return}
@@ -2059,6 +2074,7 @@ document.addEventListener("change",e=>{
 
 });
 document.addEventListener("input",e=>{
+  if(e.target.id==="cmpq"){S.cmpQ=e.target.value;const r=$("cmpres");if(r&&S.cmpFor)r.innerHTML=cmpRes(S.cmpFor);return}
   if(e.target.dataset&&e.target.dataset.bind){S[e.target.dataset.bind]=e.target.value;if(e.target.id==="cmemo"){const n=e.target.nextElementSibling;if(n)n.textContent=e.target.value.length+"/100"}return}
   if(e.target.classList&&e.target.classList.contains("pvpr")){const v=+e.target.value,ref=+e.target.dataset.ref,id=e.target.dataset.id,l=document.getElementById("pvp-l-"+id),st=document.getElementById("pvp-s-"+id);if(l)l.textContent=(v>0?"+":"")+v+"%"+(ref?" · "+eokS(ref*(1+v/100)):"");if(st){st.textContent="확정을 눌러야 저장돼요";st.style.color="var(--or2)"}return}
   if(e.target.classList&&e.target.classList.contains("fpvr")){const k=e.target.dataset.k,l=document.getElementById("fpv-"+k+"-l");if(l)l.textContent=PV[k][4](+e.target.value);return}
