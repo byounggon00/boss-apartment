@@ -2,6 +2,7 @@
 // 경로: /api/me, /api/ratings (GET·PUT), /api/logout, /api/poll(s), /api/auth/:provider, /api/auth/:provider/callback
 
 import { runSync, syncStatus, trJson, molitPing, tmapSet } from "./sync.js";
+import { runKapt, kaptJson, kaptStatus, kaptPing } from "./kapt.js";
 
 const PROVIDERS = {
   kakao: {
@@ -229,6 +230,26 @@ export async function handleApi({ request, env, params }) {
     return res;
   }
   // 운영자: 수집 상태 보기 / 지금 한 번 돌리기
+  // 단지 기본정보 (K-apt) — 앱이 받아 가는 숫자 묶음
+  if (route === "kapt" && method === "GET") {
+    const ck = new Request(`${url.origin}/api/kapt?v=1`), hit = await caches.default.match(ck);
+    if (hit) return hit;
+    const res = json(await kaptJson(env), 200, { "cache-control": "public, max-age=1800" });
+    await caches.default.put(ck, res.clone());
+    return res;
+  }
+  if (route === "admin/kapt") {
+    if (!env.ADMIN_KEY || request.headers.get("x-admin-key") !== env.ADMIN_KEY) return json({ error: "admin only" }, 403);
+    const pid = url.searchParams.get("ping");
+    if (method === "GET" && pid) return json(await kaptPing(env, /^A\d{6,12}$/.test(pid) ? pid : "A13880105"), 200, { "cache-control": "no-store" });
+    if (method === "GET") return json(await kaptStatus(env), 200, { "cache-control": "no-store" });
+    if (method === "POST") {
+      const r = await runKapt(env, Math.max(1, Math.min(20, +url.searchParams.get("n") || 10)));
+      await caches.default.delete(new Request(`${url.origin}/api/kapt?v=1`));
+      return json(r);
+    }
+  }
+
   if (route === "admin/sync") {
     if (!env.ADMIN_KEY || request.headers.get("x-admin-key") !== env.ADMIN_KEY) return json({ error: "admin only" }, 403);
     if (method === "GET" && url.searchParams.get("ping")) return json(await molitPing(env), 200, { "cache-control": "no-store" });

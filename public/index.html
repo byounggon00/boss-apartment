@@ -221,6 +221,14 @@ function trMerge(api){if(!api||!api.tr||typeof TR!=="object")return;const ch=[];
     if(nd.length){const mid=nd.filter(r=>r[1]>=59&&r[1]<=86);c.price=top3(mid.length?mid:nd);c.n=nd.length}}
   for(const k in RKC)delete RKC[k];TRAT=api.t||0;
   const y=s=>"20"+s.slice(0,2)+"."+s.slice(2,4);SAMPLE=SAMPLE.replace(/실거래가\([^,]*,/,`실거래가(${y(cut)}~${y(mx)}${TRAT?" · "+(d=>(d.getMonth()+1)+"."+d.getDate())(new Date(TRAT))+" 갱신":""},`);render()}
+/* ---------- 단지 기본정보: K-apt 공식 값으로 세대수·연식·주차를 맞춰요 ---------- */
+let KAPT={};
+function kaptMerge(o){if(!o||typeof o!=="object")return;KAPT=o;let ch=0;
+  for(const [k,v] of Object.entries(o)){const c=CID[k];if(!c||!Array.isArray(v))continue;const [u,y,,,pk]=v;
+    if(u>0&&u<20000&&u!==c.units){c.units=u;ch++}
+    if(y>=1960&&y<=2030&&y!==c.year){c.year=y;ch++}
+    if(pk>0&&c.units>0){const p=Math.round(pk/c.units*100)/100;if(p!==c.park&&p<6){c.park=p;ch++}}}
+  if(!ch)return;for(const k in SCACHE)delete SCACHE[k];for(const k in RKC)delete RKC[k];render()}
 /* ---------- 거주자 평가 집계 ---------- */
 const okR=v=>Number.isInteger(v)&&v>=1&&v<=5;
 function agg(){
@@ -2244,6 +2252,7 @@ render();
 (async()=>{
   const u=await API.me();db=API;if(u&&u.uid){me=u.uid;S.logged=u.provider;ls.set("dj2-login",u.provider)}else{me=null;S.logged=null;ls.set("dj2-login","")}
   fetch("/data/tr.json?v=20261204c").then(r=>r.json()).then(j=>{TR=j;render();return fetch("/api/tr").then(r=>r.ok?r.json():null).then(trMerge)}).catch(()=>{});
+  fetch("/api/kapt").then(r=>r.ok?r.json():null).then(kaptMerge).catch(()=>{});
   if(!db)return;
   db.collection("ratings").onSnapshot(snap=>{const n={};snap.docs.forEach(d=>{if(d.exists)n[d.id]=d.data()});docs=withDemo(n);if(me&&!S._pvj){S._pvj=1;try{const j=JSON.parse(ls.get("dj2-pvjoin")||"null");if(j){ls.set("dj2-pvjoin","");duelJoin(j.a,j.b,j.p);setTimeout(()=>toast("내 표를 모두의 결과에 반영했어요"),300)}}catch(_){}}
     if(S.screen==="rate"&&S.draft&&!S.draft.cid&&mine().home)S.draft=fromMine();

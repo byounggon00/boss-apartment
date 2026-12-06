@@ -1,6 +1,8 @@
 // 대장 아파트 Worker: /api/* 는 API, /p/:id 는 의견 받기 링크(카톡 미리보기용 제목을 붙여서), 나머지는 public 폴더의 정적 파일
 import { handleApi, pollMeta } from "./api.js";
 import { runSync } from "./sync.js";
+import { runKapt } from "./kapt.js";
+const KAPT_CRON = "3-58/5 * * * *";
 
 export default {
   async fetch(request, env) {
@@ -31,6 +33,8 @@ export default {
   },
   // 밤마다 실거래가 조금씩 받아 오기 (wrangler.jsonc 의 triggers.crons)
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(runSync(env, 1));
+    // 단지 기본정보(K-apt)는 하루 종일 조금씩, 실거래는 밤에만
+    if (event.cron === KAPT_CRON) ctx.waitUntil(runKapt(env, 10));
+    else ctx.waitUntil(runSync(env, 1));
   },
 };
