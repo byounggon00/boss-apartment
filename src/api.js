@@ -92,7 +92,7 @@ export async function handleApi({ request, env, params }) {
       const s = await session(env, request);
       if (!s) return json({ error: "login" }, 401);
       const body = await request.text();
-      if (body.length > 30000) return json({ error: "too large" }, 413);
+      if (body.length > 120000) return json({ error: "too large" }, 413);
       let d;
       try { d = JSON.parse(body); } catch { return json({ error: "bad json" }, 400); }
       if (typeof d !== "object" || Array.isArray(d)) return json({ error: "bad shape" }, 400);
@@ -101,6 +101,31 @@ export async function handleApi({ request, env, params }) {
       ).bind(s.uid, JSON.stringify(d), Date.now()).run();
       return json({ ok: true });
     }
+  }
+
+  // 정문 인증 사진: 기록당 1장, 작게(640px) 줄여 D1에 저장. 별도 저장소 설정 없이 동작
+  if (route === "gate" && method === "POST") {
+    const s = await session(env, request);
+    if (!s) return json({ error: "login" }, 401);
+    const cid = url.searchParams.get("cid") || "", d = Math.round(+url.searchParams.get("d") || 0);
+    if (!/^[A-Za-z0-9]{4,20}$/.test(cid)) return json({ error: "bad id" }, 400);
+    if ((request.headers.get("content-type") || "").split(";")[0] !== "image/jpeg") return json({ error: "type" }, 415);
+    const buf = await request.arrayBuffer();
+    if (buf.byteLength < 1000 || buf.byteLength > 200000) return json({ error: "size" }, 413);
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS gate (id TEXT PRIMARY KEY, uid TEXT, cid TEXT, at INTEGER, d INTEGER, img BLOB)").run();
+    const day = Date.now() - 864e5;
+    const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM gate WHERE uid = ? AND at > ?").bind(s.uid, day).first();
+    if (n && n.n >= 20) return json({ error: "daily limit" }, 429);
+    const id = Date.now().toString(36) + rid(4);
+    await env.DB.prepare("INSERT INTO gate (id, uid, cid, at, d, img) VALUES (?, ?, ?, ?, ?, ?)").bind(id, s.uid, cid, Date.now(), d, buf).run();
+    return json({ id });
+  }
+  if (route.startsWith("gate/") && method === "GET") {
+    const id = route.slice(5);
+    if (!/^[a-z0-9]{8,24}$/.test(id)) return json({ error: "not found" }, 404);
+    const r = await env.DB.prepare("SELECT img FROM gate WHERE id = ?").bind(id).first();
+    if (!r || !r.img) return json({ error: "not found" }, 404);
+    return new Response(new Uint8Array(r.img), { headers: { "content-type": "image/jpeg", "cache-control": "public, max-age=31536000, immutable" } });
   }
 
   // 단지 대표 로드뷰 각도 (운영자가 지정)
