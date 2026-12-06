@@ -57,7 +57,7 @@ async function one(env, id) {
   const now = Date.now();
   try {
     const b = await call(env, "getAphusBassInfoV5", id);
-    if (!b.it) throw new Error("단지 정보 없음 (K-apt 미등록)");
+    if (!b.it) throw new Error("단지 정보 없음 (K-apt 미등록) | " + b.raw.replace(/\s+/g, " ").slice(0, 160));
     let d = null;
     try { d = (await call(env, "getAphusDtlInfoV5", id)).it; } catch { /* 상세가 없는 단지도 있어요 */ }
     await env.DB.prepare("INSERT INTO kapt (id, b, d, at, tried, err) VALUES (?, ?, ?, ?, ?, NULL) ON CONFLICT(id) DO UPDATE SET b = excluded.b, d = excluded.d, at = excluded.at, tried = excluded.tried, err = NULL")
@@ -130,10 +130,11 @@ export async function kaptStatus(env) {
   }
   diff.sort((x, y) => Math.abs(y.units[1] - y.units[0]) - Math.abs(x.units[1] - x.units[0]));
   const errCnt = {};
-  for (const e of errs) { const k = e.err.replace(/A\d+/g, "").slice(0, 60); errCnt[k] = (errCnt[k] || 0) + 1; }
+  const sample = {};
+  for (const e of errs) { const k = e.err.split(" | ")[0].replace(/A\d+/g, "").slice(0, 60); errCnt[k] = (errCnt[k] || 0) + 1; if (!sample[k]) sample[k] = { id: e.id, name: (app && app[e.id] || [])[2] || "", raw: e.err.split(" | ")[1] || "" }; }
   return {
     key: !!env.MOLIT_KEY, total: all.length, ok: ok.length, err: errs.length, last: ok.reduce((m, r) => Math.max(m, r.at || 0), 0),
-    errors: Object.entries(errCnt).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([e, n]) => ({ e, n })), diff: diff.slice(0, 80), diffN: diff.length,
+    errors: Object.entries(errCnt).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([e, n]) => ({ e, n, ...sample[e] })), diff: diff.slice(0, 80), diffN: diff.length,
   };
 }
 
