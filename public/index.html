@@ -367,12 +367,12 @@ function pillars(sc){return `<div style="display:grid;grid-template-columns:repe
     <div style="margin-top:5px;height:9px;border-radius:5px;background:var(--track);overflow:hidden"><div style="height:100%;width:${Math.max(4,q*100)}%;background:${g.color};border-radius:5px"></div></div>
     <div class="xs num" style="margin-top:4px;white-space:nowrap">${top<=50?`서울 상위 ${top}%`:`서울 하위 ${Math.max(1,101-top)}%`}</div></div>`}).join("")}</div>`}
 function partBlock(c,A,inCard,flat){
-  const p=part(c,A),R2=rankDong(c.dong),op=R2.length<2?null:R2[0].c.id===c.id?R2[1].c:R2[0].c,dn=op?((DUEL[dKey(c.id,op.id)]||{}).n||0):0,hasNote=!!(me&&vnoteOf(mine(),c.id));
+  const p=part(c,A),op=cmpOpp(c),dn=op?((DUEL[dKey(c.id,op.id)]||{}).n||0):0,hasNote=!!(me&&vnoteOf(mine(),c.id));
   const B=(attr,on,icn,l,sub,subc)=>`<button class="opt act" ${attr} aria-pressed="${!!on}" style="min-height:58px;padding:8px 4px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:14px;${on?"background:var(--nv);color:var(--onnv);border-color:var(--nv)":"background:var(--card)"}">
     <span aria-label="${l}" style="display:flex;align-items:center;justify-content:center;height:24px">${icn}</span><span class="xs" style="font-size:11px;font-weight:700;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:${on?"var(--onnv)":subc||"var(--mute)"};${on?"opacity:.8":""}">${sub}</span></button>`;
   const star=p.myLike?`<span class="${S.popId===c.id?"pop":""}" style="color:var(--up);display:inline-flex"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg></span>`:ic("heart",22,2);
   return `<div ${flat?"":`class="pad"`} style="${inCard?"padding:10px 12px;":flat?"margin-top:14px;":"margin-top:8px;"}display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px">
-    ${B(`data-like="${c.id}"`,p.myLike,star,p.myLike?"관심 중":"관심",p.myLike?`관심 중 · ${p.like}명`:p.like?`${p.like}명이 보는 중`:"첫 관심 남기기")}
+    ${B(`data-like="${c.id}"`,p.myLike,star,p.myLike?"관심 중":"관심",p.myLike?`관심 담음 ✓ · ${p.like}명`:p.like?`${p.like}명이 보는 중`:"관심 담기")}
     ${B(`data-go="visit-${c.id}"${p.myVisit||hasNote?"":` data-whoset="visit"`}`,p.myVisit||hasNote,ic(p.myVisit||hasNote?"notechk":"note",22,2),p.myVisit||hasNote?"임장 완료":"임장",p.myVisit||hasNote?`임장 완료 · ${p.visit}명`:`다녀오면 +${PT.note}P`,p.myVisit||hasNote?null:"var(--or2)")}
     ${B(`data-go="${op?dUrl(c.id,op.id):"duels"}" aria-label="${op?esc(op.name)+"와 맞대결":"맞대결"}"`,false,ic("bolt",22,2),"맞대결",op?`vs ${esc(op.name)}`:"대진 보기")}</div>`;
 }
@@ -460,7 +460,7 @@ function vScore(A,id){
 </section>
 `:opVisit(c)}${(S.opTab||"res")==="res"?resNotes(c):""}</div>
   ${cmpBlock(c)}
-  ${(()=>{const R2=rankDong(c.dong);if(R2.length<2)return "";const o=R2[0].c.id===c.id?R2[1].c:R2[0].c;return `<div class="pad" style="margin-top:16px">${duelCard(c,o)}</div>`})()}
+  ${(()=>{const o=cmpOpp(c);return o?`<div class="pad" style="margin-top:16px">${duelCard(c,o)}</div>`:""})()}
   ${(()=>{const T=TR[c.id]||[];return `<section class="grp" id="trsec"><div class="gh"><h2 style="font-size:18px">실거래 근거</h2><span class="xs">최근 1년 ${c.n}건</span></div>
     <div class="s" style="margin-top:4px">${c.price==null?"최근 1년 매매 거래가 없어 시세 순위에서 빠져요.":`평당 ${c.price.toLocaleString()}만 · 59~86㎡ 상위 3건 평균 · 직거래 제외`}${c.n&&c.n<3?` <b style="color:var(--or2)">거래가 ${c.n}건뿐이라 시세 순위가 흔들릴 수 있어요.</b>`:""}</div>
     ${BAND[c.id]?`<div style="margin-top:12px;border:1px solid var(--line);border-radius:12px;padding:4px 12px"><div style="display:grid;grid-template-columns:minmax(0,1fr) 62px 62px 64px 38px;gap:6px;padding:8px 0;font-size:11px;color:var(--mute)"><span>평형</span><span style="text-align:right">최고</span><span style="text-align:right">중간</span><span style="text-align:right">평당</span><span style="text-align:right">거래</span></div>${[0,1,2].map(b=>{const x=BAND[c.id][b];return `<div class="num" style="display:grid;grid-template-columns:minmax(0,1fr) 62px 62px 64px 38px;gap:6px;padding:9px 0;border-top:1px solid var(--line);font-size:13px;align-items:baseline"><span style="font-weight:700;white-space:nowrap">${b===2?(x&&x[4]?`${Math.round(x[4])}㎡`:"85㎡ 초과"):BL[b].replace("형","")}</span>${x?`<b style="text-align:right">${eokS(x[3])}</b><span style="text-align:right;color:var(--ink2)">${eokS(x[2])}</span><span style="text-align:right;color:var(--ink2)">${x[0].toLocaleString()}만</span><span style="text-align:right;color:var(--mute)">${x[1]}건</span>`:`<span class="xs" style="grid-column:2/-1;text-align:right">거래 없음</span>`}</div>`}).join("")}</div>`:""}
@@ -943,7 +943,7 @@ function cmpRes(cid){const q=cmpNorm(S.cmpQ),sel=(S.cmpWith||{})[cid]||"";
   return (q?"":`<div class="xs" style="margin-top:4px;font-weight:700">자주 쓰는 비교</div>`)+L.map(([v,l,m])=>`<button data-cmpto="${v}" style="display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding:12px 2px;border:0;border-bottom:1px solid var(--line);background:none;color:inherit;text-align:left"><span style="min-width:0"><b style="display:block;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(l)}</b>${m?`<span class="xs">${esc(m)}</span>`:""}</span>${v===sel?`<span style="flex:none;color:var(--nv)">${ic("check",18,2.6)}</span>`:""}</button>`).join("")}
 function vCmpSheet(){const cid=S.cmpFor;if(!CID[cid])return "";
   return sheet("cmpt","비교할 단지",`<div style="display:flex;align-items:center;gap:8px;margin-top:2px;padding:0 12px;min-height:46px;border-radius:14px;border:1.5px solid var(--line);background:var(--card)"><span style="display:inline-flex;color:var(--mute)">${ic("search",17)}</span><input id="cmpq" value="${esc(S.cmpQ||"")}" placeholder="단지 이름이나 동으로 찾기" autocomplete="off" style="flex:1;min-width:0;border:0;background:none;color:var(--ink);font:inherit;font-size:16px;outline:none"></div>
-    <div id="cmpres" style="margin-top:8px">${cmpRes(cid)}</div>`)}
+    <div id="cmpres" style="margin-top:8px;height:52vh;overflow-y:auto;overscroll-behavior:contain">${cmpRes(cid)}</div>`)}
 function vSavedSheet(){const c=CID[S.savedCid];if(!c)return "";const h=mine().home||{},RL=[["s","학군"],["t","교통"],["c","커뮤니티"],["m","관리"]].filter(([k])=>h[k]);
   return `<div class="ov" data-act="closeov"><div class="in" role="dialog" aria-modal="true" aria-labelledby="svt" style="text-align:center;padding-top:26px">
     <span class="pop" style="display:inline-flex;width:64px;height:64px;border-radius:50%;align-items:center;justify-content:center;background:var(--or);color:var(--onor)">${ic("check",32,3)}</span>
@@ -1247,6 +1247,8 @@ const duelOf=(a,b,t)=>DUEL[dKey(a,b,t)]||{a,b,tid:t||"",n:0,v:{[a]:0,[b]:0},t:{[
 const dPct=(x,id)=>x.n?Math.round(x.v[id]/x.n*100):0;
 function dPrice(c){const b=[1,0,2].find(b=>bInfo(c,b));return b==null?null:{b,x:bInfo(c,b)}}
 // 기본 대진: 주거 1위 vs 시세 1위(다르면), 같으면 주거 1·2위
+// 맞대결 상대: 상세에서 '비교할 단지'를 바꿨으면 그 단지, 아니면 동네 대장(내가 대장이면 2위)
+function cmpOpp(c){const sel=(S.cmpWith||{})[c.id];if(sel&&CID[sel]&&sel!==c.id)return CID[sel];const R2=rankDong(c.dong);return R2.length<2?null:R2[0].c.id===c.id?R2[1].c:R2[0].c}
 function dPair(R){const L=R[0],P=R.find(r=>r.pr===1);if(!L)return null;if(P&&P.c.id!==L.c.id)return {a:L.c,b:P.c};return R[1]?{a:L.c,b:R[1].c}:null}
 // 긴 단지명은 글자 단위로 두 줄 균형 있게 나눠요 (한 글자만 다음 줄로 넘어가지 않게)
 const dNameCss=n=>"font-size:14px;hyphens:none;word-break:keep-all;overflow-wrap:anywhere;text-wrap:balance;";
