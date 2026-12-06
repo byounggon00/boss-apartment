@@ -1,5 +1,5 @@
 // 대장 아파트 API — Cloudflare Pages Functions + D1
-// 경로: /api/me, /api/ratings (GET·PUT), /api/logout, /api/auth/:provider, /api/auth/:provider/callback
+// 경로: /api/me, /api/ratings (GET·PUT), /api/logout, /api/poll(s), /api/auth/:provider, /api/auth/:provider/callback
 
 const PROVIDERS = {
   kakao: {
@@ -64,6 +64,34 @@ async function login(env, provider, pid, next) {
   });
 }
 
+
+const txt = (v, n) => (typeof v === "string" ? v.replace(/[\u0000-\u001f<>]/g, " ").trim().slice(0, n) : "");
+const okId = (v) => typeof v === "string" && /^[A-Za-z0-9]{4,20}$/.test(v);
+// 의견 받기 저장 형식: { q, nick, ids:[단지 2~3], o:{ 단지: { n 이름, m 한 줄, g 좋은 점[], b 아쉬운 점[], s 점수, pr 평당가 } } }
+function cleanPoll(d) {
+  if (!d || typeof d !== "object" || !Array.isArray(d.ids)) return null;
+  const ids = [...new Set(d.ids.filter(okId))].slice(0, 3);
+  if (ids.length < 2) return null;
+  const o = {};
+  for (const k of ids) {
+    const x = (d.o && d.o[k]) || {};
+    const arr = (a, n) => (Array.isArray(a) ? a.map((t) => txt(t, 24)).filter(Boolean).slice(0, n) : []);
+    o[k] = { n: txt(x.n, 30) || k, m: txt(x.m, 100), g: arr(x.g, 3), b: arr(x.b, 3), s: typeof x.s === "number" && isFinite(x.s) ? Math.round(x.s * 10) / 10 : null, pr: typeof x.pr === "number" && isFinite(x.pr) ? Math.round(x.pr) : null, a: txt(x.a, 60) };
+  }
+  return { q: txt(d.q, 40) || "어디가 더 좋아 보여?", nick: txt(d.nick, 12), ids, o };
+}
+let pollReady = false;
+async function ensurePoll(env) {
+  if (pollReady) return;
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS polls (id TEXT PRIMARY KEY, uid TEXT, data TEXT, at INTEGER)").run();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS poll_votes (pid TEXT, vid TEXT, pick TEXT, name TEXT, msg TEXT, at INTEGER, PRIMARY KEY (pid, vid))").run();
+  pollReady = true;
+}
+export async function pollMeta(env, id) {
+  if (!/^[a-f0-9]{10}$/.test(id)) return null;
+  try { await ensurePoll(env); const r = await env.DB.prepare("SELECT data FROM polls WHERE id = ?").bind(id).first(); return r ? JSON.parse(r.data) : null; } catch { return null; }
+}
+
 export async function handleApi({ request, env, params }) {
   const url = new URL(request.url);
   const route = (params.route || []).join("/");
@@ -126,6 +154,66 @@ export async function handleApi({ request, env, params }) {
     const r = await env.DB.prepare("SELECT img FROM gate WHERE id = ?").bind(id).first();
     if (!r || !r.img) return json({ error: "not found" }, 404);
     return new Response(new Uint8Array(r.img), { headers: { "content-type": "image/jpeg", "cache-control": "public, max-age=31536000, immutable" } });
+  }
+
+
+  // 의견 받기 (어디가 좋아?) — 만든 사람은 로그인, 투표는 링크만 있으면 누구나
+  if (route === "poll" || route === "polls" || route.startsWith("poll/")) {
+    await ensurePoll(env);
+    if (route === "poll" && method === "POST") {
+      const s = await session(env, request);
+      if (!s) return json({ error: "login" }, 401);
+      let d;
+      try { d = await request.json(); } catch { return json({ error: "bad json" }, 400); }
+      const p = cleanPoll(d);
+      if (!p) return json({ error: "bad poll" }, 400);
+      const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM polls WHERE uid = ? AND at > ?").bind(s.uid, Date.now() - 864e5).first();
+      if (n && n.n >= 20) return json({ error: "daily limit" }, 429);
+      const id = rid(5);
+      await env.DB.prepare("INSERT INTO polls (id, uid, data, at) VALUES (?, ?, ?, ?)").bind(id, s.uid, JSON.stringify(p), Date.now()).run();
+      return json({ id });
+    }
+    if (route === "polls" && method === "GET") {
+      const s = await session(env, request);
+      if (!s) return json({ polls: [] });
+      const { results } = await env.DB.prepare(
+        "SELECT p.id, p.data, p.at, (SELECT COUNT(*) FROM poll_votes v WHERE v.pid = p.id) AS n FROM polls p WHERE p.uid = ? ORDER BY p.at DESC LIMIT 30"
+      ).bind(s.uid).all();
+      return json({ polls: results.map((r) => ({ id: r.id, at: r.at, n: r.n, ...JSON.parse(r.data) })) }, 200, { "cache-control": "no-store" });
+    }
+    const pm = route.match(/^poll\/([a-f0-9]{10})(\/vote)?$/);
+    if (!pm) return json({ error: "not found" }, 404);
+    const pid = pm[1], row = await env.DB.prepare("SELECT uid, data, at FROM polls WHERE id = ?").bind(pid).first();
+    if (!row) return json({ error: "not found" }, 404);
+    const s = await session(env, request), owner = !!(s && s.uid === row.uid);
+    let vid = cookie(request, "pv"), setPv = null;
+    if (!vid || !/^[a-f0-9]{16}$/.test(vid)) { vid = rid(8); setPv = setCookie("pv", vid, 365 * 86400); }
+    const hdr = setPv ? { "set-cookie": setPv, "cache-control": "no-store" } : { "cache-control": "no-store" };
+    if (!pm[2] && method === "GET") {
+      const { results } = await env.DB.prepare("SELECT vid, pick, name, msg, at FROM poll_votes WHERE pid = ? ORDER BY at DESC LIMIT 300").bind(pid).all();
+      const votes = results.map((r) => ({ pick: r.pick, name: r.name, msg: r.msg, at: r.at, mine: r.vid === vid }));
+      return json({ id: pid, at: row.at, owner, ...JSON.parse(row.data), votes }, 200, hdr);
+    }
+    if (!pm[2] && method === "DELETE") {
+      if (!owner) return json({ error: "owner only" }, 403);
+      await env.DB.prepare("DELETE FROM poll_votes WHERE pid = ?").bind(pid).run();
+      await env.DB.prepare("DELETE FROM polls WHERE id = ?").bind(pid).run();
+      return json({ ok: true });
+    }
+    if (pm[2] && method === "POST") {
+      if (owner) return json({ error: "owner" }, 400);
+      let d;
+      try { d = await request.json(); } catch { return json({ error: "bad json" }, 400); }
+      const p = JSON.parse(row.data), pick = String(d.pick || "");
+      if (!p.ids.includes(pick)) return json({ error: "pick" }, 400);
+      const cnt = await env.DB.prepare("SELECT COUNT(*) AS n FROM poll_votes WHERE pid = ?").bind(pid).first();
+      if (cnt && cnt.n >= 300) return json({ error: "full" }, 429);
+      const name = txt(d.name, 10), msg = txt(d.msg, 80);
+      await env.DB.prepare("INSERT INTO poll_votes (pid, vid, pick, name, msg, at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(pid, vid) DO UPDATE SET pick=excluded.pick, name=excluded.name, msg=excluded.msg, at=excluded.at")
+        .bind(pid, vid, pick, name, msg, Date.now()).run();
+      return json({ ok: true }, 200, hdr);
+    }
+    return json({ error: "not found" }, 404);
   }
 
   // 단지 대표 로드뷰 각도 (운영자가 지정)

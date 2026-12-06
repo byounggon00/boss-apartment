@@ -1,5 +1,5 @@
-// 대장 아파트 Worker: /api/* 는 API, 나머지는 public 폴더의 정적 파일
-import { handleApi } from "./api.js";
+// 대장 아파트 Worker: /api/* 는 API, /p/:id 는 의견 받기 링크(카톡 미리보기용 제목을 붙여서), 나머지는 public 폴더의 정적 파일
+import { handleApi, pollMeta } from "./api.js";
 
 export default {
   async fetch(request, env) {
@@ -7,6 +7,24 @@ export default {
     if (url.pathname.startsWith("/api/")) {
       const route = url.pathname.slice(5).split("/").filter(Boolean);
       return handleApi({ request, env, params: { route } });
+    }
+    const pm = url.pathname.match(/^\/p\/([a-f0-9]{10})\/?$/);
+    if (pm) {
+      const page = await env.ASSETS.fetch(new Request(url.origin + "/", request));
+      const p = await pollMeta(env, pm[1]);
+      if (!p) return page;
+      const names = p.ids.map((k) => (p.o[k] && p.o[k].n) || k);
+      const title = `${p.nick ? p.nick + "님이 물어봐요 · " : ""}${p.q}`;
+      const desc = `${names.join(" vs ")} · 탭 한 번으로 골라 주세요`;
+      const set = (v) => ({ element: (e) => e.setAttribute("content", v) });
+      return new HTMLRewriter()
+        .on("title", { element: (e) => e.setInnerContent(title) })
+        .on('meta[property="og:title"]', set(title))
+        .on('meta[property="og:description"]', set(desc))
+        .on('meta[name="description"]', set(desc))
+        .on('meta[property="og:image"]', set(url.origin + "/og-poll.png"))
+        .on('meta[property="og:url"]', set(url.href))
+        .transform(new Response(page.body, { status: 200, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } }));
     }
     return env.ASSETS.fetch(request);
   },
