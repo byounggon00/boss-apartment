@@ -55,14 +55,43 @@ async function dueJobs(env, max) {
   return L.slice(0, max);
 }
 
+// 공공데이터포털이 https 연결을 못 받을 때(522 등)가 있어 http 주소로 한 번 더 시도해요
+let scheme = "https";
+async function get(api, q) {
+  const tries = scheme === "https" ? ["https", "http"] : ["http", "https"];
+  let last = "";
+  for (const sc of tries) {
+    try {
+      const r = await fetch(api.replace(/^https?/, sc) + q, { signal: AbortSignal.timeout(15000) });
+      if (r.status >= 520 && r.status <= 530) { last = `${sc} ${r.status}`; continue; }
+      scheme = sc;
+      return { r, x: await r.text() };
+    } catch (e) { last = `${sc} ${e.name === "TimeoutError" ? "시간 초과" : e.message}`; }
+  }
+  throw new Error("국토부 서버 연결 실패 (" + last + ")");
+}
+
+// 진단: 어느 주소로 연결되는지, 응답이 어떻게 오는지
+export async function molitPing(env) {
+  const ym = months()[1], q = `?serviceKey=${encodeURIComponent(env.MOLIT_KEY || "")}&LAWD_CD=11110&DEAL_YMD=${ym}&pageNo=1&numOfRows=1`, out = [];
+  for (const sc of ["https", "http"]) {
+    const t = Date.now();
+    try {
+      const r = await fetch(API.replace(/^https?/, sc) + q, { signal: AbortSignal.timeout(15000) });
+      const x = await r.text();
+      out.push({ scheme: sc, status: r.status, ms: Date.now() - t, code: tag(x, "resultCode"), msg: tag(x, "resultMsg"), total: tag(x, "totalCount"), head: x.slice(0, 200) });
+    } catch (e) { out.push({ scheme: sc, error: String(e.message || e), ms: Date.now() - t }); }
+  }
+  return out;
+}
+
 const tag = (x, t) => { const m = x.match(new RegExp(`<${t}>([^<]*)</${t}>`)); return m ? m[1].trim() : ""; };
 
 async function fetchMonth(env, gu, ym) {
   const items = [];
   for (let p = 1; p <= 5; p++) {
-    const u = `${API}?serviceKey=${encodeURIComponent(env.MOLIT_KEY)}&LAWD_CD=${LAWD[gu]}&DEAL_YMD=${ym}&pageNo=${p}&numOfRows=1000`;
-    const r = await fetch(u);
-    const x = await r.text();
+    const q = `?serviceKey=${encodeURIComponent(env.MOLIT_KEY)}&LAWD_CD=${LAWD[gu]}&DEAL_YMD=${ym}&pageNo=${p}&numOfRows=1000`;
+    const { r, x } = await get(API, q);
     const code = tag(x, "resultCode");
     if (!r.ok || (code && !/^0+$/.test(code))) throw new Error(`API ${r.status} ${code} ${tag(x, "resultMsg") || x.slice(0, 120)}`);
     const parts = x.split("<item>").slice(1);

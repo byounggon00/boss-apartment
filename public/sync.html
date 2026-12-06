@@ -40,6 +40,7 @@
     <div class="row"><span>가장 최근 거래일</span><span class="num" id="lt">–</span></div>
     <div class="row"><span>마지막 수집</span><span class="num" id="la">–</span></div>
     <button class="or" id="run">지금 한 번 돌리기</button>
+    <button id="ping">연결 진단</button>
     <div class="xs" id="msg" style="margin-top:8px"></div>
   </div>
   <div class="box" id="eb" hidden><b>오류</b><div id="errs"></div></div>
@@ -60,6 +61,8 @@ async function load(){localStorage.setItem(K,$("key").value.trim());try{const d=
 $("load").onclick=load;
 $("run").onclick=async()=>{$("run").disabled=true;$("msg").textContent="받는 중…";try{const r=await call("POST");const x=(r.done||[])[0];
   $("msg").textContent=r.error?r.error:!x?"지금은 받을 작업이 없어요 (모두 최신)":x.err?`${x.key} 실패: ${x.err}`:`${x.key} · ${x.n}건 저장 · 못 찾은 단지 ${x.miss}곳`;await load()}catch(e){$("msg").textContent=e.message}$("run").disabled=false};
+$("ping").onclick=async()=>{$("ping").disabled=true;$("msg").textContent="국토부 서버에 연결해 보는 중… (최대 30초)";try{const r=await fetch("/api/admin/sync?ping=1",{headers:{"x-admin-key":$("key").value.trim()}});const d=await r.json();
+  $("msg").innerHTML=(Array.isArray(d)?d:[]).map(x=>`<div class="row"><span>${x.scheme}</span><span>${x.error?`<span class="err">${esc(x.error)}</span>`:`${x.status} · ${esc(x.code||"")} ${esc(x.msg||"")} · ${x.total||0}건`} · ${(x.ms/1000).toFixed(1)}초</span></div>${x.head&&!/^0+$/.test(x.code||"")?`<div class="err">${esc(x.head)}</div>`:""}`).join("")}catch(e){$("msg").textContent=e.message}$("ping").disabled=false};
 if($("key").value)load();
 </script>
 </body>
