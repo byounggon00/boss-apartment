@@ -110,19 +110,20 @@ $("fast").onclick=async()=>{if(FAST){FAST=false;return}FAST=true;$("fast").textC
       n+=D.length;fail=D.every(x=>x.err)?fail+1:0;const x=D[D.length-1];$("msg").textContent=`${n}건 처리 · 마지막 ${x.key}${x.err?" 실패: "+x.err:` ${x.n}건`}`;if(fail>=3){$("msg").textContent+=" · 연속 실패라 멈췄어요";break}
       if(n%9===0)await load()}catch(e){$("msg").textContent=e.message;break}}
   FAST=false;$("fast").textContent="빠르게 채우기 (페이지 켜 둔 동안 계속)";await load()};
-async function kcall(m,q=""){const r=await fetch("/api/admin/kapt"+q,{method:m,headers:{"x-admin-key":$("key").value.trim()}});if(r.status===403)throw new Error("운영자 키가 맞지 않아요");return r.json()}
+async function kcall(m,q=""){for(let i=0;;i++){const r=await fetch("/api/admin/kapt"+q,{method:m,headers:{"x-admin-key":$("key").value.trim()}});if(r.status===403)throw new Error("운영자 키가 맞지 않아요");
+  const t=await r.text();try{return JSON.parse(t)}catch(e){if(i>=2)throw new Error("서버가 잠깐 응답하지 않아요. 조금 뒤 다시 눌러 주세요");await new Promise(z=>setTimeout(z,3000))}}}
 async function kload(){try{const d=await kcall("GET");$("kd").textContent=`${d.ok.toLocaleString()} / ${d.total.toLocaleString()}`;$("kbar").style.width=(d.total?d.ok/d.total*100:0)+"%";$("ke").textContent=d.err+"곳";$("kf").textContent=d.diffN+"곳";
   $("kerr").innerHTML=d.errors.map(e=>`<div class="row"><span class="err">${esc(e.e)}</span><span class="num">${e.n}</span></div>${e.id?`<div class="xs" style="word-break:break-all">예: ${esc(e.name)} (${esc(e.id)}) <a href="#" data-kp="${esc(e.id)}" style="color:#b8860b;font-weight:700">이 단지로 진단</a>${e.raw?`<br>응답: ${esc(e.raw)}`:""}</div>`:""}`).join("");
   $("kdiff").innerHTML=d.diff.length?`<div class="xs" style="margin-top:10px;font-weight:700">앱 값 → 공식 값 (공식 값으로 반영돼요)</div>`+d.diff.map(x=>`<div class="row"><span>${esc(x.name||x.id)}</span><span class="xs" style="text-align:right">${x.units[0]!==x.units[1]?`${x.units[0]}→<b>${x.units[1]}</b>세대`:""}${x.year[0]!==x.year[1]&&x.year[1]?` ${x.year[0]}→<b>${x.year[1]}</b>년`:""}</span></div>`).join(""):""}catch(e){$("kmsg").textContent=e.message}}
 $("kfast").onclick=async()=>{if(KFAST){KFAST=false;return}KFAST=true;$("kfast").textContent="멈추기";let n=0,ok=0,fail=0;
-  while(KFAST){try{const r=await kcall("POST","?n=20");if(r.error){$("kmsg").textContent=r.error;break}const D=r.done||[];if(!D.length){$("kmsg").textContent="다 받았어요";break}
+  while(KFAST){try{const r=await kcall("POST","?n=20");if(r.error){$("kmsg").textContent=r.error;break}const D=r.done||[];if(!D.length){$("kmsg").textContent=r.left?"이번엔 받은 게 없어요. 잠시 뒤 다시 눌러 주세요":"다 받았어요";break}
       n+=D.length;ok+=D.filter(x=>x.ok).length;fail=D.every(x=>x.err&&!/미등록|일시 오류/.test(x.err))?fail+1:0;$("kmsg").textContent=`${n}곳 처리 · 성공 ${ok} · 남은 ${r.left}`+(D.find(x=>x.err)?` · 최근 실패: ${D.find(x=>x.err).err.split(" | ")[0]}`:"");
       if(fail>=2){$("kmsg").textContent+=" · 연속 실패라 멈췄어요. 연결 진단을 눌러 보세요";break}if(n%50===0)await kload()}catch(e){$("kmsg").textContent=e.message;break}}
   KFAST=false;$("kfast").textContent="빠르게 채우기";await kload()};
 document.addEventListener("click",e=>{const a=e.target.closest("[data-kp]");if(!a)return;e.preventDefault();kping(a.dataset.kp)});
 $("kping").onclick=()=>kping("A13880105");
 async function kping(id){$("kping").disabled=true;$("kmsg").textContent=`K-apt 서버에 ${id} 물어보는 중…`;$("kmsg").scrollIntoView({block:"nearest"});try{const d=await kcall("GET","?ping="+id);
-  $("kmsg").innerHTML=(Array.isArray(d)?d:[]).map(x=>`<div class="row"><span>${x.op.includes("Bass")?"기본정보":"상세정보"}</span><span>${x.error?`<span class="err">${esc(x.error)}</span>`:`OK · 항목 ${x.fields}개`} · ${(x.ms/1000).toFixed(1)}초</span></div>${x.head?`<div class="xs" style="word-break:break-all;max-height:90px;overflow:auto">${esc(x.head)}</div>`:""}`).join("")}catch(e){$("kmsg").textContent=e.message}$("kping").disabled=false}
+  $("kmsg").innerHTML=(Array.isArray(d)?d:[]).map(x=>`<div class="row"><span>${x.op.includes("Bass")?"기본정보 "+(x.op.endsWith("V4")?"V4":"V5"):"상세정보"}</span><span>${x.error?`<span class="err">${esc(x.error)}</span>`:`OK · 항목 ${x.fields}개`} · ${(x.ms/1000).toFixed(1)}초</span></div>${x.head?`<div class="xs" style="word-break:break-all;max-height:90px;overflow:auto">${esc(x.head)}</div>`:""}`).join("")}catch(e){$("kmsg").textContent=e.message}$("kping").disabled=false}
 $("load").onclick=()=>{load();kload()};
 $("run").onclick=async()=>{$("run").disabled=true;$("msg").textContent="받는 중…";try{const r=await call("POST");const x=(r.done||[])[0];
   $("msg").textContent=r.error?r.error:!x?"지금은 받을 작업이 없어요 (모두 최신)":x.err?`${x.key} 실패: ${x.err}`:`${x.key} · ${x.n}건 저장 · 못 찾은 단지 ${x.miss}곳`;await load()}catch(e){$("msg").textContent=e.message}$("run").disabled=false};

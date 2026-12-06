@@ -30,16 +30,21 @@ const item = (j) => {
   return it && typeof it === "object" ? it : null;
 };
 
-async function call(env, op, id) {
-  const q = `${BASE}/${op}?serviceKey=${encodeURIComponent(env.MOLIT_KEY || "")}&kaptCode=${id}&_type=json`;
+// Worker 한 번 실행에 외부 요청은 50개까지라, 요청 수를 세면서 넘치기 전에 멈춰요
+const V4 = "https://apis.data.go.kr/1613000/AptBasisInfoServiceV4";
+class Budget { constructor(n) { this.n = n; } take() { if (this.n <= 0) { const e = new Error("BUDGET"); e.budget = true; throw e; } this.n--; } }
+
+async function call(env, op, id, bud, base = BASE) {
+  const q = `${base}/${op}?serviceKey=${encodeURIComponent(env.MOLIT_KEY || "")}&kaptCode=${id}&_type=json`;
   let last = "", r, x;
   for (const sc of ["https", "http"]) {
+    if (bud) bud.take();
     try {
       r = await fetch(q.replace(/^https/, sc), { signal: AbortSignal.timeout(12000), headers: { accept: "application/json" } });
       if (r.status >= 520 && r.status <= 530) { last = `${sc} ${r.status}`; r = null; continue; }
       x = await r.text();
       break;
-    } catch (e) { last = `${sc} ${e.name === "TimeoutError" ? "시간 초과" : e.message}`; r = null; }
+    } catch (e) { if (/subrequests/i.test(e.message)) { const z = new Error("BUDGET"); z.budget = true; throw z; } last = `${sc} ${e.name === "TimeoutError" ? "시간 초과" : e.message}`; r = null; }
   }
   if (!r) throw new Error("연결 실패 (" + last + ")");
   let j = null;
@@ -48,9 +53,9 @@ async function call(env, op, id) {
     const m = x.match(/<returnAuthMsg>([^<]*)<|<resultMsg>([^<]*)</);
     throw new Error(`${r.status} ${m ? m[1] || m[2] : x.slice(0, 120)}`);
   }
-  if (j.OpenAPI_ServiceResponse) { // 공공데이터포털 게이트웨이 오류 (HTTP_ERROR 04 등) — 잠깐 뒤 다시 하면 대개 돼요
+  if (j.OpenAPI_ServiceResponse) { // 공공데이터포털 게이트웨이 오류 (HTTP_ERROR 04 등)
     const m = j.OpenAPI_ServiceResponse.cmmMsgHeader || {};
-    const e = new Error(`일시 오류 ${m.errMsg || ""} ${m.returnReasonCode || ""}`.trim()); e.retry = /^0?4$|^0?1$|^99$/.test(String(m.returnReasonCode || "")) || /HTTP/.test(m.errMsg || ""); throw e;
+    const e = new Error(`일시 오류 ${m.errMsg || ""} ${m.returnReasonCode || ""}`.trim()); e.retry = true; throw e;
   }
   const h = (j.response ? j.response.header : j.header) || {};
   if (h.resultCode != null && !/^0+$/.test(String(h.resultCode))) throw new Error(`${h.resultCode} ${h.resultMsg || ""}`);
@@ -58,51 +63,62 @@ async function call(env, op, id) {
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function call3(env, op, id) {
-  for (let i = 0; ; i++) {
-    try { return await call(env, op, id); }
-    catch (e) { if (!e.retry || i >= 2) throw e; await sleep(400 + i * 800); }
+// 기본정보: V5 두 번 → 안 되면 V4 주소로 한 번 (같은 서비스의 이전 판)
+async function basic(env, id, bud) {
+  let err;
+  for (const [base, op, wait] of [[BASE, "getAphusBassInfoV5", 0], [BASE, "getAphusBassInfoV5", 700], [V4, "getAphusBassInfoV4", 0]]) {
+    if (wait) await sleep(wait);
+    try { return await call(env, op, id, bud, base); }
+    catch (e) { if (e.budget) throw e; err = e; if (!e.retry && base === BASE && !/^(404|500|502|503)/.test(e.message)) throw e; }
   }
+  throw err;
 }
 
-async function one(env, id) {
+async function one(env, id, bud) {
   const now = Date.now();
   try {
-    const b = await call3(env, "getAphusBassInfoV5", id);
+    const b = await basic(env, id, bud);
     if (!b.it) throw new Error("단지 정보 없음 (K-apt 미등록) | " + b.raw.replace(/\s+/g, " ").slice(0, 160));
     let d = null;
-    try { d = (await call3(env, "getAphusDtlInfoV5", id)).it; } catch { /* 상세가 없는 단지도 있어요 */ }
+    try { d = (await call(env, "getAphusDtlInfoV5", id, bud)).it; } catch (e) { if (e.budget) d = null; /* 상세는 없어도 저장 */ }
     await env.DB.prepare("INSERT INTO kapt (id, b, d, at, tried, err) VALUES (?, ?, ?, ?, ?, NULL) ON CONFLICT(id) DO UPDATE SET b = excluded.b, d = excluded.d, at = excluded.at, tried = excluded.tried, err = NULL")
       .bind(id, JSON.stringify(b.it), d ? JSON.stringify(d) : null, now, now).run();
     return { id, ok: true };
   } catch (e) {
+    if (e.budget) return { id, budget: true }; // 이번 실행 몫을 다 써서 다음으로 미뤄요 (실패 아님)
     const err = String(e.message || e).slice(0, 200);
     await env.DB.prepare("INSERT INTO kapt (id, tried, err) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET tried = excluded.tried, err = excluded.err").bind(id, now, err).run();
     return { id, err };
   }
 }
 
-// 아직 안 받은 단지 → 실패한 지 하루 지난 단지 → 30일 지난 단지 순
+// 아직 안 받은 단지 → 잘못 '미등록'으로 적힌 단지 → 일시 오류 10분 뒤 → 30일 지난 단지 순
 export async function runKapt(env, n = 10) {
   if (!env.MOLIT_KEY) return { error: "MOLIT_KEY 없음" };
-  await ensure(env);
-  const all = await ids(env), now = Date.now();
-  const { results } = await env.DB.prepare("SELECT id, at, tried, err FROM kapt").all();
-  const st = Object.fromEntries(results.map((r) => [r.id, r]));
-  const due = all.filter((id) => {
-    const s = st[id];
-    if (!s) return true;
-    if (s.err) return (/미등록/.test(s.err) && !s.err.includes(" | ")) || now - (s.tried || 0) > (/미등록/.test(s.err) ? 7 * DAY : 600e3); // 진짜 미등록은 일주일 뒤, 일시 오류는 10분 뒤
-    return now - (s.at || 0) > 30 * DAY;
-  }).sort((a, b) => ((st[a] ? 1 : 0) - (st[b] ? 1 : 0)));
-  const out = [];
-  for (const id of due.slice(0, n)) {
-    const r = await one(env, id);
-    out.push(r);
-    await sleep(120);
-    if (r.err && /SERVICE_KEY|등록되지 않은|인증|권한|LIMITED|^30 |^22 |^403 |^401 /i.test(r.err)) break; // 키·신청 문제면 더 돌 필요 없어요
+  try {
+    await ensure(env);
+    const all = await ids(env), now = Date.now();
+    const { results } = await env.DB.prepare("SELECT id, at, tried, err FROM kapt").all();
+    const st = Object.fromEntries(results.map((r) => [r.id, r]));
+    const due = all.filter((id) => {
+      const s = st[id];
+      if (!s) return true;
+      if (s.err) return (/미등록/.test(s.err) && !s.err.includes(" | ")) || now - (s.tried || 0) > (/미등록/.test(s.err) ? 7 * DAY : 600e3);
+      return now - (s.at || 0) > 30 * DAY;
+    }).sort((a, b) => ((st[a] ? 1 : 0) - (st[b] ? 1 : 0)));
+    const bud = new Budget(38), out = [];
+    for (const id of due.slice(0, n)) {
+      if (bud.n < 4) break;
+      const r = await one(env, id, bud);
+      if (r.budget) break;
+      out.push(r);
+      if (r.err && /SERVICE_KEY|등록되지 않은|인증|권한|LIMITED|^30 |^22 |^403 |^401 /i.test(r.err)) break; // 키·신청 문제면 더 돌 필요 없어요
+      await sleep(150);
+    }
+    return { done: out, left: Math.max(0, due.length - out.length) };
+  } catch (e) {
+    return { error: "실행 오류: " + String(e.message || e).slice(0, 150), done: [] };
   }
-  return { done: out, left: Math.max(0, due.length - out.length) };
 }
 
 const num = (v) => { const x = parseFloat(String(v ?? "").replace(/,/g, "")); return Number.isFinite(x) ? x : null; };
@@ -154,9 +170,9 @@ export async function kaptStatus(env) {
 // 진단: 단지 하나를 그대로 물어보고 원문 일부를 보여줘요
 export async function kaptPing(env, id) {
   const out = [];
-  for (const op of ["getAphusBassInfoV5", "getAphusDtlInfoV5"]) {
+  for (const [op, base] of [["getAphusBassInfoV5", BASE], ["getAphusBassInfoV4", V4], ["getAphusDtlInfoV5", BASE]]) {
     const t = Date.now();
-    try { const r = await call(env, op, id); out.push({ op, ms: Date.now() - t, fields: r.it ? Object.keys(r.it).length : 0, head: r.raw.slice(0, 600) }); }
+    try { const r = await call(env, op, id, null, base); out.push({ op, ms: Date.now() - t, fields: r.it ? Object.keys(r.it).length : 0, head: r.raw.slice(0, 600) }); }
     catch (e) { out.push({ op, ms: Date.now() - t, error: String(e.message || e) }); }
   }
   return out;
