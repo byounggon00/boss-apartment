@@ -2,6 +2,7 @@
 import { handleApi, pollMeta } from "./api.js";
 import { runSync } from "./sync.js";
 import { runKapt } from "./kapt.js";
+import { runPresale } from "./presale.js";
 const KAPT_CRON = "3-58/5 0-12 * * *"; // 한국 시간 오전 9시~밤 10시 (K-apt 서버가 밤에 자주 멈춰요)
 
 export default {
@@ -34,7 +35,10 @@ export default {
   // 밤마다 실거래가 조금씩 받아 오기 (wrangler.jsonc 의 triggers.crons)
   async scheduled(event, env, ctx) {
     // 단지 기본정보(K-apt)는 하루 종일 조금씩, 실거래는 밤에만
-    if (event.cron === KAPT_CRON) ctx.waitUntil(runKapt(env, 10));
+    // 분양·청약은 하루 두 번(오전 9시대 첫 회, 밤 11시 첫 회)만 K-apt·실거래 대신 돌려요
+    const t = new Date(event.scheduledTime), h = t.getUTCHours(), mi = t.getUTCMinutes();
+    if ((h === 0 && mi < 5) || (h === 14 && mi < 5)) ctx.waitUntil(runPresale(env));
+    else if (event.cron === KAPT_CRON) ctx.waitUntil(runKapt(env, 10));
     else ctx.waitUntil(runSync(env, 1));
   },
 };

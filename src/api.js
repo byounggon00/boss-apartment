@@ -3,6 +3,7 @@
 
 import { runSync, syncStatus, trJson, molitPing, tmapSet } from "./sync.js";
 import { runKapt, kaptJson, kaptStatus, kaptPing, kaptPick } from "./kapt.js";
+import { runPresale, presaleJson, presaleStatus, presalePing } from "./presale.js";
 
 const PROVIDERS = {
   kakao: {
@@ -252,6 +253,25 @@ export async function handleApi({ request, env, params }) {
     if (method === "POST") {
       const r = await runKapt(env, Math.max(1, Math.min(20, +url.searchParams.get("n") || 10)));
       await caches.default.delete(new Request(`${url.origin}/api/kapt?v=1`));
+      return json(r);
+    }
+  }
+
+  // 분양·청약 (청약홈)
+  if (route === "presale" && method === "GET") {
+    const ck = new Request(`${url.origin}/api/presale?v=1`), hit = await caches.default.match(ck);
+    if (hit) return hit;
+    const res = json(await presaleJson(env), 200, { "cache-control": "public, max-age=1800" });
+    await caches.default.put(ck, res.clone());
+    return res;
+  }
+  if (route === "admin/presale") {
+    if (!env.ADMIN_KEY || request.headers.get("x-admin-key") !== env.ADMIN_KEY) return json({ error: "admin only" }, 403);
+    if (method === "GET" && url.searchParams.get("ping")) return json(await presalePing(env), 200, { "cache-control": "no-store" });
+    if (method === "GET") return json(await presaleStatus(env), 200, { "cache-control": "no-store" });
+    if (method === "POST") {
+      const r = await runPresale(env);
+      await caches.default.delete(new Request(`${url.origin}/api/presale?v=1`));
       return json(r);
     }
   }

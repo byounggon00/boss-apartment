@@ -72,6 +72,16 @@
     <div id="kerr"></div>
     <div id="kdiff"></div>
   </div>
+  <div class="box" id="pb">
+    <b>분양·청약 (청약홈)</b>
+    <div class="xs" style="margin-top:4px">서울 분양 공고·주택형별 분양가·경쟁률·당첨 가점을 받아요. 공공데이터포털에서 '한국부동산원_청약홈 분양정보 조회 서비스'와 '청약홈 청약접수 경쟁률 및 특별공급 신청현황 조회 서비스' 두 개를 활용신청해 주세요. 키는 지금 키 그대로 써요. 하루 두 번 자동으로 받아요.</div>
+    <div class="row" style="margin-top:8px"><span>공고</span><span class="num" id="pd">–</span></div>
+    <div class="row"><span>주택형 · 좌표 · 경쟁률 · 가점</span><span class="num" id="pf">–</span></div>
+    <div class="row"><span>마지막 수집</span><span class="num" id="pl">–</span></div>
+    <button class="or" id="prun">지금 받기</button>
+    <button id="pping">연결 진단</button>
+    <div class="xs" id="pmsg" style="margin-top:8px;word-break:break-all"></div>
+  </div>
   <div class="box" id="lb" hidden><b>최근 처리한 것</b><div id="lks"></div></div>
 </div>
 <script src="/data/core.js"></script>
@@ -134,12 +144,17 @@ async function kping(id){$("kping").disabled=true;$("kmsg").textContent=`K-apt �
 $("bulk").onclick=async()=>{const K=JSON.parse($("bulk").dataset.keys||"[]");if(!K.length||!confirm(`${K.length}개를 '목록에 없음'으로 숨길까요? (최근 처리한 것에서 되돌릴 수 있어요)`))return;
   $("bulk").disabled=true;let n=0;for(const k of K){try{await setMap(k,"-");done.add(k);n++;if(n%10===0)$("bulk").textContent=`숨기는 중 ${n}/${K.length}`}catch(e){alert(e.message);break}}
   $("bulk").disabled=false;$("msg").textContent=`${n}개를 '목록에 없음'으로 숨겼어요`;await load()};
-$("load").onclick=()=>{load();kload()};
+async function pcall(m,q=""){const r=await fetch("/api/admin/presale"+q,{method:m,headers:{"x-admin-key":$("key").value.trim()}});if(r.status===403)throw new Error("운영자 키가 맞지 않아요");const x=await r.text();try{return JSON.parse(x)}catch(e){throw new Error("서버가 잠깐 응답하지 않아요. 조금 뒤 다시 눌러 주세요")}}
+async function pload(){try{const d=await pcall("GET");$("pd").textContent=d.total+"건";$("pf").textContent=`${d.types} · ${d.geo} · ${d.cmp} · ${d.score}`;$("pl").textContent=t(d.last);
+  if(!d.kakao)$("pmsg").textContent="KAKAO_REST_KEY 가 없어 좌표를 못 받아요";if(d.errors.length)$("pmsg").innerHTML=d.errors.map(e=>`<div class="row"><span>${esc(e.name||e.id)}</span><span class="err">${esc(e.err)}</span></div>`).join("")}catch(e){$("pmsg").textContent=e.message}}
+$("prun").onclick=async()=>{$("prun").disabled=true;$("pmsg").textContent="받는 중… (최대 1분)";try{const r=await pcall("POST");$("pmsg").textContent=r.error?r.error:`공고 ${r.list}건 · 새 공고 ${r.added}건 · 이번에 채운 것 ${(r.done||[]).length}개${(r.done||[]).length?" · 한 번 더 누르면 이어서 받아요":""}`;await pload()}catch(e){$("pmsg").textContent=e.message}$("prun").disabled=false};
+$("pping").onclick=async()=>{$("pping").disabled=true;$("pmsg").textContent="청약홈 서버에 물어보는 중…";try{const d=await pcall("GET","?ping=1");$("pmsg").innerHTML=(Array.isArray(d)?d:[]).map(x=>`<div class="row"><span>${esc(x.op)}</span><span>${x.error?`<span class="err">${esc(x.error)}</span>`:`OK · ${x.n}건`} · ${(x.ms/1000).toFixed(1)}초</span></div>${x.head?`<div class="xs" style="word-break:break-all;margin-bottom:6px">${esc(x.head)}</div>`:""}`).join("")}catch(e){$("pmsg").textContent=e.message}$("pping").disabled=false};
+$("load").onclick=()=>{load();kload();pload()};
 $("run").onclick=async()=>{$("run").disabled=true;$("msg").textContent="받는 중…";try{const r=await call("POST");const x=(r.done||[])[0];
   $("msg").textContent=r.error?r.error:!x?"지금은 받을 작업이 없어요 (모두 최신)":x.err?`${x.key} 실패: ${x.err}`:`${x.key} · ${x.n}건 저장 · 못 찾은 단지 ${x.miss}곳`;await load()}catch(e){$("msg").textContent=e.message}$("run").disabled=false};
 $("ping").onclick=async()=>{$("ping").disabled=true;$("msg").textContent="국토부 서버에 연결해 보는 중… (최대 30초)";try{const r=await fetch("/api/admin/sync?ping=1",{headers:{"x-admin-key":$("key").value.trim()}});const d=await r.json();
   $("msg").innerHTML=(Array.isArray(d)?d:[]).map(x=>`<div class="row"><span>${x.scheme}</span><span>${x.error?`<span class="err">${esc(x.error)}</span>`:`${x.status} · ${esc(x.code||"")} ${esc(x.msg||"")} · ${x.total||0}건`} · ${(x.ms/1000).toFixed(1)}초</span></div>${x.head&&!/^0+$/.test(x.code||"")?`<div class="err">${esc(x.head)}</div>`:""}`).join("")}catch(e){$("msg").textContent=e.message}$("ping").disabled=false};
-if($("key").value){load();kload()}
+if($("key").value){load();kload();pload()}
 </script>
 </body>
 </html>
