@@ -10,7 +10,9 @@ export default {
     const url = new URL(request.url);
     if (url.pathname.startsWith("/api/")) {
       const route = url.pathname.slice(5).split("/").filter(Boolean);
-      return handleApi({ request, env, params: { route } });
+      // 예외가 나도 1101 화면 대신 원인을 JSON 으로 돌려줘요 (운영 진단용)
+      try { return await handleApi({ request, env, params: { route } }); }
+      catch (e) { return new Response(JSON.stringify({ error: "서버 예외: " + String((e && e.message) || e).slice(0, 300), at: route.join("/") }), { status: 500, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } }); }
     }
     const pm = url.pathname.match(/^\/p\/([a-f0-9]{10})\/?$/);
     if (pm) {
