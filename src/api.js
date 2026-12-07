@@ -2,7 +2,7 @@
 // 경로: /api/me, /api/ratings (GET·PUT), /api/logout, /api/poll(s), /api/auth/:provider, /api/auth/:provider/callback
 
 import { runSync, syncStatus, trJson, molitPing, tmapSet } from "./sync.js";
-import { runKapt, kaptJson, kaptStatus, kaptPing } from "./kapt.js";
+import { runKapt, kaptJson, kaptStatus, kaptPing, kaptPick } from "./kapt.js";
 
 const PROVIDERS = {
   kakao: {
@@ -243,6 +243,12 @@ export async function handleApi({ request, env, params }) {
     const pid = url.searchParams.get("ping");
     if (method === "GET" && pid) return json(await kaptPing(env, /^A\d{6,12}$/.test(pid) ? pid : "A13880105"), 200, { "cache-control": "no-store" });
     if (method === "GET") return json(await kaptStatus(env), 200, { "cache-control": "no-store" });
+    if (method === "POST" && url.searchParams.get("pick")) {
+      const b = await request.json().catch(() => ({}));
+      const r = await kaptPick(env, b.id, b.pick || "");
+      await caches.default.delete(new Request(`${url.origin}/api/kapt?v=1`));
+      return json(r);
+    }
     if (method === "POST") {
       const r = await runKapt(env, Math.max(1, Math.min(20, +url.searchParams.get("n") || 10)));
       await caches.default.delete(new Request(`${url.origin}/api/kapt?v=1`));

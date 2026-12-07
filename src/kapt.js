@@ -10,6 +10,8 @@ let ready = false, IDS = null, APP = null;
 async function ensure(env) {
   if (ready) return;
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS kapt (id TEXT PRIMARY KEY, b TEXT, d TEXT, at INTEGER, tried INTEGER, err TEXT)").run();
+  // 앱 값과 크게 다를 때 운영자가 고른 쪽: 'k' = 공식 값, 'a' = 앱 값 유지 (없으면 앱 값 유지)
+  try { await env.DB.prepare("ALTER TABLE kapt ADD COLUMN pick TEXT").run(); } catch { /* 이미 있음 */ }
   ready = true;
 }
 
@@ -140,9 +142,9 @@ export function slim(bs, ds) {
 
 export async function kaptJson(env) {
   await ensure(env);
-  const { results } = await env.DB.prepare("SELECT id, b, d FROM kapt WHERE b IS NOT NULL").all();
+  const { results } = await env.DB.prepare("SELECT id, b, d, pick FROM kapt WHERE b IS NOT NULL").all();
   const o = {};
-  for (const r of results) { try { o[r.id] = slim(r.b, r.d); } catch { /* 깨진 행은 건너뛰어요 */ } }
+  for (const r of results) { try { const x = slim(r.b, r.d); x.push(r.pick || ""); o[r.id] = x; } catch { /* 깨진 행은 건너뛰어요 */ } }
   return o;
 }
 
@@ -150,7 +152,7 @@ export async function kaptJson(env) {
 export async function kaptStatus(env) {
   await ensure(env);
   const all = await ids(env), app = APP;
-  const { results } = await env.DB.prepare("SELECT id, b, d, at, err FROM kapt").all();
+  const { results } = await env.DB.prepare("SELECT id, b, d, at, err, pick FROM kapt").all();
   const ok = results.filter((r) => r.b), errs = results.filter((r) => r.err && !/일시 오류|subrequests|연결 실패/.test(r.err) && !(/미등록/.test(r.err) && !r.err.includes(" | ")));
   const diff = [];
   for (const r of ok) {
@@ -158,7 +160,7 @@ export async function kaptStatus(env) {
     if (!a) continue;
     let s; try { s = slim(r.b, r.d); } catch { continue; }
     const du = s[0] && a[0] ? Math.abs(s[0] - a[0]) / a[0] : 0, dy = s[1] && a[1] ? Math.abs(s[1] - a[1]) : 0;
-    if (du >= 0.1 || dy >= 2) diff.push({ id: r.id, name: a[2], units: [a[0], s[0]], year: [a[1], s[1]] });
+    if (du >= 0.1 || dy >= 2) diff.push({ id: r.id, name: a[2], units: [a[0], s[0]], year: [a[1], s[1]], pick: r.pick || "" });
   }
   diff.sort((x, y) => Math.abs(y.units[1] - y.units[0]) - Math.abs(x.units[1] - x.units[0]));
   const errCnt = {};
@@ -179,4 +181,11 @@ export async function kaptPing(env, id) {
     catch (e) { out.push({ op, ms: Date.now() - t, error: String(e.message || e) }); }
   }
   return out;
+}
+
+export async function kaptPick(env, id, pick) {
+  await ensure(env);
+  if (!/^A\d{6,12}$/.test(id || "") || !["k", "a", ""].includes(pick)) return { error: "bad" };
+  await env.DB.prepare("UPDATE kapt SET pick = ? WHERE id = ?").bind(pick || null, id).run();
+  return { ok: true };
 }
