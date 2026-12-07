@@ -4,6 +4,7 @@
 import { runSync, syncStatus, trJson, molitPing, tmapSet } from "./sync.js";
 import { runKapt, kaptJson, kaptStatus, kaptPing, kaptPick } from "./kapt.js";
 import { runPresale, presaleJson, presaleStatus, presalePing } from "./presale.js";
+import { cached, bust } from "./blob.js";
 
 const PROVIDERS = {
   kakao: {
@@ -223,21 +224,12 @@ export async function handleApi({ request, env, params }) {
 
   // 실거래 자동 수집 결과 (앱이 받아 감) · 30분 캐시
   if (route === "tr" && method === "GET") {
-    const cache = caches.default, ck = new Request(`${url.origin}/api/tr?v=1`);
-    const hit = await cache.match(ck);
-    if (hit) return hit;
-    const res = new Response(await trJson(env), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=1800" } });
-    await cache.put(ck, res.clone());
-    return res;
+    return new Response(await cached(env, "tr", 1800e3, trJson), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=600" } });
   }
   // 운영자: 수집 상태 보기 / 지금 한 번 돌리기
   // 단지 기본정보 (K-apt) — 앱이 받아 가는 숫자 묶음
   if (route === "kapt" && method === "GET") {
-    const ck = new Request(`${url.origin}/api/kapt?v=1`), hit = await caches.default.match(ck);
-    if (hit) return hit;
-    const res = json(await kaptJson(env), 200, { "cache-control": "public, max-age=1800" });
-    await caches.default.put(ck, res.clone());
-    return res;
+    return new Response(await cached(env, "kapt", 1800e3, kaptJson), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=600" } });
   }
   if (route === "admin/kapt") {
     if (!env.ADMIN_KEY || request.headers.get("x-admin-key") !== env.ADMIN_KEY) return json({ error: "admin only" }, 403);
@@ -247,23 +239,19 @@ export async function handleApi({ request, env, params }) {
     if (method === "POST" && url.searchParams.get("pick")) {
       const b = await request.json().catch(() => ({}));
       const r = await kaptPick(env, b.id, b.pick || "");
-      await caches.default.delete(new Request(`${url.origin}/api/kapt?v=1`));
+      await bust(env, "kapt");
       return json(r);
     }
     if (method === "POST") {
       const r = await runKapt(env, Math.max(1, Math.min(20, +url.searchParams.get("n") || 10)));
-      await caches.default.delete(new Request(`${url.origin}/api/kapt?v=1`));
+      await bust(env, "kapt");
       return json(r);
     }
   }
 
   // 분양·청약 (청약홈)
   if (route === "presale" && method === "GET") {
-    const ck = new Request(`${url.origin}/api/presale?v=1`), hit = await caches.default.match(ck);
-    if (hit) return hit;
-    const res = json(await presaleJson(env), 200, { "cache-control": "public, max-age=1800" });
-    await caches.default.put(ck, res.clone());
-    return res;
+    return new Response(await cached(env, "presale", 3600e3, presaleJson), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=600" } });
   }
   if (route === "admin/presale") {
     if (!env.ADMIN_KEY || request.headers.get("x-admin-key") !== env.ADMIN_KEY) return json({ error: "admin only" }, 403);
@@ -271,7 +259,7 @@ export async function handleApi({ request, env, params }) {
     if (method === "GET") return json(await presaleStatus(env), 200, { "cache-control": "no-store" });
     if (method === "POST") {
       const r = await runPresale(env);
-      await caches.default.delete(new Request(`${url.origin}/api/presale?v=1`));
+      await bust(env, "presale");
       return json(r);
     }
   }
@@ -286,26 +274,28 @@ export async function handleApi({ request, env, params }) {
     }
     if (method === "POST") {
       const n = Math.max(1, Math.min(3, +url.searchParams.get("n") || 1));
-      const r = await runSync(env, n);
-      await caches.default.delete(new Request(`${url.origin}/api/tr?v=1`));
-      return json(r);
+      return json(await runSync(env, n));
     }
   }
 
   // 단지 대표 로드뷰 각도 (운영자가 지정)
   if (route === "views" || route.startsWith("views/")) {
-    await env.DB.prepare("CREATE TABLE IF NOT EXISTS views (cid TEXT PRIMARY KEY, pano INTEGER, pan REAL, tilt REAL, zoom REAL, updated INTEGER)").run();
     if (route === "views" && method === "GET") {
-      const { results } = await env.DB.prepare("SELECT cid, pano, pan, tilt, zoom FROM views").all();
-      const o = {};
-      for (const r of results) o[r.cid] = [r.pano, r.pan, r.tilt, r.zoom];
-      return json(o, 200, { "cache-control": "public, max-age=60" });
+      const v = await cached(env, "views", 3600e3, async () => {
+        await env.DB.prepare("CREATE TABLE IF NOT EXISTS views (cid TEXT PRIMARY KEY, pano INTEGER, pan REAL, tilt REAL, zoom REAL, updated INTEGER)").run();
+        const { results } = await env.DB.prepare("SELECT cid, pano, pan, tilt, zoom FROM views").all();
+        const o = {};
+        for (const r of results) o[r.cid] = [r.pano, r.pan, r.tilt, r.zoom];
+        return o;
+      });
+      return new Response(v, { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=60" } });
     }
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS views (cid TEXT PRIMARY KEY, pano INTEGER, pan REAL, tilt REAL, zoom REAL, updated INTEGER)").run();
     const cid = route.slice(6);
     if (!/^[A-Za-z0-9]{4,20}$/.test(cid)) return json({ error: "bad id" }, 400);
     if (!env.ADMIN_KEY || request.headers.get("x-admin-key") !== env.ADMIN_KEY) return json({ error: "admin only" }, 403);
     if (method === "DELETE") {
-      await env.DB.prepare("DELETE FROM views WHERE cid = ?").bind(cid).run();
+      await env.DB.prepare("DELETE FROM views WHERE cid = ?").bind(cid).run(); await bust(env, "views");
       return json({ ok: true });
     }
     if (method === "PUT") {
@@ -314,7 +304,7 @@ export async function handleApi({ request, env, params }) {
       const n = (v) => (typeof v === "number" && isFinite(v) ? v : 0);
       if (!d.pano) return json({ error: "pano" }, 400);
       await env.DB.prepare("INSERT INTO views (cid, pano, pan, tilt, zoom, updated) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(cid) DO UPDATE SET pano=excluded.pano, pan=excluded.pan, tilt=excluded.tilt, zoom=excluded.zoom, updated=excluded.updated")
-        .bind(cid, Math.round(n(d.pano)), n(d.pan), n(d.tilt), n(d.zoom), Date.now()).run();
+        .bind(cid, Math.round(n(d.pano)), n(d.pan), n(d.tilt), n(d.zoom), Date.now()).run(); await bust(env, "views");
       return json({ ok: true });
     }
   }

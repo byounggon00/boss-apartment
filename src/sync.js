@@ -22,6 +22,7 @@ async function ensure(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS trades (k TEXT, gu TEXT, ym TEXT, d TEXT, ar REAL, fl INTEGER, amt INTEGER, dl INTEGER)"),
     env.DB.prepare("CREATE INDEX IF NOT EXISTS trades_gym ON trades (gu, ym)"),
     env.DB.prepare("CREATE INDEX IF NOT EXISTS trades_k ON trades (k)"),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS trades_d ON trades (d)"), // 오래된 거래 지우기·최신일 찾기가 표 전체를 읽지 않게
     env.DB.prepare("CREATE TABLE IF NOT EXISTS trk (k TEXT PRIMARY KEY, j TEXT, upd INTEGER)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS sync_jobs (key TEXT PRIMARY KEY, ok_at INTEGER, tried_at INTEGER, n INTEGER, miss INTEGER, err TEXT)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS tr_unmatched (key TEXT PRIMARY KEY, gu TEXT, dong TEXT, name TEXT, jibun TEXT, n INTEGER, last TEXT)"),
@@ -167,7 +168,9 @@ export async function syncStatus(env) {
   const M = months(), all = M.length * Object.keys(LAWD).length;
   const ok = results.filter((r) => r.ok_at), errs = results.filter((r) => r.err).slice(0, 10);
   const last = ok.reduce((a, r) => Math.max(a, r.ok_at), 0);
-  const cnt = await env.DB.prepare("SELECT COUNT(*) AS n, MAX(d) AS maxd FROM trades").first();
+  // COUNT(*) 는 표 전체를 읽어서(행마다 읽기 1회) 작업별 저장 건수 합으로 대신해요
+  const mx = await env.DB.prepare("SELECT MAX(d) AS maxd FROM trades").first();
+  const cnt = { n: ok.filter((r) => M.includes(r.key.split("|")[1])).reduce((a, r) => a + (r.n || 0), 0), maxd: mx && mx.maxd };
   // 같은 이름의 달별 기록을 합쳐서, 운영자가 이미 처리한 건 빼고 보여줘요
   const { results: un } = await env.DB.prepare(
     "SELECT u.gu, u.dong, u.name, MAX(u.jibun) AS jibun, SUM(u.n) AS n, COUNT(*) AS m, MAX(u.last) AS last FROM tr_unmatched u LEFT JOIN tmap_x x ON x.key = u.gu||'|'||u.dong||'|'||u.name WHERE x.key IS NULL GROUP BY u.gu, u.dong, u.name ORDER BY n DESC LIMIT 120"
