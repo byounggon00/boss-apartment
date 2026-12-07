@@ -2626,7 +2626,7 @@ document.addEventListener("click",async e=>{
   if(ds.act==="saveview"){const el=rvEl(ds.id);if(!el||!el._rv)return;const r=el._rv,vp=r.getViewpoint();
     const body=JSON.stringify({pano:r.getPanoId(),pan:vp.pan,tilt:vp.tilt,zoom:vp.zoom}),put=()=>fetch("/api/views/"+ds.id,{method:"PUT",headers:{"content-type":"application/json","x-admin-key":ls.get("dj2-admin")},body});
     // 키가 틀리면 키 입력창을 띄우고, 맞는 키를 넣으면 이 기기에 저장한 뒤 바로 다시 저장해요 (다음부터는 안 물어요)
-    const go=(retry)=>put().then(x=>{if(x.ok){VIEWS[ds.id]=[r.getPanoId(),vp.pan,vp.tilt,vp.zoom];toast("대표 각도로 저장했어요");return}
+    const go=(retry)=>put().then(x=>{if(x.ok){VIEWS[ds.id]=[r.getPanoId(),vp.pan,vp.tilt,vp.zoom];try{ls.set("dj2-views",JSON.stringify(VIEWS))}catch(e){}toast("대표 각도로 저장했어요");return}
       if(x.status===403){S.akErr=retry;S.akDo=()=>go(true);ov="akey";render();setTimeout(()=>{const i=$("akin");if(i)i.focus()},60);return}toast("저장하지 못했어요")}).catch(()=>toast("저장하지 못했어요"));
     go(false);return}
   if(ds.act==="aksave"){const k=(($("akin")||{}).value||"").trim();if(!k)return;ls.set("dj2-admin",k);ov="";render();const f=S.akDo;S.akDo=null;if(f)f();return}
@@ -2772,7 +2772,9 @@ function gateOf(id){
     .then(g=>g&&g.y?{la:g.y,ln:g.x}:null).catch(()=>null);
 }
 const bearing=(a,b,c,d)=>{const t=Math.atan2((d-b)*Math.cos(a*Math.PI/180),c-a)*180/Math.PI;return (t+360)%360};
-let VIEWS=null;const viewsP=fetch("/api/views").then(r=>r.ok?r.json():{}).catch(()=>({})).then(v=>VIEWS=v);
+// 대표 각도: 서버에서 받아 오고, 서버가 잠깐 안 될 때(한도 초과 등)는 이 기기에 저장해 둔 마지막 목록을 써요
+const viewsLocal=()=>{try{return JSON.parse(ls.get("dj2-views")||"{}")||{}}catch(e){return {}}};
+let VIEWS=null;const viewsP=fetch("/api/views").then(r=>{if(!r.ok)throw 0;return r.json()}).then(v=>{if(v&&typeof v==="object"&&!v.error){try{ls.set("dj2-views",JSON.stringify(v))}catch(e){}return v}throw 0}).catch(()=>viewsLocal()).then(v=>VIEWS=v);
 const isAdmin=()=>!!ls.get("dj2-admin")||!!S.acctAdmin;
 try{const r=new URLSearchParams(location.search).get("r");if(r&&/^[\w-]{1,64}$/.test(r)){const m=location.hash.match(/score-([A-Za-z0-9]+)/);ls.set("dj2-ref",JSON.stringify({u:r,cid:m?m[1]:"",at:Date.now()}));history.replaceState(null,"",location.pathname+location.hash)}}catch(e){}
 function refFor(cid,u){try{const r=JSON.parse(ls.get("dj2-ref")||"null");return !!(r&&r.u===u&&r.cid===cid&&Date.now()-r.at<PT.refttl)}catch(e){return false}}
