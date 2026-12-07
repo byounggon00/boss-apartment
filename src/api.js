@@ -45,6 +45,15 @@ function cookie(req, name) {
 const setCookie = (name, val, maxAge) =>
   `${name}=${encodeURIComponent(val)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`;
 
+// 운영자: 운영자 키를 보내거나, 운영자로 등록된 카카오(로그인) 계정이면 통과
+async function isAdmin(env, request) {
+  if (env.ADMIN_KEY && request.headers.get("x-admin-key") === env.ADMIN_KEY) return true;
+  const s = await session(env, request);
+  if (!s || s.provider === "guest") return false;
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS admins (uid TEXT PRIMARY KEY, at INTEGER)").run();
+  return !!(await env.DB.prepare("SELECT uid FROM admins WHERE uid = ?").bind(s.uid).first());
+}
+
 async function session(env, req) {
   const sid = cookie(req, "sid");
   if (!sid) return null;
@@ -105,7 +114,19 @@ export async function handleApi({ request, env, params }) {
   // 내 정보
   if (route === "me") {
     const s = await session(env, request);
-    return json(s ? { uid: s.uid, provider: s.provider } : {});
+    if (!s) return json({});
+    let admin = false;
+    if (s.provider !== "guest") { try { await env.DB.prepare("CREATE TABLE IF NOT EXISTS admins (uid TEXT PRIMARY KEY, at INTEGER)").run(); admin = !!(await env.DB.prepare("SELECT uid FROM admins WHERE uid = ?").bind(s.uid).first()); } catch { /* 없으면 일반 사용자 */ } }
+    return json({ uid: s.uid, provider: s.provider, admin });
+  }
+  // 운영자 키를 가진 기기에서 카카오로 로그인하면, 그 계정을 운영자로 등록해요 (다음부터 키 없이 운영자)
+  if (route === "admin/claim" && method === "POST") {
+    const s = await session(env, request);
+    if (!s || s.provider === "guest") return json({ error: "login" }, 401);
+    if (!env.ADMIN_KEY || request.headers.get("x-admin-key") !== env.ADMIN_KEY) return json({ error: "admin only" }, 403);
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS admins (uid TEXT PRIMARY KEY, at INTEGER)").run();
+    await env.DB.prepare("INSERT OR IGNORE INTO admins (uid, at) VALUES (?, ?)").bind(s.uid, Date.now()).run();
+    return json({ ok: true });
   }
 
   // 로그아웃
@@ -232,7 +253,7 @@ export async function handleApi({ request, env, params }) {
     return new Response(await cached(env, "kapt", 1800e3, kaptJson), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=600" } });
   }
   if (route === "admin/kapt") {
-    if (!env.ADMIN_KEY || request.headers.get("x-admin-key") !== env.ADMIN_KEY) return json({ error: "admin only" }, 403);
+    if (!(await isAdmin(env, request))) return json({ error: "admin only" }, 403);
     const pid = url.searchParams.get("ping");
     if (method === "GET" && pid) return json(await kaptPing(env, /^A\d{6,12}$/.test(pid) ? pid : "A13880105"), 200, { "cache-control": "no-store" });
     if (method === "GET") return json(await kaptStatus(env), 200, { "cache-control": "no-store" });
@@ -249,12 +270,46 @@ export async function handleApi({ request, env, params }) {
     }
   }
 
+  // 로그인 없이 맞대결 투표 (단톡방 링크용) — 기기당 1표, 같은 인터넷 주소에서 몰리는 표는 막아요
+  if (route === "dv") {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS dv (k TEXT, vid TEXT, p TEXT, at INTEGER, ip TEXT, PRIMARY KEY (k, vid))").run();
+    const okK = (k) => /^[A-Za-z0-9]{4,20}\|[A-Za-z0-9]{4,20}(\|[a-z0-9]{1,8})?$/.test(k || "");
+    const tally = async (k, vid) => {
+      const { results } = await env.DB.prepare("SELECT p, COUNT(*) AS n FROM dv WHERE k = ? GROUP BY p").bind(k).all();
+      const v = {}; let n = 0;
+      for (const r of results) { v[r.p] = r.n; n += r.n; }
+      const me = vid ? await env.DB.prepare("SELECT p FROM dv WHERE k = ? AND vid = ?").bind(k, vid).first() : null;
+      return { n, v, mine: me ? me.p : null };
+    };
+    if (method === "GET") {
+      const k = url.searchParams.get("k"), vid = (url.searchParams.get("vid") || "").slice(0, 24);
+      if (!okK(k)) return json({ error: "bad" }, 400);
+      return json(await tally(k, vid), 200, { "cache-control": "no-store" });
+    }
+    if (method === "POST") {
+      const b = await request.json().catch(() => ({}));
+      const k = b.k, vid = String(b.vid || "").slice(0, 24), p = b.p == null ? null : String(b.p);
+      if (!okK(k) || !/^[a-z0-9]{8,24}$/.test(vid)) return json({ error: "bad" }, 400);
+      const [x, y] = k.split("|");
+      if (p !== null && p !== x && p !== y) return json({ error: "bad" }, 400);
+      if (p === null) { await env.DB.prepare("DELETE FROM dv WHERE k = ? AND vid = ?").bind(k, vid).run(); return json(await tally(k, vid)); }
+      const ipRaw = request.headers.get("cf-connecting-ip") || "", ip = ipRaw ? [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ipRaw + (env.ADMIN_KEY || ""))))].slice(0, 8).map((z) => z.toString(16).padStart(2, "0")).join("") : "";
+      const had = await env.DB.prepare("SELECT p FROM dv WHERE k = ? AND vid = ?").bind(k, vid).first();
+      if (!had && ip) {
+        const r = await env.DB.prepare("SELECT COUNT(*) AS n FROM dv WHERE k = ? AND ip = ? AND at > ?").bind(k, ip, Date.now() - 864e5).first();
+        if (r && r.n >= 5) return json({ error: "limit" }, 429);
+      }
+      await env.DB.prepare("INSERT INTO dv (k, vid, p, at, ip) VALUES (?, ?, ?, ?, ?) ON CONFLICT(k, vid) DO UPDATE SET p = excluded.p, at = excluded.at").bind(k, vid, p, Date.now(), ip).run();
+      return json(await tally(k, vid));
+    }
+  }
+
   // 분양·청약 (청약홈)
   if (route === "presale" && method === "GET") {
     return new Response(await cached(env, "presale", 3600e3, presaleJson), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=600" } });
   }
   if (route === "admin/presale") {
-    if (!env.ADMIN_KEY || request.headers.get("x-admin-key") !== env.ADMIN_KEY) return json({ error: "admin only" }, 403);
+    if (!(await isAdmin(env, request))) return json({ error: "admin only" }, 403);
     if (method === "GET" && url.searchParams.get("ping")) return json(await presalePing(env), 200, { "cache-control": "no-store" });
     if (method === "GET") return json(await presaleStatus(env), 200, { "cache-control": "no-store" });
     if (method === "POST") {
@@ -265,7 +320,7 @@ export async function handleApi({ request, env, params }) {
   }
 
   if (route === "admin/sync") {
-    if (!env.ADMIN_KEY || request.headers.get("x-admin-key") !== env.ADMIN_KEY) return json({ error: "admin only" }, 403);
+    if (!(await isAdmin(env, request))) return json({ error: "admin only" }, 403);
     if (method === "GET" && url.searchParams.get("ping")) return json(await molitPing(env), 200, { "cache-control": "no-store" });
     if (method === "GET") return json(await syncStatus(env), 200, { "cache-control": "no-store" });
     if (method === "POST" && url.searchParams.get("tmap")) {
@@ -293,7 +348,7 @@ export async function handleApi({ request, env, params }) {
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS views (cid TEXT PRIMARY KEY, pano INTEGER, pan REAL, tilt REAL, zoom REAL, updated INTEGER)").run();
     const cid = route.slice(6);
     if (!/^[A-Za-z0-9]{4,20}$/.test(cid)) return json({ error: "bad id" }, 400);
-    if (!env.ADMIN_KEY || request.headers.get("x-admin-key") !== env.ADMIN_KEY) return json({ error: "admin only" }, 403);
+    if (!(await isAdmin(env, request))) return json({ error: "admin only" }, 403);
     if (method === "DELETE") {
       await env.DB.prepare("DELETE FROM views WHERE cid = ?").bind(cid).run(); await bust(env, "views");
       return json({ ok: true });

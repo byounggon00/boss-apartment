@@ -5,7 +5,7 @@
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*", "/p/*"]
+    "run_worker_first": ["/api/*", "/p/*", "/d/*"]
   },
   "d1_databases": [
     {
@@ -18,6 +18,6 @@
     "crons": ["*/5 14-21 * * *", "3-58/5 0-12 * * *"]
   },
   "vars": {
-    "ALLOW_GUEST": "1"
+    "ALLOW_GUEST": "0"
   }
 }

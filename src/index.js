@@ -5,6 +5,18 @@ import { runKapt } from "./kapt.js";
 import { runPresale } from "./presale.js";
 const KAPT_CRON = "3-58/5 0-12 * * *"; // 한국 시간 오전 9시~밤 10시 (K-apt 서버가 밤에 자주 멈춰요)
 
+// 단지 id → 이름 (core.js 의 RAW 앞 두 칸). 인스턴스마다 한 번만 읽어요
+let NAMES = null;
+async function names(env) {
+  if (NAMES) return NAMES;
+  try {
+    const t = await (await env.ASSETS.fetch(new Request("https://assets.local/data/core.js"))).text();
+    const i = t.indexOf("RAW=") + 4, R = JSON.parse(t.slice(i, t.indexOf(";", i)));
+    NAMES = Object.fromEntries(R.map((r) => [r[0], String(r[1]).replace(/\s*\(분양\)$/, "")]));
+  } catch { NAMES = {}; }
+  return NAMES;
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -29,6 +41,23 @@ export default {
         .on('meta[property="og:description"]', set(desc))
         .on('meta[name="description"]', set(desc))
         .on('meta[property="og:image"]', set(url.origin + "/og-poll.png"))
+        .on('meta[property="og:url"]', set(url.href))
+        .transform(new Response(page.body, { status: 200, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } }));
+    }
+    // /d/단지A-단지B : 입주민 단톡방 응원 링크. 카톡 미리보기에 두 단지 이름이 보이게 제목을 붙여요
+    const dm = url.pathname.match(/^\/d\/([A-Za-z0-9]+)-([A-Za-z0-9]+)(?:-[a-z0-9]{1,8})?\/?$/);
+    if (dm) {
+      const page = await env.ASSETS.fetch(new Request(url.origin + "/", request));
+      const N = await names(env);
+      const a = N[dm[1]], b = N[dm[2]];
+      if (!a || !b) return page;
+      const title = `${a} vs ${b} · 어디가 대장?`, desc = "주민 투표로 정하는 우리 동네 대장 · 탭 한 번이면 끝나요";
+      const set = (v) => ({ element: (e) => e.setAttribute("content", v) });
+      return new HTMLRewriter()
+        .on("title", { element: (e) => e.setInnerContent(title) })
+        .on('meta[property="og:title"]', set(title))
+        .on('meta[property="og:description"]', set(desc))
+        .on('meta[name="description"]', set(desc))
         .on('meta[property="og:url"]', set(url.href))
         .transform(new Response(page.body, { status: 200, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } }));
     }
