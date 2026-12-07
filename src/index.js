@@ -44,6 +44,24 @@ export default {
         .on('meta[property="og:url"]', set(url.href))
         .transform(new Response(page.body, { status: 200, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } }));
     }
+    // /r/리포트 : 임장 리포트 공유 링크. 카톡 미리보기에 단지 이름이 보이게
+    const rm = url.pathname.match(/^\/r\/([a-f0-9]{10})\/?$/);
+    if (rm) {
+      const page = await env.ASSETS.fetch(new Request(url.origin + "/", request));
+      let title = "임장 리포트 · 대장 아파트", desc = "집 보러 다녀온 체크리스트를 정리했어요";
+      try {
+        const r = await env.DB.prepare("SELECT cid, d FROM reps WHERE id = ?").bind(rm[1]).first();
+        if (r) { const N = await names(env), d = JSON.parse(r.d); if (N[r.cid]) title = `${N[r.cid]} 임장 리포트`; if (d.one) desc = `"${String(d.one).slice(0, 80)}"`; }
+      } catch { /* 미리보기만 기본값 */ }
+      const set = (v) => ({ element: (e) => e.setAttribute("content", v) });
+      return new HTMLRewriter()
+        .on("title", { element: (e) => e.setInnerContent(title) })
+        .on('meta[property="og:title"]', set(title))
+        .on('meta[property="og:description"]', set(desc))
+        .on('meta[name="description"]', set(desc))
+        .on('meta[property="og:url"]', set(url.href))
+        .transform(new Response(page.body, { status: 200, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } }));
+    }
     // /d/단지A-단지B : 입주민 단톡방 응원 링크. 카톡 미리보기에 두 단지 이름이 보이게 제목을 붙여요
     const dm = url.pathname.match(/^\/d\/([A-Za-z0-9]+)-([A-Za-z0-9]+)(?:-[a-z0-9]{1,8})?\/?$/);
     if (dm) {

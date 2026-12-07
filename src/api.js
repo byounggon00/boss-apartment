@@ -270,6 +270,33 @@ export async function handleApi({ request, env, params }) {
     }
   }
 
+  // 임장 리포트 공유: 링크를 아는 사람만 봐요 (로그인 불필요). 같은 기기에서 다시 공유하면 tok 으로 같은 링크를 갱신
+  if (route === "rep") {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS reps (id TEXT PRIMARY KEY, cid TEXT, d TEXT, tok TEXT, at INTEGER)").run();
+    if (method === "GET") {
+      const id = url.searchParams.get("id") || "";
+      if (!/^[a-f0-9]{10}$/.test(id)) return json({ error: "bad" }, 400);
+      const r = await env.DB.prepare("SELECT cid, d, at FROM reps WHERE id = ?").bind(id).first();
+      if (!r) return json({ error: "not found" }, 404);
+      return json({ cid: r.cid, d: JSON.parse(r.d), at: r.at }, 200, { "cache-control": "no-store" });
+    }
+    if (method === "POST") {
+      const raw = await request.text();
+      if (raw.length > 40000) return json({ error: "too big" }, 413);
+      let b; try { b = JSON.parse(raw); } catch { return json({ error: "bad" }, 400); }
+      if (!/^[A-Za-z0-9]{4,20}$/.test(b.cid || "") || !b.d || typeof b.d !== "object") return json({ error: "bad" }, 400);
+      const d = JSON.stringify(b.d), now = Date.now();
+      if (b.id && b.tok && /^[a-f0-9]{10}$/.test(b.id)) {
+        const r = await env.DB.prepare("UPDATE reps SET d = ?, at = ? WHERE id = ? AND tok = ? AND cid = ?").bind(d, now, b.id, String(b.tok), b.cid).run();
+        if (r.meta && r.meta.changes) return json({ id: b.id, tok: b.tok });
+      }
+      const hex = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((x) => x.toString(16).padStart(2, "0")).join("");
+      const id = hex(5), tok = hex(12);
+      await env.DB.prepare("INSERT INTO reps (id, cid, d, tok, at) VALUES (?, ?, ?, ?, ?)").bind(id, b.cid, d, tok, now).run();
+      return json({ id, tok });
+    }
+  }
+
   // 로그인 없이 맞대결 투표 (단톡방 링크용) — 기기당 1표, 같은 인터넷 주소에서 몰리는 표는 막아요
   if (route === "dv") {
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS dv (k TEXT, vid TEXT, p TEXT, at INTEGER, ip TEXT, PRIMARY KEY (k, vid))").run();
