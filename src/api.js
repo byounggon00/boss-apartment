@@ -157,6 +157,39 @@ export async function handleApi({ request, env, params }) {
     }
   }
 
+  // 임장 체크리스트 사진: 640px로 줄인 jpg 를 D1에 저장. 아무도 추측할 수 없는 id 로만 열려요 (내 기록·내가 공유한 리포트에서만 링크가 보임)
+  if (route === "iph" && method === "POST") {
+    const s = await session(env, request);
+    if (!s) return json({ error: "login" }, 401);
+    const cid = url.searchParams.get("cid") || "";
+    if (!/^[A-Za-z0-9]{4,20}$/.test(cid)) return json({ error: "bad id" }, 400);
+    if ((request.headers.get("content-type") || "").split(";")[0] !== "image/jpeg") return json({ error: "type" }, 415);
+    const buf = await request.arrayBuffer();
+    if (buf.byteLength < 1000 || buf.byteLength > 220000) return json({ error: "size" }, 413);
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS iph (id TEXT PRIMARY KEY, uid TEXT, cid TEXT, at INTEGER, img BLOB)").run();
+    await env.DB.prepare("CREATE INDEX IF NOT EXISTS iph_u ON iph (uid, at)").run();
+    const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM iph WHERE uid = ? AND at > ?").bind(s.uid, Date.now() - 864e5).first();
+    if (n && n.n >= 60) return json({ error: "daily limit" }, 429);
+    const id = rid(10);
+    await env.DB.prepare("INSERT INTO iph (id, uid, cid, at, img) VALUES (?, ?, ?, ?, ?)").bind(id, s.uid, cid, Date.now(), buf).run();
+    return json({ id });
+  }
+  if (route.startsWith("iph/")) {
+    const id = route.slice(4);
+    if (!/^[a-f0-9]{20}$/.test(id)) return json({ error: "not found" }, 404);
+    if (method === "GET") {
+      const r = await env.DB.prepare("SELECT img FROM iph WHERE id = ?").bind(id).first().catch(() => null);
+      if (!r || !r.img) return json({ error: "not found" }, 404);
+      return new Response(new Uint8Array(r.img), { headers: { "content-type": "image/jpeg", "cache-control": "private, max-age=31536000, immutable" } });
+    }
+    if (method === "DELETE") {
+      const s = await session(env, request);
+      if (!s) return json({ error: "login" }, 401);
+      await env.DB.prepare("DELETE FROM iph WHERE id = ? AND uid = ?").bind(id, s.uid).run();
+      return json({ ok: true });
+    }
+  }
+
   // 정문 인증 사진: 기록당 1장, 작게(640px) 줄여 D1에 저장. 별도 저장소 설정 없이 동작
   if (route === "gate" && method === "POST") {
     const s = await session(env, request);
@@ -267,6 +300,47 @@ export async function handleApi({ request, env, params }) {
       const r = await runKapt(env, Math.max(1, Math.min(20, +url.searchParams.get("n") || 10)));
       await bust(env, "kapt");
       return json(r);
+    }
+  }
+
+  // 임장 체크리스트: 본인만 읽는 저장 공간. share=1 이면 항목별 좋음·보통·아쉬움 개수만 익명 통계로 공개
+  if (route === "insp" || route === "inspstat") {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS insp (uid TEXT, cid TEXT, d TEXT, share INTEGER, at INTEGER, PRIMARY KEY (uid, cid))").run();
+    if (route === "inspstat" && method === "GET") {
+      const v = await cached(env, "inspstat", 1800e3, async () => {
+        const { results } = await env.DB.prepare("SELECT cid, d FROM insp WHERE share = 1").all();
+        const o = {};
+        for (const r of results) {
+          let f; try { f = JSON.parse(r.d).f || {}; } catch { continue; }
+          const m = o[r.cid] || (o[r.cid] = { n: 0 });
+          m.n++;
+          for (const [k, x] of Object.entries(f)) {
+            if (!/^[a-z]\d{1,2}$/.test(k)) continue;
+            const i = x === "g" ? 0 : x === "m" ? 1 : x === "b" ? 2 : -1;
+            if (i < 0) continue;
+            (m[k] || (m[k] = [0, 0, 0]))[i]++;
+          }
+        }
+        return o;
+      });
+      return new Response(v, { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=300" } });
+    }
+    const s = await session(env, request);
+    if (!s) return json({ error: "login" }, 401);
+    if (method === "GET") {
+      const { results } = await env.DB.prepare("SELECT cid, d, share, at FROM insp WHERE uid = ?").bind(s.uid).all();
+      const items = {};
+      for (const r of results) { try { items[r.cid] = { d: JSON.parse(r.d), share: !!r.share, at: r.at }; } catch { /* 깨진 행 무시 */ } }
+      return json({ items }, 200, { "cache-control": "no-store" });
+    }
+    if (method === "PUT") {
+      const raw = await request.text();
+      if (raw.length > 40000) return json({ error: "too big" }, 413);
+      let b; try { b = JSON.parse(raw); } catch { return json({ error: "bad" }, 400); }
+      if (!/^[A-Za-z0-9]{4,20}$/.test(b.cid || "") || !b.d || typeof b.d !== "object") return json({ error: "bad" }, 400);
+      await env.DB.prepare("INSERT INTO insp (uid, cid, d, share, at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(uid, cid) DO UPDATE SET d = excluded.d, share = excluded.share, at = excluded.at")
+        .bind(s.uid, b.cid, JSON.stringify(b.d), b.share === false ? 0 : 1, Date.now()).run();
+      return json({ ok: true });
     }
   }
 
