@@ -192,7 +192,7 @@ function demoDocs(){if(DEMOC)return JSON.parse(JSON.stringify(DEMOC));
   Object.values(byGu).forEach(a=>a.sort((x,y)=>score(y).total-score(x).total).slice(0,3).forEach(c=>T.add(c.id)));["A10023926","A13881005"].forEach(k=>CID[k]&&T.add(k));C.filter(c=>/래미안길음센터피스|LG한강자이|래미안강동팰리스|은평뉴타운박석고개1|래미안에스티움|녹번역e편한세상캐슬/.test(c.name)).forEach(c=>T.add(c.id));
   const md=(me&&realDocs[me])||{};if(md.home&&CID[md.home.cid])T.add(md.home.cid);Object.keys(md.likes||{}).filter(k=>CID[k]).forEach(k=>T.add(k));
   const qa=(who,n)=>{const o={};QSET[who].slice(0,n).forEach(k=>{const ch=QOPT[k]?P(QOPT[k]):"";const tx=R()<.55&&QX[k]?P(QX[k]):"";const z=ch?(tx?ch+" · "+tx:ch):tx;if(z)o[k]=z});return o};
-  const ck=(n)=>{const o={},cm={};VCK.slice().sort(()=>R()-.5).slice(0,n).forEach(([k])=>{o[k]=R()<.72?1:-1;if(R()<.35)cm[k]=CMX[k]});return [o,cm]};
+  const ck=(n)=>{const o={},cm={};VCK.slice().sort(()=>R()-.5).slice(0,n).forEach(([k])=>{o[k]=R()<.72?1:-1;if(o[k]>0&&R()<.35)cm[k]=CMX[k]});return [o,cm]};
   // 임장 샘플은 체크리스트 형식으로 (현장 체크 결과 + 일부 메모)
   const IMX=[["g2","g","경비실 24시간이에요"],["w1","g","지상에 차가 아예 안 다녀요"],["p2","b","저녁 8시 넘으면 이중 주차 있어요"],["n1","b","큰길 쪽 동은 차 소리가 들려요"],["s1","g","앞 동 간격이 넓어서 저층도 밝아요"],["k2","g","초등학교까지 큰길 안 건너요"],["t2","g","역까지 내리막이라 편해요"],["l1","g","단지 앞 상가에 마트·소아과 다 있어요"],["m2","g","분리수거장이 깔끔해요"],["c4","b","헬스장 저녁엔 붐벼요"],["a3","g","저녁에 아이들이 많이 놀아요"]];
   const insGen=full=>{const f={},fm={};INSP.forEach((st,si)=>{if(!full&&si>5&&R()<.7)return;st.it.forEach(([k])=>{const r=R();f[k]=r<.55?"g":r<.8?"m":r<.95?"b":"x"})});IMX.forEach(([k,z,t])=>{if(f[k]&&R()<.4){f[k]=z;fm[k]=t}});return {f,fm}};
@@ -1261,12 +1261,18 @@ function vPick(){const g=S.pickGu,cur=S.hs||"dong";
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">${Ds.map(d=>{const L=C.filter(c=>c.dong===d);return card(`data-dong="${d}"`,esc(d),`${L.length}곳`,topOf(L),cur==="dong"&&S.dong===d)}).join("")}</div></div>`}
 function vOnb(){
   const st=S.onbStep;
-  if(st===0)return `<div class="onb"><div class="mk">대장 아파트</div><h1 style="font-size:36px;margin-top:10px">우리 동네<br>대장 아파트는?</h1>
-    <p class="s" style="font-size:15px;margin:12px 0 0;line-height:1.6">학군, 교통, 단지를 공공데이터로 점수 매겨<br>동네 주거 대장과 시세 대장을 보여드려요.<br>주거 수준에 비해 싼 단지도 함께요.</p>
-    <div class="hero" style="margin:26px 0 0">${apt(170,"onb")}</div>
-    <button class="save" style="margin-top:26px" data-act="geo">${ic("pin",18)} 위치 허용하고 우리 동네 보기</button>
-    <button class="btn" style="margin-top:10px;width:100%" data-act="manual">동네 직접 고를게요</button>
-    <div class="xs" style="margin-top:14px">위치는 동네를 찾는 데만 쓰고 저장하지 않아요.</div></div>`;
+  if(st===0){let top=[];try{top=rankScope("seoul",true,null).filter(r=>r.ok!==false).slice(0,3)}catch(e){}
+    const feat=(i,t,d)=>`<div style="display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--line)"><span style="flex:none;width:30px;height:30px;border-radius:9px;background:var(--accbg);color:var(--or2);display:flex;align-items:center;justify-content:center">${ic(i,16,2.2)}</span><span style="min-width:0"><b style="display:block;font-size:14.5px">${t}</b><span class="xs">${d}</span></span></div>`;
+    return `<div class="onb" style="justify-content:flex-start;padding-top:28px">
+    <div class="brand" style="font-size:16px"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" style="vertical-align:-2px;margin-right:4px"><path d="M3 18h18l-1.6-9.5-4.9 3.6L12 5l-2.5 7.1-4.9-3.6z" fill="var(--or)"/><rect x="3" y="19.5" width="18" height="2" rx="1" fill="var(--or)"/></svg><span style="color:var(--or2)">대장</span> 아파트</div>
+    <h1 style="font-size:34px;margin-top:22px">우리 동네<br>대장 아파트는?</h1>
+    <p class="s" style="font-size:15px;margin:10px 0 0;line-height:1.6">학군·교통·단지 점수로 동네 대장을 가리고,<br>사는 사람들이 직접 응원해요.</p>
+    ${top.length?`<div style="margin-top:20px;padding:14px 16px 6px;border-radius:16px;background:var(--card);border:1px solid var(--line)"><div style="display:flex;justify-content:space-between;align-items:baseline"><b style="font-size:14px">지금 서울 주거 대장</b><span class="xs">${C.length.toLocaleString()}개 단지 중</span></div>
+      ${top.map((r,i)=>`<div style="display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:8px;align-items:center;padding:9px 0;${i?"border-top:1px solid var(--line)":"margin-top:6px"}"><span class="num" style="text-align:center;font-weight:900;color:${i?"var(--ink2)":"var(--or2)"}">${i+1}</span><span style="min-width:0"><b style="display:block;font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(r.c.name)}</b><span class="xs">${esc(r.c.gu)} ${esc(r.c.dong)}</span></span><b class="num" style="font-size:17px;color:${i?"var(--ink)":"var(--or2)"}">${f1(r.sc.total)}</b></div>`).join("")}</div>`:""}
+    <button class="save" style="margin-top:18px" data-act="geo">${ic("pin",18)} 내 위치로 우리 동네 보기</button>
+    <button class="btn" style="margin-top:8px;width:100%;min-height:48px;border-color:var(--line2)" data-act="manual">동네 직접 고르기</button>
+    <div class="xs" style="margin-top:12px;text-align:center">위치는 동네를 찾는 데만 쓰고 저장하지 않아요.</div>
+    <div style="margin-top:22px">${feat("crown","동네 대장 순위","동·구·서울 단위로 주거 대장과 시세 대장")}${feat("note","주민이 본 우리 단지","살아 본 사람과 다녀온 사람의 이야기")}${feat("check","임장 체크리스트","집 보러 갈 때 빠짐없이 · 가족에게 리포트 공유")}</div></div>`}
   if(st===1)return `<div class="onb"><div class="mk">우리 동네를 찾았어요</div><h1 style="font-size:36px;margin-top:10px">서울 ${DGUM[S.onbPick]||""}<br>${esc(S.onbPick)}</h1>
     <p class="s" style="margin:12px 0 0">${C.filter(c=>c.dong===S.onbPick).length}개 단지의 주거 대장과 시세 대장을 보여드릴게요.</p>
     <div class="xs" style="margin-top:6px">시연에서는 위치 대신 길음동으로 찾은 것으로 보여드려요.</div>
@@ -1691,14 +1697,21 @@ function noteCard(n,cid,mineNote,res){const v=n.v,rated=(mine().ulr||{})[cid+"|"
     ${res?"":`<div class="xs" style="margin-top:4px;display:flex;align-items:center;gap:6px;flex-wrap:wrap">${vexp(n.u)}<b style="color:var(--ink2)">${[whoL(v),famL(v),v.who==="visit"&&v.w?VW.find(x=>x[0]===v.w)[1]+" 방문":""].filter(Boolean).join(" · ")}</b>${helpN(cid,n.u)?`<span>· 도움 됨 ${helpN(cid,n.u)}</span>`:""}</div>`}
     ${v.m.trim()?`<div style="margin-top:8px;font-size:15px;font-weight:800;line-height:1.5">${esc(v.m)}</div>`:""}
     ${stepRow(v)}
-    ${qaOf(v).map(([k,l])=>`<div style="margin-top:10px;${S.nq===k?"padding:8px 10px;border-radius:10px;background:var(--accbg)":""}"><b style="display:block;font-size:12px;color:var(--or2)">${l}</b>${(([o,t])=>o?`<div style="font-size:14px;line-height:1.6"><b>${esc(o)}</b>${t?`<span style="color:var(--ink2)"> · ${esc(t)}</span>`:""}</div>`:`<div style="font-size:14px;line-height:1.6;white-space:pre-wrap">${esc(v.qa[k])}</div>`)(qSplit(k,v.qa[k]))}</div>`).join("")}
+    ${res?resBox(v):""}${(res?[]:qaOf(v)).map(([k,l])=>`<div style="margin-top:10px;${S.nq===k?"padding:8px 10px;border-radius:10px;background:var(--accbg)":""}"><b style="display:block;font-size:12px;color:var(--or2)">${l}</b>${(([o,t])=>o?`<div style="font-size:14px;line-height:1.6"><b>${esc(o)}</b>${t?`<span style="color:var(--ink2)"> · ${esc(t)}</span>`:""}</div>`:`<div style="font-size:14px;line-height:1.6;white-space:pre-wrap">${esc(v.qa[k])}</div>`)(qSplit(k,v.qa[k]))}</div>`).join("")}
     ${(v.my||[]).length?`<div style="margin-top:12px;padding:10px 12px;border-radius:12px;border:1px solid var(--accbd);background:var(--accbg)"><b style="font-size:12px;color:var(--or2)">${esc(n.nick||"작성자")}님이 꼭 보는 것</b>${v.my.map(m=>`<div style="margin-top:6px;font-size:14px;line-height:1.55"><b>${esc(m.t)}</b>${m.r!=null?` <span class="xs" style="font-weight:700;color:${m.r>0?"var(--ct)":m.r<0?"var(--down)":"var(--mute)"}">${m.r>0?"좋아요":m.r<0?"아쉬워요":"보통"}</span>`:""}${m.x?`<div>${esc(m.x)}</div>`:""}</div>`).join("")}</div>`:""}
     ${v.gd&&((v.gd.tm||[]).length||v.gd.me||(v.gd.rec||[]).length||v.gd.mode)?`<div class="xs" style="margin-top:8px;line-height:1.7">${(v.gd.tm||[]).length?`<div><b style="color:var(--ink2)">다녀온 시간</b> · ${gML("tm",v.gd.tm).join(" · ")}</div>`:""}${v.gd.me?`<div><b style="color:var(--ink2)">작성자라면</b> · ${gL("me",v.gd.me)}</div>`:""}${(v.gd.rec||[]).length?`<div><b style="color:var(--ink2)">이런 집에 추천</b> · ${gML("rec",v.gd.rec).join(" · ")}</div>`:""}</div>`:""}
     ${blView(v)}${vidBox(v.vid)}${v.lk?linkBox(v.lk):""}
-    ${chips?`<div style="margin-top:12px"><div class="xs" style="font-weight:800;color:var(--ink2)">${res?"그 밖에 한눈 체크":"한눈 체크"}</div><div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:5px">${chips}</div></div>`:""}
+    ${chips&&!res?`<div style="margin-top:12px"><div class="xs" style="font-weight:800;color:var(--ink2)">한눈 체크</div><div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:5px">${chips}</div></div>`:""}
     ${v.g?`<div style="margin-top:6px;font-size:13px;line-height:1.5"><b style="color:var(--or2)">좋은 점</b> ${esc(v.g)}</div>`:""}${v.b?`<div style="margin-top:4px;font-size:13px;line-height:1.5"><b style="color:var(--nv)">아쉬운 점</b> ${esc(v.b)}</div>`:""}${v.walk||v.wk?`<div style="margin-top:8px;padding:8px 10px;border-radius:10px;background:var(--panel);font-size:13px">역까지 실측 <b class="num">${(v.walk||{}).min||v.wk}분</b>${v.walk?` <span style="color:var(--ct);font-weight:700">✓ 동선 인증</span>`:""} <span class="xs">· 앱 추정 ${CID[cid].stMin}분</span></div>`:""}
     ${v.ag.map((a,i)=>`<div class="xs" style="margin-top:6px;line-height:1.5"><b style="color:var(--ink)">인근 중개사무소 ${String.fromCharCode(65+i)}</b>${a.r!=null?` · ${AGR.find(x=>x[0]===a.r)[1]}`:""}${a.t.length?` · ${a.t.map(esc).join(", ")}`:""}${a.m?`<br>${esc(a.m)}`:""}</div>`).join("")}
     ${mineNote?`<div class="xs" style="margin-top:6px">내 기록 · Lv.${lvOf(nqScore(v).s)} · 다른 사람이 '도움 됨'을 누르면 평판이 쌓이고, 현장 질문에 답하면 +${PT.ans}P</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px"><button class="btn or" data-act="pnnew" data-cid="${cid}" style="justify-content:center;min-height:40px;font-size:13px">${ic("bolt",15)} 맞대결로 물어보기</button><button class="btn" data-act="noteref" data-cid="${cid}" style="justify-content:center;min-height:40px;font-size:13px">링크 복사</button></div><div class="xs" style="margin-top:4px;text-align:center">영상·블로그에 넣어 두면, 이 링크로 와서 열 때마다 +${PT.ref}P 더</div>`:`<div style="display:flex;gap:6px;margin-top:8px;align-items:center"><span class="xs">도움이 됐나요?</span>${[[1,"도움 됨"],[-1,"아쉬워요"]].map(([x,l])=>`<button class="pill" data-nrate="${cid}|${n.u}|${x}" aria-pressed="${rated===x}" style="min-height:30px;font-size:12px;border-radius:8px;${rated===x?"background:var(--ink);color:var(--bg);border-color:var(--ink)":""}">${l}</button>`).join("")}</div>`}</div>`}
+// 거주 기록: 질문 답과 한눈 체크를 한 상자에. 좋은 답은 금색, 아쉬운 답은 남색
+function resBox(v){const rows=[];
+  qaOf(v).forEach(([k,l])=>{const [o,t]=qSplit(k,v.qa[k]||""),i=(QOPT[k]||[]).indexOf(o),tn=i<0?0:((QTONE[k]||[])[i]||0);rows.push({l,a:o||v.qa[k],t:o?t:"",tn})});
+  VCK.forEach(([k,l,g,b])=>{if(!v.c[k]||(v.qa||{})[VCK2Q[k]])return;rows.push({l,a:v.c[k]>0?g:b,t:(v.cm||{})[k]||"",tn:v.c[k]>0?1:-1})});
+  if(!rows.length)return "";const gN=rows.filter(r=>r.tn>0).length,bN=rows.filter(r=>r.tn<0).length;
+  return `<div style="margin-top:10px;padding:12px 14px 6px;border-radius:14px;background:var(--panel)"><div class="xs" style="display:flex;justify-content:space-between;font-weight:800;color:var(--ink2)"><span>살아 보니</span><span>좋아요 ${gN} · 아쉬워요 ${bN}</span></div>
+    ${rows.map((r,i)=>`<div style="display:grid;grid-template-columns:78px minmax(0,1fr);gap:10px;padding:9px 0;${i?"border-top:1px solid var(--line)":"margin-top:4px"}"><span class="xs" style="font-weight:700;padding-top:1px">${esc(r.l)}</span><span style="min-width:0"><b style="display:inline-flex;align-items:center;gap:6px;font-size:14px;color:${r.tn>0?"var(--or2)":r.tn<0?"var(--nv)":"var(--ink)"}"><i style="flex:none;width:8px;height:8px;border-radius:50%;background:${r.tn>0?"var(--or)":r.tn<0?"var(--nv)":"var(--line2)"}"></i>${esc(r.a)}</b>${r.t?`<span style="display:block;margin-top:2px;padding-left:14px;font-size:13px;line-height:1.5;color:var(--ink2)">${esc(r.t)}</span>`:""}</span></div>`).join("")}</div>`}
 // 기록이 '도움 됨'을 받은 수
 function helpN(cid,u){const c=lcOf();if(!c.help){const H={};for(const d of Object.values(docs)){if(!d||!d.ulr)continue;for(const [k,v] of Object.entries(d.ulr))if(v===1)H[k]=(H[k]||0)+1}c.help=H}return c.help[cid+"|"+u]||0}
 // 같은 동에서 이 사람이 임장한 단지 수
@@ -2443,6 +2456,11 @@ function doSave(){
 }
 const PEND={save:()=>doSave()};
 /* ---------- 이벤트 ---------- */
+// 아래 시트: 맨 위에서 아래로 쓸어내리면 닫혀요
+(()=>{let y0=0,dy=0,box=null;
+  document.addEventListener("touchstart",e=>{const b=e.target.closest&&e.target.closest(".ov .in");box=b&&b.scrollTop<=0?b:null;y0=e.touches[0].clientY;dy=0;if(box)box.style.transition="none"},{passive:true});
+  document.addEventListener("touchmove",e=>{if(!box)return;dy=e.touches[0].clientY-y0;if(dy>0&&box.scrollTop<=0){e.preventDefault();box.style.transform=`translateY(${dy}px)`}else if(dy<0){box.style.transform="";box=null}},{passive:false});
+  document.addEventListener("touchend",()=>{if(!box)return;const b=box;box=null;b.style.transition="transform .18s";if(dy>90){b.style.transform="translateY(100%)";setTimeout(()=>{ov="";render()},160)}else b.style.transform=""},{passive:true})})();
 document.addEventListener("click",async e=>{
   const t=e.target.closest("button,[data-act]");if(!t)return;const ds=t.dataset;
   if(ds.go){if(ds.go==="search"){S.visitSearch=!!ds.vsearch;S.inspSearch=!!ds.isearch}if(/^insp-/.test(ds.go))S.inspTab=S.inspTab||"f";ov="";if(ds.whoset){ls.set("dj2-who",ds.whoset);S.vd=null}if(ds.tabset)S.tab=ds.tabset;if(ds.scope2)S.scope=ds.scope2;go(ds.go);return}
@@ -2627,7 +2645,7 @@ document.addEventListener("click",async e=>{
     const body=JSON.stringify({pano:r.getPanoId(),pan:vp.pan,tilt:vp.tilt,zoom:vp.zoom}),put=()=>fetch("/api/views/"+ds.id,{method:"PUT",headers:{"content-type":"application/json","x-admin-key":ls.get("dj2-admin")},body});
     // 키가 틀리면 키 입력창을 띄우고, 맞는 키를 넣으면 이 기기에 저장한 뒤 바로 다시 저장해요 (다음부터는 안 물어요)
     const go=(retry)=>put().then(x=>{if(x.ok){VIEWS[ds.id]=[r.getPanoId(),vp.pan,vp.tilt,vp.zoom];try{ls.set("dj2-views",JSON.stringify(VIEWS))}catch(e){}toast("대표 각도로 저장했어요");return}
-      if(x.status===403){S.akErr=retry;S.akDo=()=>go(true);ov="akey";render();setTimeout(()=>{const i=$("akin");if(i)i.focus()},60);return}toast("저장하지 못했어요")}).catch(()=>toast("저장하지 못했어요"));
+      if(x.status===403){S.akErr=retry;S.akDo=()=>go(true);ov="akey";render();setTimeout(()=>{const i=$("akin");if(i)i.focus()},60);return}x.text().then(t=>{let m="";try{m=JSON.parse(t).error||""}catch(e){m=t.slice(0,80)}toast(/limit|exceed|한도/i.test(m)?"서버 하루 사용 한도를 넘었어요 · 오전 9시 이후 다시 저장해 주세요":`저장하지 못했어요 (${x.status}${m?" · "+m.slice(0,60):""})`)})}).catch(()=>toast("저장하지 못했어요 · 인터넷 연결을 확인해 주세요"));
     go(false);return}
   if(ds.act==="aksave"){const k=(($("akin")||{}).value||"").trim();if(!k)return;ls.set("dj2-admin",k);ov="";render();const f=S.akDo;S.akDo=null;if(f)f();return}
   if(ds.act==="demo"){demoToggle();return}
