@@ -435,13 +435,22 @@ export async function handleApi({ request, env, params }) {
   }
 
   // 단지 대표 로드뷰 각도 (운영자가 지정)
+  if (route === "gates" && method === "GET") {
+    const cid = url.searchParams.get("cid") || "";
+    if (!/^[A-Za-z0-9]{4,20}$/.test(cid)) return json([]);
+    try {
+      const { results } = await env.DB.prepare("SELECT id, at FROM gate WHERE cid = ? ORDER BY at DESC LIMIT 6").bind(cid).all();
+      return json(results || []);
+    } catch { return json([]); }
+  }
   if (route === "views" || route.startsWith("views/")) {
+    if (!globalThis.__viewsCol) { try { await env.DB.prepare("CREATE TABLE IF NOT EXISTS views (cid TEXT PRIMARY KEY, pano INTEGER, pan REAL, tilt REAL, zoom REAL, updated INTEGER)").run(); await env.DB.prepare("ALTER TABLE views ADD COLUMN photo TEXT").run(); } catch {} globalThis.__viewsCol = 1; }
     if (route === "views" && method === "GET") {
       const v = await cached(env, "views", 3600e3, async () => {
         await env.DB.prepare("CREATE TABLE IF NOT EXISTS views (cid TEXT PRIMARY KEY, pano INTEGER, pan REAL, tilt REAL, zoom REAL, updated INTEGER)").run();
-        const { results } = await env.DB.prepare("SELECT cid, pano, pan, tilt, zoom FROM views").all();
+        const { results } = await env.DB.prepare("SELECT * FROM views").all();
         const o = {};
-        for (const r of results) o[r.cid] = [r.pano, r.pan, r.tilt, r.zoom];
+        for (const r of results) o[r.cid] = r.photo ? [r.pano, r.pan, r.tilt, r.zoom, r.photo] : [r.pano, r.pan, r.tilt, r.zoom];
         return o;
       });
       return new Response(v, { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=60" } });
@@ -458,6 +467,12 @@ export async function handleApi({ request, env, params }) {
       let d;
       try { d = await request.json(); } catch { return json({ error: "bad json" }, 400); }
       const n = (v) => (typeof v === "number" && isFinite(v) ? v : 0);
+      if (typeof d.photo === "string") {
+        const ph = /^[a-z0-9]{8,24}$/.test(d.photo) ? d.photo : null;
+        await env.DB.prepare("INSERT INTO views (cid, pano, pan, tilt, zoom, updated, photo) VALUES (?, 0, 0, 0, 0, ?, ?) ON CONFLICT(cid) DO UPDATE SET photo=excluded.photo, updated=excluded.updated")
+          .bind(cid, Date.now(), ph).run(); await bust(env, "views");
+        return json({ ok: true });
+      }
       if (!d.pano) return json({ error: "pano" }, 400);
       await env.DB.prepare("INSERT INTO views (cid, pano, pan, tilt, zoom, updated) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(cid) DO UPDATE SET pano=excluded.pano, pan=excluded.pan, tilt=excluded.tilt, zoom=excluded.zoom, updated=excluded.updated")
         .bind(cid, Math.round(n(d.pano)), n(d.pan), n(d.tilt), n(d.zoom), Date.now()).run(); await bust(env, "views");
