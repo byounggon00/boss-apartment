@@ -496,11 +496,21 @@ export async function handleApi({ request, env, params }) {
     };
     let L = (await find(q + " 정문")) || [];
     if (!L.length) L = (await find(q + "아파트 정문")) || [];
-    const key = q.replace(/\s/g, "").slice(0, 2);
-    const nm = (p) => p.place_name.replace(/\s/g, "").startsWith(key);
+    // 이름이 같은 단지인지: 단지명의 두 글자 조각이 장소 이름에 2개 이상(짧은 이름은 1개) 들어 있으면
+    const qq = q.replace(/\s|아파트/g, ""), bg = [...new Set([...Array(Math.max(0, qq.length - 1))].map((_, i) => qq.slice(i, i + 2)))];
+    const nm = (p) => { const t = p.place_name.replace(/\s/g, ""); if (/점$/.test(t)) return false; const m = bg.filter((b) => t.includes(b)).length; return m >= (qq.length <= 4 ? 1 : 2); };
+    const sc = (p) => bg.filter((b) => p.place_name.replace(/\s/g, "").includes(b)).length;
+    const best = (A) => A.filter(nm).sort((a, b) => sc(b) - sc(a) || +a.distance - +b.distance)[0];
     const near = (p) => +p.distance <= 200;
-    const p = L.find((p) => nm(p) && /정문/.test(p.place_name)) || L.find(nm) || L.find((p) => near(p) && /정문/.test(p.place_name));
-    const res = json(p ? { x: +p.x, y: +p.y, n: p.place_name } : {}, 200, { "cache-control": "public, max-age=2592000" });
+    let p = best(L.filter((p) => /정문/.test(p.place_name))) || best(L) || L.find((p) => near(p) && /정문/.test(p.place_name)), k = "gate";
+    // 정문이 없으면 단지 상가(대개 정문·큰길 쪽에 있어요)
+    if (!p) {
+      const r = await fetch(`https://dapi.kakao.com/v2/local/search/keyword.json?query=${encodeURIComponent(q + " 상가")}&x=${x}&y=${y}&radius=400&sort=distance&size=15`, { headers: { authorization: `KakaoAK ${env.KAKAO_REST_KEY}` } });
+      const d = r.ok ? await r.json() : {};
+      const S = (d.documents || []).filter((p) => /상가|근린/.test(p.place_name) && !/지하|화장실|점$/.test(p.place_name));
+      p = best(S) || S.find(near); k = "mall";
+    }
+    const res = json(p ? { x: +p.x, y: +p.y, n: p.place_name, k } : {}, 200, { "cache-control": "public, max-age=2592000" });
     await cache.put(ck, res.clone());
     return res;
   }
