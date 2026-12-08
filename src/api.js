@@ -412,6 +412,8 @@ export async function handleApi({ request, env, params }) {
   if (route === "admin/presale") {
     if (!(await isAdmin(env, request))) return json({ error: "admin only" }, 403);
     if (method === "GET" && url.searchParams.get("ping")) return json(await presalePing(env), 200, { "cache-control": "no-store" });
+    // 주소창에서 바로 한 번 돌리기: /api/admin/presale?run=1
+    if (method === "GET" && url.searchParams.get("run")) { const r = await runPresale(env); await bust(env, "presale"); return json(r, 200, { "cache-control": "no-store" }); }
     if (method === "GET") return json(await presaleStatus(env), 200, { "cache-control": "no-store" });
     if (method === "POST") {
       const r = await runPresale(env);

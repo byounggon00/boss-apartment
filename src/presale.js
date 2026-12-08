@@ -95,7 +95,7 @@ export async function runPresale(env, budget = 38) {
           await env.DB.prepare("UPDATE presale SET geo = ?, gAt = ? WHERE id = ?").bind(g && !g.none ? JSON.stringify(g) : null, now, s.id).run();
           out.push(s.id + " 좌표");
         }
-        const an = ymd(pk(d, "PRZWNER_PRESNATN_DE")), r1 = ymd(pkLike(d, "RNK1", "CRSPAREA") || pk(d, "RCEPT_BGNDE"));
+        const an = ymd(pk(d, "PRZWNER_PRESNATN_DE")), r1 = ymd(pkLike(d, "RNK1", "CRSPAREA", "RCPT") || pk(d, "RCEPT_BGNDE"));
         // 접수가 시작되면 경쟁률, 발표가 나면 가점 — 접수 후 30일까지는 하루 한 번 새로 받아요
         const fresh = r1 && today >= r1 && (!s.cAt || (now - s.cAt > 0.5 * DAY && (Date.parse(today) - Date.parse(r1)) < 30 * DAY));
         if (fresh || (r1 && today >= r1 && !s.c)) {
@@ -140,7 +140,7 @@ export async function presaleJson(env) {
       out.push({
         id: r.id, n: pk(d, "HOUSE_NM") || "", a: pk(d, "HSSPLY_ADRES") || "", gu: g.gu || "", dong: g.dong || "", x: g.x || null, y: g.y || null,
         u: num(pk(d, "TOT_SUPLY_HSHLDCO")), mv: mv.length >= 6 ? mv.slice(0, 6) : "", sec: pk(d, "HOUSE_DTL_SECD_NM", "HOUSE_SECD_NM") || "", url: pk(d, "PBLANC_URL", "HMPG_ADRES") || "",
-        t: { pb: ymd(pk(d, "RCRIT_PBLANC_DE")), sp: ymd(pk(d, "SPSPLY_RCEPT_BGNDE")), r1: ymd(pkLike(d, "RNK1", "CRSPAREA") || pk(d, "RCEPT_BGNDE")), an: ymd(pk(d, "PRZWNER_PRESNATN_DE")), cs: ymd(pk(d, "CNTRCT_CNCLS_BGNDE")), ce: ymd(pk(d, "CNTRCT_CNCLS_ENDDE")) },
+        t: { pb: ymd(pk(d, "RCRIT_PBLANC_DE")), sp: ymd(pk(d, "SPSPLY_RCEPT_BGNDE")), r1: ymd(pkLike(d, "RNK1", "CRSPAREA", "RCPT") || pk(d, "RCEPT_BGNDE")), an: ymd(pk(d, "PRZWNER_PRESNATN_DE")), cs: ymd(pk(d, "CNTRCT_CNCLS_BGNDE")), ce: ymd(pk(d, "CNTRCT_CNCLS_ENDDE")) },
         ty, cr: Object.entries(cr), gs,
       });
     } catch { /* 깨진 행은 건너뛰어요 */ }
