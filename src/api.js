@@ -480,6 +480,31 @@ export async function handleApi({ request, env, params }) {
     }
   }
 
+  // 단지 정문 좌표: 카카오맵에 '○○아파트 정문'(입출구) 장소가 있으면 그 지점. 단지에서 400m 안, 결과 30일 캐시
+  if (route === "gatept" && method === "GET") {
+    const q = (url.searchParams.get("q") || "").replace(/\(.*?\)/g, "").trim().slice(0, 60);
+    const x = +url.searchParams.get("x"), y = +url.searchParams.get("y");
+    if (!q || !isFinite(x) || !isFinite(y) || !env.KAKAO_REST_KEY) return json({});
+    const cache = caches.default, ck = new Request(`${url.origin}/api/gatept?q=${encodeURIComponent(q)}&x=${x.toFixed(4)}&y=${y.toFixed(4)}`);
+    const hit = await cache.match(ck);
+    if (hit) return hit;
+    const find = async (kw) => {
+      const r = await fetch(`https://dapi.kakao.com/v2/local/search/keyword.json?query=${encodeURIComponent(kw)}&x=${x}&y=${y}&radius=400&sort=distance&size=15`, { headers: { authorization: `KakaoAK ${env.KAKAO_REST_KEY}` } });
+      if (!r.ok) return null;
+      const d = await r.json();
+      return (d.documents || []).filter((p) => /정문|주출입구/.test(p.place_name) || (/입출구|출입구/.test(p.category_name || "") && !/후문|쪽문|지하|주차/.test(p.place_name)));
+    };
+    let L = (await find(q + " 정문")) || [];
+    if (!L.length) L = (await find(q + "아파트 정문")) || [];
+    const key = q.replace(/\s/g, "").slice(0, 2);
+    const nm = (p) => p.place_name.replace(/\s/g, "").startsWith(key);
+    const near = (p) => +p.distance <= 200;
+    const p = L.find((p) => nm(p) && /정문/.test(p.place_name)) || L.find(nm) || L.find((p) => near(p) && /정문/.test(p.place_name));
+    const res = json(p ? { x: +p.x, y: +p.y, n: p.place_name } : {}, 200, { "cache-control": "public, max-age=2592000" });
+    await cache.put(ck, res.clone());
+    return res;
+  }
+
   // 주소 → 좌표 (카카오 로컬 API, 도로명주소 좌표는 보통 건물 주출입구 기준). 결과는 30일 캐시
   if (route === "geo" && method === "GET") {
     const q = (url.searchParams.get("q") || "").slice(0, 120);

@@ -715,11 +715,14 @@ function vQuick(){const f=S.fit,ans=S.qAns||(S.qAns={}),k=quickKid(f),done=["w",
   <div style="height:${top.length?160:110}px"></div>
   <div class="qbar">${top.length?`<button data-act="qtop" class="qpeek"><span class="qrk one" style="flex:none;width:24px;height:24px;font-size:12px">1</span><span style="min-width:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><b>${esc(top[0].c.name)}</b><span class="xs"> · ${esc(top[0].c.gu)}${top[1]?` · 2위 ${esc(top[1].c.name)}`:""}</span></span><span class="xs" style="flex:none;color:var(--or2);font-weight:800">순위 보기 ↓</span></button>`:""}<button class="save" data-act="qdone" ${done?"":"disabled"} style="margin:0">${done?`이 조건으로 시작하기`:"질문 하나만 골라 주세요"}</button><button data-act="qmore" class="xs" style="display:block;margin:8px auto 0;border:0;background:none;padding:2px;color:var(--ink2);font-weight:700">맞벌이 2곳 · 예산 직접 · 지금 집 팔면 얼마 ›</button></div>`}
 // 첫 화면 한 줄: 내 조건 1~3위 (조건이 없으면 가려진 순위로 궁금하게)
+// 긴 단지명: 글자 중간이 아니라 브랜드·단어 경계에서 줄바꿈
+const NMB=["e편한세상","힐스테이트","롯데캐슬","아이파크","푸르지오","래미안","자이","더샵","센트럴","에스티움","아델리체","캐슬","리버","파크","뉴타운","신시가지","SK VIEW","IPARK","아크로","포레나","해링턴","데시앙"];
+function nmWrap(n){let t=esc(n);for(const b of NMB){const e=esc(b);t=t.split(e).join("\u0001"+e+"\u0002")}return t.replace(/^\u0001/,"").replace(/\u0002$/,"").replace(/[\u0001\u0002]+/g,"<wbr>")}
 function quickStrip(){if(!fitHas(S.fit))return `<div style="margin:12px 16px 0"><button data-go="quick" class="qtease"><span style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span style="min-width:0"><b style="display:block;font-size:16px">비싼 곳 말고, 나한테 살기 좋은 곳은?</b><span class="xs">출근지·아이 학교·단지·예산으로 고른 내 주거 대장</span></span><span class="qgo">30초 ›</span></span>
     <span style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:12px">${[0,1,2].map(i=>`<span class="qmini"><span class="xs" style="font-weight:800;${i?"":"color:var(--or2)"}">${i+1}위</span><i class="qbl" style="width:${[86,72,80][i]}%;margin-top:6px"></i><i class="qbl sm" style="width:46%"></i></span>`).join("")}</span></button></div>`;
   const T=quickTop(3);if(!T.length)return "";
   return `<div style="margin:12px 16px 0"><button data-go="fit" style="display:block;width:100%;padding:12px 14px;border-radius:16px;border:1px solid var(--line);background:var(--card);color:inherit;text-align:left"><span style="display:flex;justify-content:space-between;align-items:baseline"><b style="font-size:14px;display:inline-flex;align-items:center;gap:5px"><span style="color:var(--or2)">${ic("target",15,2.4)}</span>내 조건 대장</b><span class="xs" style="color:var(--or2);font-weight:800">조건 바꾸기 ›</span></span>
-    <span style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:8px">${T.map((r,i)=>`<span style="padding:8px;border-radius:10px;background:${i?"var(--panel)":"var(--accbg)"};min-width:0"><span class="xs" style="font-weight:800;${i?"":"color:var(--or2)"}">${i+1}위</span><b style="display:block;font-size:13px;line-height:1.3;margin-top:2px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical">${esc(r.c.name)}</b><span class="xs">${esc(r.c.gu)}</span></span>`).join("")}</span></button></div>`}
+    <span style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:8px">${T.map((r,i)=>`<span style="padding:8px;border-radius:10px;background:${i?"var(--panel)":"var(--accbg)"};min-width:0"><span class="xs" style="font-weight:800;${i?"":"color:var(--or2)"}">${i+1}위</span><b style="font-size:13px;line-height:1.3;margin-top:3px;min-height:2.6em;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;word-break:keep-all;overflow-wrap:anywhere">${nmWrap(r.c.name)}</b><span class="xs">${esc(r.c.gu)}</span></span>`).join("")}</span></button></div>`}
 const ALIAS={"강남":"강남","광화문":"광화문","삼성·코엑스":"삼성","역삼·선릉":"역삼","상암DMC":"디지털미디어시티","마곡":"마곡나루"};
 function wpOf(name){if(!name)return null;let n=String(name).replace(/역$/,"").trim();n=ALIAS[n]||n;const s=STN.find(x=>x[0]===n);return s?[s[0]+"역",s[1],s[2]]:null}
 const POPW=["광화문","시청","을지로입구","강남","역삼","삼성","여의도","판교","가산디지털단지","구로디지털단지","마곡나루","성수","디지털미디어시티","잠실","용산"];
@@ -976,7 +979,7 @@ function vMy(A){
   const sec=(t,ids,empty,icn)=>`<section class="grp"><div class="gh">${hIc(icn,t)}<span class="xs">${ids.length}곳</span></div>${ids.length?ids.map(id=>row(CID[id])).join(""):`<div class="s" style="padding:12px 0">${empty}</div>`}</section>`;
   const hr=h&&rankDong(h.dong).find(x=>x.c.id===h.id);
   const myVs=Object.keys(d.vnote||{}).filter(k=>CID[k]).map(k=>vnoteOf(d,k)).filter(v=>v&&v.who!=="live"&&v.who!=="past"),topLv=myVs.reduce((m,v)=>Math.max(m,lvOf(nqScore(v).s)),0),pa=avOf(me),pn=nickOf(d);
-  return `<div style="height:22px"></div><div class="pad">${pgH("user","MY")}${S.logged?"":`<div class="s" style="margin-top:6px">로그인하면 관심 폴더·임장·평가가 저장돼요.</div>`}
+  return `<div style="height:22px"></div><div class="pad">${pgH("user","MY")}${S.logged?`<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;padding:8px 12px;border-radius:12px;background:var(--panel)"><span style="display:flex;align-items:center;gap:7px;font-size:13px;font-weight:700"><i style="width:8px;height:8px;border-radius:4px;background:#2fb36b;display:inline-block"></i>${S.logged==="kakao"?"카카오":S.logged==="naver"?"네이버":S.logged==="google"?"구글":"게스트"}로 로그인됨${S.acctAdmin?` <span class="xs" style="font-weight:800;color:var(--or2)">· 운영자</span>`:""}</span><button data-act="logout" class="xs" style="border:0;background:none;padding:4px;color:var(--mute);font-weight:700;text-decoration:underline">로그아웃</button></div>`:""}${S.logged?"":`<div class="s" style="margin-top:6px">로그인하면 관심 폴더·임장·평가가 저장돼요.</div><button class="lg" data-login="kakao" style="margin-top:10px;width:100%;min-height:48px;border:0;border-radius:12px;background:#fee500;color:#191919;font-weight:800;font-size:15px">카카오로 로그인</button>`}
     ${(()=>{const kg=me?isKing(me):"";return `<button data-act="nick" style="display:flex;align-items:center;gap:14px;width:100%;margin-top:14px;padding:16px;border-radius:16px;border:1px solid ${kg?"var(--or)":"var(--line)"};background:var(--card);color:inherit;text-align:left">${avDot(pa.e,pa.c,60,topLv,!!kg)}
       <span style="flex:1;min-width:0"><b style="display:block;font-size:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;${pn?"":"color:var(--mute)"}">${pn?esc(pn):"닉네임 정하기"}</b>${kg?`<span class="xs" style="display:inline-block;margin-top:4px;padding:1px 7px;border-radius:6px;background:var(--accbg);color:var(--or2);font-weight:800">${esc(kg)} 임장 1위</span>`:""}<span class="xs" style="display:block;margin-top:3px">임장 ${myVs.length}곳${topLv?` · 최고 Lv.${topLv}`:""} · ${myBal()}P</span></span>
       <span class="xs" style="flex:none;color:var(--or2);font-weight:700">편집 ›</span></button>`})()}</div>
@@ -3010,8 +3013,11 @@ let kP=null;
 function kakaoReady(){if(kP)return kP;kP=new Promise((res,rej)=>{const sc=document.createElement("script");sc.src=`https://dapi.kakao.com/v2/maps/sdk.js?appkey=${KJS}&autoload=false`;sc.onload=()=>{try{kakao.maps.load(()=>res(kakao))}catch(e){rej(e)}};sc.onerror=rej;document.head.appendChild(sc)});return kP}
 let ADDR=null;const GATE={};
 function gateOf(id){
-  if(GATE[id])return GATE[id];
-  return GATE[id]=(ADDR?Promise.resolve(ADDR):fetch("/data/addr.json?v=20261204a").then(r=>r.json()).then(j=>ADDR=j))
+  if(GATE[id])return GATE[id];const c=CID[id];
+  // 1순위: 카카오맵에 등록된 '○○아파트 정문' 장소 → 없으면 도로명주소 지점
+  return GATE[id]=(c?fetch(`/api/gatept?q=${encodeURIComponent(c.name)}&x=${c.lng}&y=${c.lat}`).then(r=>r.ok?r.json():{}).catch(()=>({})):Promise.resolve({}))
+    .then(p=>p&&p.y?{la:p.y,ln:p.x,poi:1}:addrGate(id))}
+function addrGate(id){return (ADDR?Promise.resolve(ADDR):fetch("/data/addr.json?v=20261204a").then(r=>r.json()).then(j=>ADDR=j))
     .then(A=>A[id]?fetch("/api/geo?q="+encodeURIComponent(A[id])).then(r=>r.ok?r.json():{}):{})
     .then(g=>g&&g.y?{la:g.y,ln:g.x}:null).catch(()=>null);
 }
@@ -3061,8 +3067,9 @@ function hydrateMaps(){
 }
 // 후보 지점: 역 쪽 입구(정문은 대개 사람이 오가는 역 방향) → 도로명주소 지점 → 단지 중심 → 둘레
 function rvCands(c,la,ln,g){const o=[];const st=c&&c.stLL;
+  if(g&&g.poi)o.push([g.la,g.ln,30],[g.la,g.ln,70]);
   if(st&&st[0]){const dg=bearing(la,ln,st[0],st[1]),dd=geoD(la,ln,st[0],st[1]);const m=Math.min(110,Math.max(50,dd*0.5));o.push([...ring(la,ln,m,dg),45],[...ring(la,ln,m+50,dg),60])}
-  if(g)o.push([g.la,g.ln,35],[g.la,g.ln,90]);o.push([la,ln,150],...[0,60,120,180,240,300].map(d=>[...ring(la,ln,110,d),50]),...[30,90,150,210,270,330].map(d=>[...ring(la,ln,170,d),60]));return o}
+  if(g&&!g.poi)o.push([g.la,g.ln,35],[g.la,g.ln,90]);o.push([la,ln,150],...[0,60,120,180,240,300].map(d=>[...ring(la,ln,110,d),50]),...[30,90,150,210,270,330].map(d=>[...ring(la,ln,170,d),60]));return o}
 // 대표 고르기: 후보 로드뷰 6장을 한 번에 보여주고 하나를 누르면 저장
 const RVP={};function rvPicks(id){if(RVP[id])return RVP[id];const c=CID[id];
   return RVP[id]=Promise.all([kakaoReady(),gateOf(id)]).then(([k,g])=>new Promise(res=>{const cl=new k.maps.RoadviewClient(),la=c.lat,ln=c.lng,gg=g&&geoD(g.la,g.ln,la,ln)<350?g:null,C=rvCands(c,la,ln,gg),out=[],seen=new Set();let i=0;
