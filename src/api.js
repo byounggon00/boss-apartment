@@ -330,7 +330,7 @@ export async function handleApi({ request, env, params }) {
   // 운영자 점검: 학교알리미 apiType 번호별로 무엇이 나오는지 (?from=0&to=20&kind=03&yr=2025)
   if (route === "admin/school" && method === "GET") {
     if (!(await isAdmin(env, request))) return json({ error: "admin only" }, 403);
-    const f = Math.max(0, +url.searchParams.get("from") || 0), t = Math.min(f + 20, +url.searchParams.get("to") || f + 20);
+    const f = Math.max(0, +url.searchParams.get("from") || 0), t = Math.min(f + 9, url.searchParams.get("to") != null ? +url.searchParams.get("to") : f + 9);
     return json(await schoolProbe(env, f, t, /^0[2-7]$/.test(url.searchParams.get("kind") || "") ? url.searchParams.get("kind") : "03", /^\d{4}$/.test(url.searchParams.get("yr") || "") ? url.searchParams.get("yr") : "2025"), 200, { "cache-control": "no-store" });
   }
   // 건축물대장 확인: 공개는 결과만, 수집은 운영자 화면이 8곳씩 보내요
