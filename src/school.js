@@ -63,17 +63,21 @@ export async function schoolRun(env, sgg) {
     for (const it of got.b) {
       const nm = String(it.SCHUL_NM || "").trim(); if (!rows[nm]) continue;
       rows[nm].mvin = n(it.MVIN_SUM); rows[nm].mvt = n(it.MVT_SUM);
+      // 초등 5·6학년 전입·전출: 1학년 입학·새 아파트 입주보다 '중학교 배정을 보고 이사 오는' 움직임에 가까워요
+      if (kind === "02") { rows[nm].gi = (n(it.COL_251) || 0) + (n(it.COL_261) || 0); rows[nm].go = (n(it.COL_252) || 0) + (n(it.COL_262) || 0); rows[nm].gs = (n(it.STDNT_SUM_25) || 0) + (n(it.STDNT_SUM_26) || 0); }
     }
   }
-  const now = Date.now(), st = Object.entries(rows).map(([nm, r]) => env.DB.prepare("INSERT OR REPLACE INTO school (nm, kind, sgg, cls, stu, mvin, mvt, yr, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(nm, r.kind, sgg, r.cls, r.stu, r.mvin ?? null, r.mvt ?? null, r.yr, now));
+  for (const c of ["gi", "go", "gs"]) { try { await env.DB.prepare(`ALTER TABLE school ADD COLUMN ${c} INTEGER`).run(); } catch { /* 이미 있어요 */ } }
+  const now = Date.now(), st = Object.entries(rows).map(([nm, r]) => env.DB.prepare("INSERT OR REPLACE INTO school (nm, kind, sgg, cls, stu, mvin, mvt, yr, at, gi, go, gs) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(nm, r.kind, sgg, r.cls, r.stu, r.mvin ?? null, r.mvt ?? null, r.yr, now, r.gi ?? null, r.go ?? null, r.gs ?? null));
   for (let i = 0; i < st.length; i += 80) await env.DB.batch(st.slice(i, i + 80));
   return { sgg, n: st.length, msgs, sample: Object.entries(rows)[0] || null };
 }
 
 export async function schoolJson(env) {
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS school (nm TEXT PRIMARY KEY, kind TEXT, sgg TEXT, cls REAL, stu INTEGER, mvin INTEGER, mvt INTEGER, yr TEXT, at INTEGER)").run();
-  const { results } = await env.DB.prepare("SELECT nm, kind, cls, stu, mvin, mvt, yr FROM school").all();
+  for (const c of ["gi", "go", "gs"]) { try { await env.DB.prepare(`ALTER TABLE school ADD COLUMN ${c} INTEGER`).run(); } catch { /* 이미 있어요 */ } }
+  const { results } = await env.DB.prepare("SELECT nm, kind, cls, stu, mvin, mvt, yr, gi, go, gs FROM school").all();
   const o = {};
-  for (const r of results) o[r.nm] = [r.kind, r.cls, r.stu, r.mvin, r.mvt, r.yr];
+  for (const r of results) o[r.nm] = [r.kind, r.cls, r.stu, r.mvin, r.mvt, r.yr, r.gi, r.go, r.gs];
   return JSON.stringify(o);
 }
