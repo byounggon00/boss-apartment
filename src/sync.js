@@ -34,9 +34,12 @@ async function ensure(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS rents (k TEXT, gu TEXT, ym TEXT, d TEXT, ar REAL, dep INTEGER, mon INTEGER, rn INTEGER)"),
     env.DB.prepare("CREATE INDEX IF NOT EXISTS rents_gym ON rents (gu, ym)"),
     env.DB.prepare("CREATE INDEX IF NOT EXISTS rents_k ON rents (k)"),
+    // 오래된 행 지우기(d < ?)가 표 전체(17만 행)를 매번 읽어 D1 하루 읽기 한도를 다 썼어요 → 날짜 색인
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS rents_d ON rents (d)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS rtk (k TEXT PRIMARY KEY, j TEXT, upd INTEGER)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS silv (gu TEXT, ym TEXT, dong TEXT, name TEXT, d TEXT, ar REAL, amt INTEGER, kind TEXT)"),
     env.DB.prepare("CREATE INDEX IF NOT EXISTS silv_gym ON silv (gu, ym)"),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS silv_d ON silv (d)"),
   ]);
   ready = true;
 }
@@ -174,7 +177,7 @@ export async function runSync(env, max = 1) {
   return { done };
 }
 
-export async function syncStatus(env) {
+export async function syncStatus(env, lite = false) {
   await ensure(env);
   const { results } = await env.DB.prepare("SELECT key, ok_at, tried_at, n, miss, err FROM sync_jobs").all();
   const M = months(), all = M.length * Object.keys(LAWD).length;
@@ -182,6 +185,12 @@ export async function syncStatus(env) {
   const last = ok.reduce((a, r) => Math.max(a, r.ok_at), 0);
   // COUNT(*) 는 표 전체를 읽어서(행마다 읽기 1회) 작업별 저장 건수 합으로 대신해요
   const mx = await env.DB.prepare("SELECT MAX(d) AS maxd FROM trades").first();
+  // 진행 막대만 볼 때는 이름 못 이은 거래 목록(표 전체를 묶어 읽음)을 건너뛰어요
+  if (lite) {
+    const okSet0 = new Set(ok.map((r) => r.key)), byKey = Object.fromEntries(results.map((r) => [r.key, r])), types0 = {};
+    for (const [t, pre] of [["trade", ""], ["rent", "R|"], ["silv", "S|"]]) { let d = 0, rows = 0; for (const ym of M) for (const gu of Object.keys(LAWD)) { const k = `${pre}${gu}|${ym}`; if (okSet0.has(k)) { d++; rows += (byKey[k] && byKey[k].n) || 0; } } types0[t] = { done: d, all, rows }; }
+    return { types: types0, key: !!env.MOLIT_KEY, last, latest: mx && mx.maxd, errors: errs.map((r) => ({ key: r.key, err: r.err, at: r.tried_at })) };
+  }
   const cnt = { n: ok.filter((r) => M.includes(r.key.split("|")[1])).reduce((a, r) => a + (r.n || 0), 0), maxd: mx && mx.maxd };
   // 같은 이름의 달별 기록을 합쳐서, 운영자가 이미 처리한 건 빼고 보여줘요
   const { results: un } = await env.DB.prepare(

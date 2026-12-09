@@ -572,7 +572,7 @@ export async function handleApi({ request, env, params }) {
     const pg = url.searchParams.get("ping");
     if (method === "GET" && (pg === "rent" || pg === "silv")) return json(await molitPing2(env, pg), 200, { "cache-control": "no-store" });
     if (method === "GET" && pg) return json(await molitPing(env), 200, { "cache-control": "no-store" });
-    if (method === "GET") return json(await syncStatus(env), 200, { "cache-control": "no-store" });
+    if (method === "GET") return json(await syncStatus(env, !!url.searchParams.get("lite")), 200, { "cache-control": "no-store" });
     if (method === "POST" && url.searchParams.get("tmap")) {
       const b = await request.json().catch(() => ({}));
       return json(await tmapSet(env, b.key, b.k || ""));
