@@ -32,7 +32,13 @@ async function one(env, id) {
   const b = doc.b_code, q = `?serviceKey=${encodeURIComponent(env.MOLIT_KEY)}&sigunguCd=${b.slice(0, 5)}&bjdongCd=${b.slice(5, 10)}&platGbCd=${doc.mountain_yn === "Y" ? 1 : 0}&bun=${String(doc.main_address_no || "0").padStart(4, "0")}&ji=${String(doc.sub_address_no || "0").padStart(4, "0")}&numOfRows=100&pageNo=1&_type=json`;
   const r = await fetch(HUB + q, { signal: AbortSignal.timeout(15000) });
   const t = await r.text();
-  let j; try { j = JSON.parse(t); } catch { return { id, err: "건축물대장 응답 " + r.status + " " + t.slice(0, 80) }; }
+  let j; try { j = JSON.parse(t); } catch {
+    // 가끔 JSON 대신 XML(오류·자료 없음)로 와요: 코드만 읽어서 처리해요
+    const tg = (k) => { const m = t.match(new RegExp(`<${k}>([^<]*)</${k}>`)); return m ? m[1].trim() : ""; };
+    const code = tg("resultCode") || tg("returnReasonCode"), msg = tg("resultMsg") || tg("returnAuthMsg") || tg("errMsg");
+    if (/^0+$/.test(code) && !/<item>/.test(t)) return { id, kind: "none", apt: 0, off: 0, purps: "", addr: doc.address_name };
+    return { id, err: `건축물대장 ${r.status} ${code} ${msg || t.replace(/\s+/g, " ").slice(0, 60)}` };
+  }
   const hd = j.response && j.response.header;
   if (hd && hd.resultCode && !/^0+$/.test(hd.resultCode)) return { id, err: "건축물대장 " + hd.resultCode + " " + (hd.resultMsg || "") };
   const items = arr(j.response && j.response.body && j.response.body.items && j.response.body.items.item);
