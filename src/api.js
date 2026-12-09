@@ -6,7 +6,7 @@ import { runKapt, kaptJson, kaptStatus, kaptPing, kaptPick, kaptKeys } from "./k
 import { runPresale, presaleJson, presaleStatus, presalePing } from "./presale.js";
 import { cached, bust } from "./blob.js";
 import { bldRun, bldJson } from "./bld.js";
-import { schoolProbe, schoolRun, schoolJson } from "./school.js";
+import { schoolProbe, schoolRun, schoolJson, privJson } from "./school.js";
 
 const PROVIDERS = {
   kakao: {
@@ -333,7 +333,25 @@ export async function handleApi({ request, env, params }) {
     const f = Math.max(0, +url.searchParams.get("from") || 0), t = Math.min(f + 9, url.searchParams.get("to") != null ? +url.searchParams.get("to") : f + 9);
     return json(await schoolProbe(env, f, t, /^0[2-7]$/.test(url.searchParams.get("kind") || "") ? url.searchParams.get("kind") : "03", /^\d{4}$/.test(url.searchParams.get("yr") || "") ? url.searchParams.get("yr") : "2026", (url.searchParams.get("types") || "").split(",").filter((x) => /^\d{1,2}$/.test(x))), 200, { "cache-control": "no-store" });
   }
+  // 지하철역 → 업무지구(광화문·강남·여의도) 실제 대중교통 시간 (ODsay) · 키는 도메인 제한(URI) 키라 운영자 브라우저가 불러요
+  if (route === "odsay") {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS odsay (st TEXT, hub INTEGER, t INTEGER, at INTEGER, PRIMARY KEY (st, hub))").run();
+    if (method === "GET") return new Response(await cached(env, "odsay", 600e3, async () => { const { results } = await env.DB.prepare("SELECT st, hub, t FROM odsay").all(); const o = {}; for (const r of results) (o[r.st] = o[r.st] || [null, null, null])[r.hub] = r.t; return JSON.stringify(o); }), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+    if (method === "POST") {
+      if (!(await isAdmin(env, request))) return json({ error: "admin only" }, 403);
+      const b = await request.json().catch(() => ({}));
+      const rows = (Array.isArray(b.rows) ? b.rows : []).filter((r) => Array.isArray(r) && typeof r[0] === "string" && r[0].length < 40 && [0, 1, 2].includes(r[1]) && Number.isFinite(r[2]) && r[2] >= 0 && r[2] < 240).slice(0, 50);
+      if (rows.length) await env.DB.batch(rows.map((r) => env.DB.prepare("INSERT OR REPLACE INTO odsay (st, hub, t, at) VALUES (?, ?, ?, ?)").bind(r[0], r[1], Math.round(r[2]), Date.now())));
+      await bust(env, "odsay");
+      return json({ ok: rows.length });
+    }
+  }
+  if (route === "admin/odsaykey" && method === "GET") {
+    if (!(await isAdmin(env, request))) return json({ error: "admin only" }, 403);
+    return json({ key: env.ODSAY_KEY || "" }, 200, { "cache-control": "no-store" });
+  }
   // 학교 공시(학교알리미): 공개는 결과만, 수집은 운영자 화면이 구 하나씩 보내요
+  if (route === "privsch" && method === "GET") return new Response(await cached(env, "privsch", 600e3, () => privJson(env)), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
   if (route === "school") {
     if (method === "GET") return new Response(await cached(env, "school", 600e3, () => schoolJson(env)), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
     if (method === "POST") {
@@ -341,7 +359,7 @@ export async function handleApi({ request, env, params }) {
       const b = await request.json().catch(() => ({}));
       if (!/^11\d{3}$/.test(String(b.sgg || ""))) return json({ error: "bad sgg" }, 400);
       const r = await schoolRun(env, String(b.sgg));
-      await bust(env, "school");
+      await bust(env, "school"); await bust(env, "privsch");
       return json(r);
     }
   }

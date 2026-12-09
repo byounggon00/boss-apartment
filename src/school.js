@@ -68,9 +68,19 @@ export async function schoolRun(env, sgg) {
     }
   }
   for (const c of ["gi", "go", "gs"]) { try { await env.DB.prepare(`ALTER TABLE school ADD COLUMN ${c} INTEGER`).run(); } catch { /* 이미 있어요 */ } }
+  // 사립 초등학교 위치 (학교기본정보 0번): '내 조건'에서 사립초를 생각하는 집의 등하교 거리용
+  try {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS privsch (nm TEXT PRIMARY KEY, sgg TEXT, lat REAL, lng REAL, at INTEGER)").run();
+    const b0 = await call(env, "0", "02", sgg, y0);
+    const P = (b0.arr || []).filter((it) => /사립/.test(String(it.FOND_SC_CODE || "")) && String(it.ABSCH_YN || "N") !== "Y" && n(it.LTTUD) && n(it.LGTUD));
+    if (P.length) await env.DB.batch(P.map((it) => env.DB.prepare("INSERT OR REPLACE INTO privsch (nm, sgg, lat, lng, at) VALUES (?, ?, ?, ?, ?)").bind(String(it.SCHUL_NM).trim(), sgg, n(it.LTTUD), n(it.LGTUD), Date.now())));
+    else if (!b0.arr) msgs.push(`사립초: ${b0.msg}`);
+    rows.__priv = P.length;
+  } catch (e) { msgs.push("사립초: " + String(e.message || e).slice(0, 60)); }
+  const pv = rows.__priv || 0; delete rows.__priv;
   const now = Date.now(), st = Object.entries(rows).map(([nm, r]) => env.DB.prepare("INSERT OR REPLACE INTO school (nm, kind, sgg, cls, stu, mvin, mvt, yr, at, gi, go, gs) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(nm, r.kind, sgg, r.cls, r.stu, r.mvin ?? null, r.mvt ?? null, r.yr, now, r.gi ?? null, r.go ?? null, r.gs ?? null));
   for (let i = 0; i < st.length; i += 80) await env.DB.batch(st.slice(i, i + 80));
-  return { sgg, n: st.length, msgs, sample: Object.entries(rows)[0] || null };
+  return { sgg, n: st.length, priv: pv, msgs, sample: Object.entries(rows)[0] || null };
 }
 
 export async function schoolJson(env) {
@@ -80,4 +90,10 @@ export async function schoolJson(env) {
   const o = {};
   for (const r of results) o[r.nm] = [r.kind, r.cls, r.stu, r.mvin, r.mvt, r.yr, r.gi, r.go, r.gs];
   return JSON.stringify(o);
+}
+
+export async function privJson(env) {
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS privsch (nm TEXT PRIMARY KEY, sgg TEXT, lat REAL, lng REAL, at INTEGER)").run();
+  const { results } = await env.DB.prepare("SELECT nm, lat, lng FROM privsch").all();
+  return JSON.stringify(results.map((r) => [r.nm, r.lat, r.lng]));
 }
