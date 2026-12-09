@@ -6,6 +6,19 @@ import { runKapt, kaptJson, kaptStatus, kaptPing, kaptPick, kaptKeys } from "./k
 import { runPresale, presaleJson, presaleStatus, presalePing } from "./presale.js";
 import { cached, bust } from "./blob.js";
 import { bldRun, bldJson } from "./bld.js";
+
+// 다른 회원에게 내려줄 때 빼는 것: '공유 안 함' 임장 기록, 단지 비교 메모(나만 보기), 포인트 사용 내역
+function pubDoc(d) {
+  if (!d || typeof d !== "object") return {};
+  const o = { ...d };
+  delete o.cmemo; delete o.adb;
+  if (o.vnote && typeof o.vnote === "object") {
+    const v = {};
+    for (const [k, x] of Object.entries(o.vnote)) if (x && typeof x === "object" && x.sh !== false) v[k] = x;
+    o.vnote = v;
+  }
+  return o;
+}
 import { schoolProbe, schoolRun, schoolJson, privJson } from "./school.js";
 
 const PROVIDERS = {
@@ -141,8 +154,21 @@ export async function handleApi({ request, env, params }) {
   // 참여 데이터 (관심·임장·가격 투표·주민 평가)
   if (route === "ratings") {
     if (method === "GET") {
-      const { results } = await env.DB.prepare("SELECT uid, data FROM ratings ORDER BY updated DESC LIMIT 5000").all();
-      return json({ docs: results.map((r) => ({ id: r.uid, data: JSON.parse(r.data) })) }, 200, { "cache-control": "no-store" });
+      // 다른 사람 문서는 '공개해도 되는 것'만 + 1분 캐시 (앱을 열 때마다 전체 회원 문서를 읽지 않게)
+      const pub = await cached(env, "ratings_pub", 60e3, async () => {
+        const { results } = await env.DB.prepare("SELECT uid, data FROM ratings ORDER BY updated DESC LIMIT 5000").all();
+        return JSON.stringify(results.map((r) => { try { return { id: r.uid, data: pubDoc(JSON.parse(r.data)) }; } catch { return null; } }).filter(Boolean));
+      });
+      const docs = JSON.parse(pub);
+      // 내 문서는 늘 최신 원본 그대로
+      const s = await session(env, request);
+      if (s) {
+        const own = await env.DB.prepare("SELECT data FROM ratings WHERE uid = ?").bind(s.uid).first();
+        const i = docs.findIndex((x) => x.id === s.uid);
+        if (own) { const o = { id: s.uid, data: JSON.parse(own.data) }; if (i >= 0) docs[i] = o; else docs.unshift(o); }
+        else if (i >= 0) docs.splice(i, 1);
+      }
+      return json({ docs }, 200, { "cache-control": "no-store" });
     }
     if (method === "PUT") {
       const s = await session(env, request);
