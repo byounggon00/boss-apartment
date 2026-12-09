@@ -140,11 +140,26 @@ export function slim(bs, ds) {
   ];
 }
 
+// 단지 정리용: [단지 분류(아파트·주상복합·도시형 등), 전용 60㎡ 이하 세대, 60~85, 85~135, 135 초과, 전용면적 합계]
+export function aptKind(bs) {
+  const b = bs ? JSON.parse(bs) : {};
+  return [pick(b, "codeAptNm", "codeAptNm1") || "", num(pick(b, "kaptMparea60", "kaptMparea_60")), num(pick(b, "kaptMparea85", "kaptMparea_85")),
+    num(pick(b, "kaptMparea135", "kaptMparea_135")), num(pick(b, "kaptMparea136", "kaptMparea_136")), num(pick(b, "privArea", "kaptPrivArea"))];
+}
+
+// 운영자 점검: 저장된 K-apt 원본의 항목 이름과 값
+export async function kaptKeys(env, id) {
+  await ensure(env);
+  const r = await env.DB.prepare("SELECT b FROM kapt WHERE id = ? AND b IS NOT NULL").bind(id).first();
+  if (!r) { const any = await env.DB.prepare("SELECT id, b FROM kapt WHERE b IS NOT NULL LIMIT 1").first(); if (!any) return { error: "저장된 K-apt 원본이 없어요" }; return { id: any.id, note: "요청한 단지가 없어 다른 단지를 보여줘요", b: JSON.parse(any.b), kind: aptKind(any.b) }; }
+  return { id, b: JSON.parse(r.b), kind: aptKind(r.b) };
+}
+
 export async function kaptJson(env) {
   await ensure(env);
   const { results } = await env.DB.prepare("SELECT id, b, d, pick FROM kapt WHERE b IS NOT NULL").all();
   const o = {};
-  for (const r of results) { try { const x = slim(r.b, r.d); x.push(r.pick || ""); o[r.id] = x; } catch { /* 깨진 행은 건너뛰어요 */ } }
+  for (const r of results) { try { const x = slim(r.b, r.d); x.push(r.pick || "", ...aptKind(r.b)); o[r.id] = x; } catch { /* 깨진 행은 건너뛰어요 */ } }
   return o;
 }
 

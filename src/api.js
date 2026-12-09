@@ -2,7 +2,7 @@
 // 경로: /api/me, /api/ratings (GET·PUT), /api/logout, /api/poll(s), /api/auth/:provider, /api/auth/:provider/callback
 
 import { runSync, syncStatus, trJson, molitPing, tmapSet } from "./sync.js";
-import { runKapt, kaptJson, kaptStatus, kaptPing, kaptPick } from "./kapt.js";
+import { runKapt, kaptJson, kaptStatus, kaptPing, kaptPick, kaptKeys } from "./kapt.js";
 import { runPresale, presaleJson, presaleStatus, presalePing } from "./presale.js";
 import { cached, bust } from "./blob.js";
 
@@ -277,6 +277,20 @@ export async function handleApi({ request, env, params }) {
 
 
   // 실거래 자동 수집 결과 (앱이 받아 감) · 30분 캐시
+  // 단지 정리: 운영자가 '아파트 맞음(ok) / 아님(no)'으로 확정한 단지
+  if (route === "aptcls") {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS aptcls (id TEXT PRIMARY KEY, v TEXT, at INTEGER)").run();
+    if (method === "GET") return new Response(await cached(env, "aptcls", 600e3, async () => { const { results } = await env.DB.prepare("SELECT id, v FROM aptcls").all(); const o = {}; for (const r of results) o[r.id] = r.v; return JSON.stringify(o); }), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+    if (method === "POST") {
+      if (!(await isAdmin(env, request))) return json({ error: "admin only" }, 403);
+      const b = await request.json().catch(() => ({}));
+      if (!/^A\d{6,12}$/.test(b.id || "") || !["ok", "no", ""].includes(b.v)) return json({ error: "bad" }, 400);
+      if (b.v) await env.DB.prepare("INSERT INTO aptcls (id, v, at) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET v = excluded.v, at = excluded.at").bind(b.id, b.v, Date.now()).run();
+      else await env.DB.prepare("DELETE FROM aptcls WHERE id = ?").bind(b.id).run();
+      await bust(env, "aptcls");
+      return json({ ok: true });
+    }
+  }
   if (route === "tr" && method === "GET") {
     return new Response(await cached(env, "tr", 1800e3, trJson), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=600" } });
   }
@@ -287,6 +301,8 @@ export async function handleApi({ request, env, params }) {
   }
   if (route === "admin/kapt") {
     if (!(await isAdmin(env, request))) return json({ error: "admin only" }, 403);
+    const kid = url.searchParams.get("keys");
+    if (method === "GET" && kid != null) return json(await kaptKeys(env, /^A\d{6,12}$/.test(kid) ? kid : "A13880105"), 200, { "cache-control": "no-store" });
     const pid = url.searchParams.get("ping");
     if (method === "GET" && pid) return json(await kaptPing(env, /^A\d{6,12}$/.test(pid) ? pid : "A13880105"), 200, { "cache-control": "no-store" });
     if (method === "GET") return json(await kaptStatus(env), 200, { "cache-control": "no-store" });
