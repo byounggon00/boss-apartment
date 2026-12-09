@@ -4,6 +4,7 @@
 // 키는 실거래·K-apt 와 같은 공공데이터포털 키(MOLIT_KEY). 두 서비스 모두 활용신청만 하면 같은 키로 불러요.
 // 서울 공고만 하루 두 번 받아 D1 presale 테이블에 원본째 저장하고, 앱에는 /api/presale 로 필요한 것만 내려줘요.
 
+import { areasOn } from "./region.js";
 const OD = "https://api.odcloud.kr/api";
 const DETAIL = `${OD}/ApplyhomeInfoDetailSvc/v1/getAPTLttotPblancDetail`;
 const MODEL = `${OD}/ApplyhomeInfoDetailSvc/v1/getAPTLttotPblancMdl`;
@@ -66,7 +67,9 @@ export async function runPresale(env, budget = 38) {
   try {
     await ensure(env);
     const bud = new Budget(budget), now = Date.now(), since = new Date(now - 240 * DAY).toISOString().slice(0, 10);
-    const list = await od(env, DETAIL, { "SUBSCRPT_AREA_CODE_NM::EQ": "서울", "RCRIT_PBLANC_DE::GTE": since }, bud, 300);
+    // 켜진 지역(서울·인천·경기)의 공고를 모두 받아요
+    const list = [];
+    for (const area of areasOn(env)) list.push(...await od(env, DETAIL, { "SUBSCRPT_AREA_CODE_NM::EQ": area, "RCRIT_PBLANC_DE::GTE": since }, bud, 300));
     const { results } = await env.DB.prepare("SELECT id, m, c, s, geo, mAt, cAt, gAt FROM presale").all();
     const st = Object.fromEntries(results.map((r) => [r.id, r]));
     let added = 0;

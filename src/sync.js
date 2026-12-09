@@ -5,13 +5,8 @@
 //  - 2~12개월 전: 일주일에 한 번
 // 결과는 단지별 최근 거래 목록(trk)으로 묶어 두고, /api/tr 로 내려줘요.
 
-const LAWD = {
-  "종로구": "11110", "중구": "11140", "용산구": "11170", "성동구": "11200", "광진구": "11215",
-  "동대문구": "11230", "중랑구": "11260", "성북구": "11290", "강북구": "11305", "도봉구": "11320",
-  "노원구": "11350", "은평구": "11380", "서대문구": "11410", "마포구": "11440", "양천구": "11470",
-  "강서구": "11500", "구로구": "11530", "금천구": "11545", "영등포구": "11560", "동작구": "11590",
-  "관악구": "11620", "서초구": "11650", "강남구": "11680", "송파구": "11710", "강동구": "11740",
-};
+import { lawdOn, LAWD_ALL } from "./region.js";
+const LAWD = LAWD_ALL;
 const API = "https://apis.data.go.kr/1613000/RTMSDataSvcAptTradeDev/getRTMSDataSvcAptTradeDev";
 // 전월세(R|구|월)·분양권전매(S|구|월)도 같은 키로 받아요 (공공데이터포털 활용신청만 하면 돼요)
 const RENT = "https://apis.data.go.kr/1613000/RTMSDataSvcAptRent/getRTMSDataSvcAptRent";
@@ -61,7 +56,7 @@ async function dueJobs(env, max) {
   const st = Object.fromEntries(results.map((r) => [r.key, r]));
   const L = [];
   M.forEach((ym, i) => {
-    for (const gu of Object.keys(LAWD)) for (const [t, pre] of [[0, ""], [1, "R|"], [2, "S|"]]) {
+    for (const gu of Object.keys(lawdOn(env))) for (const [t, pre] of [[0, ""], [1, "R|"], [2, "S|"]]) {
       const key = `${pre}${gu}|${ym}`, s = st[key] || {}, age = now - (s.ok_at || 0);
       // 매매는 지난 두 달 매일, 나머지는 일주일에 한 번 · 전월세·분양권은 지난달까지 사흘, 그 전은 2주에 한 번
       const due = t === 0 ? (i <= 1 ? age > 20 * 3600e3 : age > 7 * DAY) : (i <= 1 ? age > 3 * DAY : age > 14 * DAY);
@@ -180,7 +175,7 @@ export async function runSync(env, max = 1) {
 export async function syncStatus(env, lite = false) {
   await ensure(env);
   const { results } = await env.DB.prepare("SELECT key, ok_at, tried_at, n, miss, err FROM sync_jobs").all();
-  const M = months(), all = M.length * Object.keys(LAWD).length;
+  const M = months(), all = M.length * Object.keys(lawdOn(env)).length;
   const ok = results.filter((r) => r.ok_at), errs = results.filter((r) => r.err).slice(0, 10);
   const last = ok.reduce((a, r) => Math.max(a, r.ok_at), 0);
   // COUNT(*) 는 표 전체를 읽어서(행마다 읽기 1회) 작업별 저장 건수 합으로 대신해요
@@ -188,7 +183,7 @@ export async function syncStatus(env, lite = false) {
   // 진행 막대만 볼 때는 이름 못 이은 거래 목록(표 전체를 묶어 읽음)을 건너뛰어요
   if (lite) {
     const okSet0 = new Set(ok.map((r) => r.key)), byKey = Object.fromEntries(results.map((r) => [r.key, r])), types0 = {};
-    for (const [t, pre] of [["trade", ""], ["rent", "R|"], ["silv", "S|"]]) { let d = 0, rows = 0; for (const ym of M) for (const gu of Object.keys(LAWD)) { const k = `${pre}${gu}|${ym}`; if (okSet0.has(k)) { d++; rows += (byKey[k] && byKey[k].n) || 0; } } types0[t] = { done: d, all, rows }; }
+    for (const [t, pre] of [["trade", ""], ["rent", "R|"], ["silv", "S|"]]) { let d = 0, rows = 0; for (const ym of M) for (const gu of Object.keys(lawdOn(env))) { const k = `${pre}${gu}|${ym}`; if (okSet0.has(k)) { d++; rows += (byKey[k] && byKey[k].n) || 0; } } types0[t] = { done: d, all, rows }; }
     return { types: types0, key: !!env.MOLIT_KEY, last, latest: mx && mx.maxd, errors: errs.map((r) => ({ key: r.key, err: r.err, at: r.tried_at })) };
   }
   const cnt = { n: ok.filter((r) => M.includes(r.key.split("|")[1])).reduce((a, r) => a + (r.n || 0), 0), maxd: mx && mx.maxd };
@@ -202,7 +197,7 @@ export async function syncStatus(env, lite = false) {
   const okSet = new Set(ok.map((r) => r.key)), types = {};
   for (const [t, pre] of [["trade", ""], ["rent", "R|"], ["silv", "S|"]]) {
     let d = 0, rows = 0;
-    for (const ym of M) for (const gu of Object.keys(LAWD)) { const k = `${pre}${gu}|${ym}`; if (okSet.has(k)) { d++; const r = results.find((x) => x.key === k); rows += (r && r.n) || 0; } }
+    for (const ym of M) for (const gu of Object.keys(lawdOn(env))) { const k = `${pre}${gu}|${ym}`; if (okSet.has(k)) { d++; const r = results.find((x) => x.key === k); rows += (r && r.n) || 0; } }
     types[t] = { done: d, all, rows };
   }
   return {
