@@ -372,6 +372,49 @@ export async function handleApi({ request, env, params }) {
   }
 
   // 로그인 없이 맞대결 투표 (단톡방 링크용) — 기기당 1표, 같은 인터넷 주소에서 몰리는 표는 막아요
+  // 주민 체감 합계: 단지별 한 줄 투표 답을 모아요 (5분 캐시) → {cid:{q:{g,m,b}}}
+  if (route === "tapsum" && method === "GET") {
+    const v = await cached(env, "tapsum", 300e3, async () => {
+      try {
+        const { results } = await env.DB.prepare("SELECT k, a, COUNT(*) AS n FROM tap WHERE k LIKE 'tq:%' GROUP BY k, a").all();
+        const o = {};
+        for (const r of results) { const [, cid, q] = String(r.k).split(":"); if (!cid || !q) continue; ((o[cid] || (o[cid] = {}))[q] || (o[cid][q] = {}))[r.a] = r.n; }
+        return JSON.stringify(o);
+      } catch { return "{}"; }
+    });
+    return new Response(v, { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=120" } });
+  }
+  // 탭 한 번 참여(로그인 없이, 기기 1표): 주민 한 줄 투표 tq:, 단지 응원 ch:, 한마디 공감 mr:
+  if (route === "tap") {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS tap (k TEXT, vid TEXT, a TEXT, at INTEGER, ip TEXT, PRIMARY KEY (k, vid))").run();
+    const okK = (k) => /^(tq|ch|mr|bg):[A-Za-z0-9_|:.-]{3,100}$/.test(k || "");
+    const okA = (a) => /^[a-z0-9]{1,4}$/.test(a || "");
+    const tally = async (ks, vid) => {
+      const out = {};
+      for (const k of ks) out[k] = { n: 0, v: {}, mine: null };
+      if (!ks.length) return out;
+      const qs = ks.map(() => "?").join(",");
+      const { results } = await env.DB.prepare(`SELECT k, a, COUNT(*) AS n FROM tap WHERE k IN (${qs}) GROUP BY k, a`).bind(...ks).all();
+      for (const r of results) { const o = out[r.k]; if (o) { o.v[r.a] = r.n; o.n += r.n; } }
+      if (vid) { const { results: m } = await env.DB.prepare(`SELECT k, a FROM tap WHERE vid = ? AND k IN (${qs})`).bind(vid, ...ks).all(); for (const r of m) if (out[r.k]) out[r.k].mine = r.a; }
+      return out;
+    };
+    if (method === "GET") {
+      const ks = [...new Set((url.searchParams.get("ks") || "").split(",").filter(okK))].slice(0, 60), vid = (url.searchParams.get("vid") || "").slice(0, 24);
+      return json(await tally(ks, /^[a-z0-9]{8,24}$/.test(vid) ? vid : ""), 200, { "cache-control": "no-store" });
+    }
+    if (method === "POST") {
+      const b = await request.json().catch(() => ({}));
+      const k = b.k, vid = String(b.vid || "").slice(0, 24), a = b.a == null ? null : String(b.a);
+      if (!okK(k) || !/^[a-z0-9]{8,24}$/.test(vid) || (a !== null && !okA(a))) return json({ error: "bad" }, 400);
+      if (a === null) { await env.DB.prepare("DELETE FROM tap WHERE k = ? AND vid = ?").bind(k, vid).run(); return json((await tally([k], vid))[k]); }
+      const ipRaw = request.headers.get("cf-connecting-ip") || "";
+      const ip = ipRaw ? [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ipRaw + (env.ADMIN_KEY || ""))))].slice(0, 8).map((z) => z.toString(16).padStart(2, "0")).join("") : "";
+      if (ip) { const r = await env.DB.prepare("SELECT COUNT(*) AS n FROM tap WHERE ip = ? AND at > ?").bind(ip, Date.now() - 864e5).first(); if (r && r.n >= 300) return json({ error: "limit" }, 429); }
+      await env.DB.prepare("INSERT INTO tap (k, vid, a, at, ip) VALUES (?, ?, ?, ?, ?) ON CONFLICT(k, vid) DO UPDATE SET a = excluded.a, at = excluded.at").bind(k, vid, a, Date.now(), ip).run();
+      return json((await tally([k], vid))[k]);
+    }
+  }
   if (route === "dv") {
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS dv (k TEXT, vid TEXT, p TEXT, at INTEGER, ip TEXT, PRIMARY KEY (k, vid))").run();
     const okK = (k) => /^[A-Za-z0-9]{4,20}\|[A-Za-z0-9]{4,20}(\|[a-z0-9]{1,8})?$/.test(k || "");
