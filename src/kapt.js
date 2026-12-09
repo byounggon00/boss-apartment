@@ -140,11 +140,11 @@ export function slim(bs, ds) {
   ];
 }
 
-// 단지 정리용: [단지 분류(아파트·주상복합·도시형 등), 전용 60㎡ 이하 세대, 60~85, 85~135, 135 초과, 전용면적 합계]
+// 단지 정리용: [단지 분류(아파트·주상복합·도시형 등), 전용 60㎡ 이하 세대, 60~85, 85~135, 135 초과, 전용면적 합계, 분양/임대 구분]
 export function aptKind(bs) {
   const b = bs ? JSON.parse(bs) : {};
   return [pick(b, "codeAptNm", "codeAptNm1") || "", num(pick(b, "kaptMparea60", "kaptMparea_60")), num(pick(b, "kaptMparea85", "kaptMparea_85")),
-    num(pick(b, "kaptMparea135", "kaptMparea_135")), num(pick(b, "kaptMparea136", "kaptMparea_136")), num(pick(b, "privArea", "kaptPrivArea"))];
+    num(pick(b, "kaptMparea135", "kaptMparea_135")), num(pick(b, "kaptMparea136", "kaptMparea_136")), num(pick(b, "privArea", "kaptPrivArea")), pick(b, "codeSaleNm") || ""];
 }
 
 // 운영자 점검: 저장된 K-apt 원본의 항목 이름과 값
