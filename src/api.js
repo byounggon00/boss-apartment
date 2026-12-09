@@ -1,10 +1,11 @@
 // 대장 아파트 API — Cloudflare Pages Functions + D1
 // 경로: /api/me, /api/ratings (GET·PUT), /api/logout, /api/poll(s), /api/auth/:provider, /api/auth/:provider/callback
 
-import { runSync, syncStatus, trJson, molitPing, tmapSet } from "./sync.js";
+import { runSync, syncStatus, trJson, molitPing, tmapSet, rentJson, silvJson, molitPing2 } from "./sync.js";
 import { runKapt, kaptJson, kaptStatus, kaptPing, kaptPick, kaptKeys } from "./kapt.js";
 import { runPresale, presaleJson, presaleStatus, presalePing } from "./presale.js";
 import { cached, bust } from "./blob.js";
+import { bldRun, bldJson } from "./bld.js";
 
 const PROVIDERS = {
   kakao: {
@@ -325,6 +326,20 @@ export async function handleApi({ request, env, params }) {
       return json({ ok: true });
     }
   }
+  // 건축물대장 확인: 공개는 결과만, 수집은 운영자 화면이 8곳씩 보내요
+  if (route === "bld") {
+    if (method === "GET") return new Response(await cached(env, "bld", 600e3, () => bldJson(env)), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+    if (method === "POST") {
+      if (!(await isAdmin(env, request))) return json({ error: "admin only" }, 403);
+      const b = await request.json().catch(() => ({}));
+      const ids = (Array.isArray(b.ids) ? b.ids : []).filter((x) => /^A\d{6,12}$/.test(x));
+      const r = await bldRun(env, ids);
+      await bust(env, "bld");
+      return json(r);
+    }
+  }
+  if (route === "rent" && method === "GET") return new Response(await cached(env, "rent", 1800e3, rentJson), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=600" } });
+  if (route === "silv" && method === "GET") return new Response(await cached(env, "silv", 1800e3, silvJson), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=600" } });
   if (route === "tr" && method === "GET") {
     return new Response(await cached(env, "tr", 1800e3, trJson), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=600" } });
   }
@@ -517,7 +532,9 @@ export async function handleApi({ request, env, params }) {
 
   if (route === "admin/sync") {
     if (!(await isAdmin(env, request))) return json({ error: "admin only" }, 403);
-    if (method === "GET" && url.searchParams.get("ping")) return json(await molitPing(env), 200, { "cache-control": "no-store" });
+    const pg = url.searchParams.get("ping");
+    if (method === "GET" && (pg === "rent" || pg === "silv")) return json(await molitPing2(env, pg), 200, { "cache-control": "no-store" });
+    if (method === "GET" && pg) return json(await molitPing(env), 200, { "cache-control": "no-store" });
     if (method === "GET") return json(await syncStatus(env), 200, { "cache-control": "no-store" });
     if (method === "POST" && url.searchParams.get("tmap")) {
       const b = await request.json().catch(() => ({}));

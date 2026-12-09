@@ -13,6 +13,9 @@ const LAWD = {
   "관악구": "11620", "서초구": "11650", "강남구": "11680", "송파구": "11710", "강동구": "11740",
 };
 const API = "https://apis.data.go.kr/1613000/RTMSDataSvcAptTradeDev/getRTMSDataSvcAptTradeDev";
+// 전월세(R|구|월)·분양권전매(S|구|월)도 같은 키로 받아요 (공공데이터포털 활용신청만 하면 돼요)
+const RENT = "https://apis.data.go.kr/1613000/RTMSDataSvcAptRent/getRTMSDataSvcAptRent";
+const SILV = "https://apis.data.go.kr/1613000/RTMSDataSvcSilvTrade/getRTMSDataSvcSilvTrade";
 const DAY = 864e5;
 
 let ready = false;
@@ -28,6 +31,12 @@ async function ensure(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS tr_unmatched (key TEXT PRIMARY KEY, gu TEXT, dong TEXT, name TEXT, jibun TEXT, n INTEGER, last TEXT)"),
     // 운영자가 손으로 이은 거래 이름 → 단지 (k = "-" 이면 '목록에 없는 단지'로 숨김)
     env.DB.prepare("CREATE TABLE IF NOT EXISTS tmap_x (key TEXT PRIMARY KEY, k TEXT, at INTEGER)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS rents (k TEXT, gu TEXT, ym TEXT, d TEXT, ar REAL, dep INTEGER, mon INTEGER, rn INTEGER)"),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS rents_gym ON rents (gu, ym)"),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS rents_k ON rents (k)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS rtk (k TEXT PRIMARY KEY, j TEXT, upd INTEGER)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS silv (gu TEXT, ym TEXT, dong TEXT, name TEXT, d TEXT, ar REAL, amt INTEGER, kind TEXT)"),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS silv_gym ON silv (gu, ym)"),
   ]);
   ready = true;
 }
@@ -49,12 +58,15 @@ async function dueJobs(env, max) {
   const st = Object.fromEntries(results.map((r) => [r.key, r]));
   const L = [];
   M.forEach((ym, i) => {
-    for (const gu of Object.keys(LAWD)) {
-      const key = `${gu}|${ym}`, s = st[key] || {}, age = now - (s.ok_at || 0);
-      if ((i <= 1 ? age > 20 * 3600e3 : age > 7 * DAY) && now - (s.tried_at || 0) > 30 * 60e3) L.push({ gu, ym, i, ok: s.ok_at || 0 });
+    for (const gu of Object.keys(LAWD)) for (const [t, pre] of [[0, ""], [1, "R|"], [2, "S|"]]) {
+      const key = `${pre}${gu}|${ym}`, s = st[key] || {}, age = now - (s.ok_at || 0);
+      // 매매는 지난 두 달 매일, 나머지는 일주일에 한 번 · 전월세·분양권은 지난달까지 사흘, 그 전은 2주에 한 번
+      const due = t === 0 ? (i <= 1 ? age > 20 * 3600e3 : age > 7 * DAY) : (i <= 1 ? age > 3 * DAY : age > 14 * DAY);
+      if (due && now - (s.tried_at || 0) > 30 * 60e3) L.push({ gu, ym, i, t, key, ok: s.ok_at || 0 });
     }
   });
-  L.sort((a, b) => a.i - b.i || a.ok - b.ok);
+  // 매매 최신 두 달 → 나머지는 받은 지 오래된 순 (처음엔 매매부터 채워요)
+  L.sort((a, b) => (a.t === 0 && a.i <= 1 ? 0 : 1) - (b.t === 0 && b.i <= 1 ? 0 : 1) || (a.ok ? 1 : 0) - (b.ok ? 1 : 0) || a.t - b.t || a.i - b.i || a.ok - b.ok);
   return L.slice(0, max);
 }
 
@@ -90,11 +102,11 @@ export async function molitPing(env) {
 
 const tag = (x, t) => { const m = x.match(new RegExp(`<${t}>([^<]*)</${t}>`)); return m ? m[1].trim() : ""; };
 
-async function fetchMonth(env, gu, ym) {
+async function fetchMonth(env, gu, ym, api = API) {
   const items = [];
   for (let p = 1; p <= 5; p++) {
     const q = `?serviceKey=${encodeURIComponent(env.MOLIT_KEY)}&LAWD_CD=${LAWD[gu]}&DEAL_YMD=${ym}&pageNo=${p}&numOfRows=1000`;
-    const { r, x } = await get(API, q);
+    const { r, x } = await get(api, q);
     const code = tag(x, "resultCode");
     if (!r.ok || (code && !/^0+$/.test(code))) throw new Error(`API ${r.status} ${code} ${tag(x, "resultMsg") || x.slice(0, 120)}`);
     const parts = x.split("<item>").slice(1);
@@ -158,7 +170,7 @@ export async function runSync(env, max = 1) {
   map.skip = new Set();
   for (const x of X) { if (x.k === "-") map.skip.add(x.key); else map.n[x.key] = x.k; }
   const done = [];
-  for (const j of jobs) done.push(await runJob(env, map, j));
+  for (const j of jobs) done.push(await (j.t === 1 ? runRent(env, map, j) : j.t === 2 ? runSilv(env, j) : runJob(env, map, j)));
   return { done };
 }
 
@@ -205,4 +217,105 @@ export async function tmapSet(env, key, k) {
   if (k !== "-") st.push(env.DB.prepare("UPDATE sync_jobs SET ok_at = NULL, tried_at = NULL WHERE key LIKE ?").bind(p[0] + "|%"));
   await env.DB.batch(st);
   return { ok: true, requeued: k === "-" ? 0 : 12 };
+}
+
+// ---- 전월세: 단지별 평형 요약(전세 중간값·건수, 월세 건수)만 앱에 내려줘요 ----
+const md = (a) => { a = [...a].sort((x, y) => x - y); const h = a.length >> 1; return a.length % 2 ? a[h] : Math.round((a[h - 1] + a[h]) / 2); };
+const BWIN = [[53, 60.0001], [76, 85.0001]];
+function rentSum(rows, mx) {
+  // rows: [d, ar, dep, mon, rn(갱신=1)] · 전세는 신규 계약만, 최근 6개월 3건 이상이면 그 중간값
+  let y = +mx.slice(0, 2), m = +mx.slice(2, 4) - 6; if (m <= 0) { m += 12; y--; }
+  const c6 = String(y).padStart(2, "0") + String(m).padStart(2, "0") + mx.slice(4);
+  return [0, 1, 2].map((b) => {
+    const g = rows.filter((r) => (b === 0 ? r[1] >= 40 && r[1] <= 60 : b === 1 ? r[1] > 60 && r[1] <= 85.0001 : r[1] > 85.0001));
+    if (!g.length) return 0;
+    const js = g.filter((r) => !r[3] && !r[4]), wm = g.filter((r) => r[3] > 0).length;
+    let S = BWIN[b] ? js.filter((r) => r[1] >= BWIN[b][0] && r[1] <= BWIN[b][1]) : [];
+    if (S.length < 2) S = js;
+    if (!S.length) return [0, 0, wm];
+    const R6 = S.filter((r) => r[0] >= c6), U = R6.length >= 3 ? R6 : S;
+    return [md(U.map((r) => r[2])), S.length, wm];
+  });
+}
+async function runRent(env, map, job) {
+  const { gu, ym, key } = job, now = Date.now();
+  await env.DB.prepare("INSERT INTO sync_jobs (key, tried_at) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET tried_at = excluded.tried_at").bind(key, now).run();
+  try {
+    const items = await fetchMonth(env, gu, ym, RENT), rows = [];
+    for (const it of items) {
+      const dong = tag(it, "umdNm"), name = tag(it, "aptNm"), jibun = tag(it, "jibun");
+      const k = map.n[`${gu}|${dong}|${name}`] || map.j[`${gu}|${dong}|${jibun}`];
+      if (!k) continue;
+      const y = tag(it, "dealYear"), m = tag(it, "dealMonth"), dd = tag(it, "dealDay");
+      const dep = parseInt(tag(it, "deposit").replace(/,/g, ""), 10), mon = parseInt(tag(it, "monthlyRent").replace(/,/g, ""), 10) || 0, ar = Math.round(parseFloat(tag(it, "excluUseAr")) * 10) / 10;
+      if (!y || !dep || !ar) continue;
+      rows.push([k, String(y).slice(2) + String(m).padStart(2, "0") + String(dd).padStart(2, "0"), ar, dep, mon, /갱신/.test(tag(it, "contractType")) ? 1 : 0]);
+    }
+    const { results: old } = await env.DB.prepare("SELECT DISTINCT k FROM rents WHERE gu = ? AND ym = ?").bind(gu, ym).all();
+    const touched = [...new Set([...rows.map((r) => r[0]), ...old.map((r) => r.k)])];
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM rents WHERE gu = ? AND ym = ?").bind(gu, ym),
+      env.DB.prepare("INSERT INTO rents (k, gu, ym, d, ar, dep, mon, rn) SELECT json_extract(value,'$[0]'), ?2, ?3, json_extract(value,'$[1]'), json_extract(value,'$[2]'), json_extract(value,'$[3]'), json_extract(value,'$[4]'), json_extract(value,'$[5]') FROM json_each(?1)").bind(JSON.stringify(rows), gu, ym),
+      env.DB.prepare("DELETE FROM rents WHERE d < ?").bind(months().pop().slice(2) + "01"),
+    ]);
+    if (touched.length) {
+      const { results: all } = await env.DB.prepare("SELECT k, d, ar, dep, mon, rn FROM rents WHERE k IN (SELECT value FROM json_each(?))").bind(JSON.stringify(touched)).all();
+      const by = {}; let mx = "";
+      for (const r of all) { (by[r.k] = by[r.k] || []).push([r.d, r.ar, r.dep, r.mon, r.rn]); if (r.d > mx) mx = r.d; }
+      const st = touched.map((k) => by[k] ? env.DB.prepare("INSERT OR REPLACE INTO rtk (k, j, upd) VALUES (?, ?, ?)").bind(k, JSON.stringify(rentSum(by[k], mx)), now) : env.DB.prepare("DELETE FROM rtk WHERE k = ?").bind(k));
+      for (let i = 0; i < st.length; i += 80) await env.DB.batch(st.slice(i, i + 80));
+    }
+    await env.DB.prepare("UPDATE sync_jobs SET ok_at = ?, n = ?, miss = 0, err = NULL WHERE key = ?").bind(now, rows.length, key).run();
+    return { key, n: rows.length };
+  } catch (e) {
+    await env.DB.prepare("UPDATE sync_jobs SET err = ? WHERE key = ?").bind(String(e.message || e).slice(0, 300), key).run();
+    return { key, err: String(e.message || e) };
+  }
+}
+export async function rentJson(env) {
+  await ensure(env);
+  const { results } = await env.DB.prepare("SELECT k, j FROM rtk").all();
+  return `{${results.map((x) => `"${x.k}":${x.j}`).join(",")}}`;
+}
+
+// ---- 분양권·입주권 전매: 아직 단지 목록에 없는 신축이 많아 '구|동|이름'으로 모아요 ----
+async function runSilv(env, job) {
+  const { gu, ym, key } = job, now = Date.now();
+  await env.DB.prepare("INSERT INTO sync_jobs (key, tried_at) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET tried_at = excluded.tried_at").bind(key, now).run();
+  try {
+    const items = await fetchMonth(env, gu, ym, SILV), rows = [];
+    for (const it of items) {
+      if (tag(it, "cdealType")) continue;
+      const y = tag(it, "dealYear"), m = tag(it, "dealMonth"), dd = tag(it, "dealDay");
+      const amt = parseInt(tag(it, "dealAmount").replace(/,/g, ""), 10), ar = Math.round(parseFloat(tag(it, "excluUseAr")) * 10) / 10;
+      if (!y || !amt || !ar) continue;
+      rows.push([tag(it, "umdNm"), tag(it, "aptNm"), String(y).slice(2) + String(m).padStart(2, "0") + String(dd).padStart(2, "0"), ar, amt, tag(it, "ownershipGbn") || ""]);
+    }
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM silv WHERE gu = ? AND ym = ?").bind(gu, ym),
+      env.DB.prepare("INSERT INTO silv (gu, ym, dong, name, d, ar, amt, kind) SELECT ?2, ?3, json_extract(value,'$[0]'), json_extract(value,'$[1]'), json_extract(value,'$[2]'), json_extract(value,'$[3]'), json_extract(value,'$[4]'), json_extract(value,'$[5]') FROM json_each(?1)").bind(JSON.stringify(rows), gu, ym),
+      env.DB.prepare("DELETE FROM silv WHERE d < ?").bind(months().pop().slice(2) + "01"),
+      env.DB.prepare("UPDATE sync_jobs SET ok_at = ?, n = ?, miss = 0, err = NULL WHERE key = ?").bind(now, rows.length, key),
+    ]);
+    return { key, n: rows.length };
+  } catch (e) {
+    await env.DB.prepare("UPDATE sync_jobs SET err = ? WHERE key = ?").bind(String(e.message || e).slice(0, 300), key).run();
+    return { key, err: String(e.message || e) };
+  }
+}
+// 앱용: '구|동' → [[이름, 날짜, 면적, 금액, 분양권/입주권], ...]
+export async function silvJson(env) {
+  await ensure(env);
+  const { results } = await env.DB.prepare("SELECT gu, dong, name, d, ar, amt, kind FROM silv ORDER BY d DESC").all();
+  const o = {};
+  for (const r of results) (o[`${r.gu}|${r.dong}`] = o[`${r.gu}|${r.dong}`] || []).push([r.name, r.d, r.ar, r.amt, r.kind]);
+  return JSON.stringify(o);
+}
+
+// 진단: 새로 신청한 서비스가 이 키로 열리는지 (전월세·분양권)
+export async function molitPing2(env, which) {
+  const api = which === "silv" ? SILV : RENT, ym = months()[1];
+  const q = `?serviceKey=${encodeURIComponent(env.MOLIT_KEY || "")}&LAWD_CD=11110&DEAL_YMD=${ym}&pageNo=1&numOfRows=2`;
+  try { const { r, x } = await get(api, q); return { which, status: r.status, code: tag(x, "resultCode"), msg: tag(x, "resultMsg"), total: tag(x, "totalCount"), head: x.slice(0, 600) }; }
+  catch (e) { return { which, error: String(e.message || e) }; }
 }
