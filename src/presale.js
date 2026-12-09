@@ -127,6 +127,9 @@ export async function presaleJson(env) {
       const d = JSON.parse(r.d), m = r.m ? JSON.parse(r.m) : [], c = r.c ? JSON.parse(r.c) : [], s = r.s ? JSON.parse(r.s) : [], g = r.geo ? JSON.parse(r.geo) : {};
       const mv = String(pk(d, "MVN_PREARNGE_YM") || "").replace(/[^0-9]/g, "");
       const ty = m.map((x) => [String(pk(x, "HOUSE_TY") || ""), num(pk(x, "SUPLY_AR")), num(pk(x, "LTTOT_TOP_AMOUNT")), num(pk(x, "SUPLY_HSHLDCO")) || 0]).filter((x) => x[0]);
+      // 특별공급 세대수(주택형별): [주택형, 특공 합계, 신혼부부, 신생아, 생애최초, 다자녀, 노부모] · 필드 이름이 바뀔 수 있어 이름 조각으로 찾아요
+      const spn = (x, ...parts) => num(pkLike(x, ...parts)) || 0;
+      const sp = m.map((x) => [String(pk(x, "HOUSE_TY") || ""), num(pk(x, "SPSPLY_HSHLDCO")) || 0, spn(x, "NWWDS"), spn(x, "NWBB"), spn(x, "LFE_FRST"), spn(x, "MNYCH"), spn(x, "OLD_PARNTS")]).filter((x) => x[0] && x[1] > 0);
       // 경쟁률: 1순위 해당지역(거주 구분이 '해당지역') 줄만
       const cr = {};
       for (const x of c) {
@@ -141,7 +144,7 @@ export async function presaleJson(env) {
         id: r.id, n: pk(d, "HOUSE_NM") || "", a: pk(d, "HSSPLY_ADRES") || "", gu: g.gu || "", dong: g.dong || "", x: g.x || null, y: g.y || null,
         u: num(pk(d, "TOT_SUPLY_HSHLDCO")), mv: mv.length >= 6 ? mv.slice(0, 6) : "", sec: pk(d, "HOUSE_DTL_SECD_NM", "HOUSE_SECD_NM") || "", url: pk(d, "PBLANC_URL", "HMPG_ADRES") || "",
         t: { pb: ymd(pk(d, "RCRIT_PBLANC_DE")), sp: ymd(pk(d, "SPSPLY_RCEPT_BGNDE")), r1: ymd(pkLike(d, "RNK1", "CRSPAREA", "RCPT") || pk(d, "RCEPT_BGNDE")), an: ymd(pk(d, "PRZWNER_PRESNATN_DE")), cs: ymd(pk(d, "CNTRCT_CNCLS_BGNDE")), ce: ymd(pk(d, "CNTRCT_CNCLS_ENDDE")) },
-        ty, cr: Object.entries(cr), gs,
+        ty, sp, cr: Object.entries(cr), gs,
       });
     } catch { /* 깨진 행은 건너뛰어요 */ }
   }
