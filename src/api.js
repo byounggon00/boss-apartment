@@ -6,7 +6,7 @@ import { runKapt, kaptJson, kaptStatus, kaptPing, kaptPick, kaptKeys } from "./k
 import { runPresale, presaleJson, presaleStatus, presalePing } from "./presale.js";
 import { cached, bust } from "./blob.js";
 import { bldRun, bldJson } from "./bld.js";
-import { schoolProbe } from "./school.js";
+import { schoolProbe, schoolRun, schoolJson } from "./school.js";
 
 const PROVIDERS = {
   kakao: {
@@ -331,7 +331,19 @@ export async function handleApi({ request, env, params }) {
   if (route === "admin/school" && method === "GET") {
     if (!(await isAdmin(env, request))) return json({ error: "admin only" }, 403);
     const f = Math.max(0, +url.searchParams.get("from") || 0), t = Math.min(f + 9, url.searchParams.get("to") != null ? +url.searchParams.get("to") : f + 9);
-    return json(await schoolProbe(env, f, t, /^0[2-7]$/.test(url.searchParams.get("kind") || "") ? url.searchParams.get("kind") : "03", /^\d{4}$/.test(url.searchParams.get("yr") || "") ? url.searchParams.get("yr") : "2025"), 200, { "cache-control": "no-store" });
+    return json(await schoolProbe(env, f, t, /^0[2-7]$/.test(url.searchParams.get("kind") || "") ? url.searchParams.get("kind") : "03", /^\d{4}$/.test(url.searchParams.get("yr") || "") ? url.searchParams.get("yr") : "2026", (url.searchParams.get("types") || "").split(",").filter((x) => /^\d{1,2}$/.test(x))), 200, { "cache-control": "no-store" });
+  }
+  // 학교 공시(학교알리미): 공개는 결과만, 수집은 운영자 화면이 구 하나씩 보내요
+  if (route === "school") {
+    if (method === "GET") return new Response(await cached(env, "school", 600e3, () => schoolJson(env)), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+    if (method === "POST") {
+      if (!(await isAdmin(env, request))) return json({ error: "admin only" }, 403);
+      const b = await request.json().catch(() => ({}));
+      if (!/^11\d{3}$/.test(String(b.sgg || ""))) return json({ error: "bad sgg" }, 400);
+      const r = await schoolRun(env, String(b.sgg));
+      await bust(env, "school");
+      return json(r);
+    }
   }
   // 건축물대장 확인: 공개는 결과만, 수집은 운영자 화면이 8곳씩 보내요
   if (route === "bld") {

@@ -2,11 +2,11 @@
 // 개발자 가이드가 PDF라서, 번호를 하나씩 불러 보고 어떤 항목이 나오는지 보여줘요
 const URL0 = "https://www.schoolinfo.go.kr/openApi.do";
 
-export async function schoolProbe(env, from, to, kind, yr) {
+export async function schoolProbe(env, from, to, kind, yr, types) {
   if (!env.SCHOOLINFO_KEY) return { error: "SCHOOLINFO_KEY 없음" };
   // 번호마다 동시에 불러요 (하나씩 기다리면 서버 제한 시간을 넘어서 화면이 안 열려요) · https가 막히면 http로 한 번 더
   const one = async (t) => {
-    const q = `?apiKey=${encodeURIComponent(env.SCHOOLINFO_KEY)}&apiType=${t}&pbanYr=${yr}&schulKndCode=${kind}&sidoCode=11`;
+    const q = `?apiKey=${encodeURIComponent(env.SCHOOLINFO_KEY)}&apiType=${t}&pbanYr=${yr}&schulKndCode=${kind}&sidoCode=11&sggCode=11680`;
     let last = "";
     for (const base of [URL0, URL0.replace("https", "http")]) {
       try {
@@ -21,6 +21,59 @@ export async function schoolProbe(env, from, to, kind, yr) {
     }
     return { t, error: last };
   };
-  const ts = []; for (let t = from; t <= to; t++) ts.push(t);
+  const ts = types && types.length ? types.slice(0, 10) : []; if (!ts.length) for (let t = from; t <= to; t++) ts.push(String(t).padStart(2, "0"));
   return Promise.all(ts.map(one));
+}
+
+// ---- 수집: 구 하나씩(초·중 × 학년별·학급별 학생수(09) · 전출입(10)) ----
+const KIND = { "02": "e", "03": "m" };
+async function call(env, type, kind, sgg, yr) {
+  const q = `?apiKey=${encodeURIComponent(env.SCHOOLINFO_KEY)}&apiType=${type}&pbanYr=${yr}&schulKndCode=${kind}&sidoCode=11&sggCode=${sgg}`;
+  let last = "";
+  for (const base of [URL0, URL0.replace("https", "http")]) {
+    try {
+      const r = await fetch(base + q, { signal: AbortSignal.timeout(10000) });
+      const j = JSON.parse(await r.text());
+      const arr = Array.isArray(j.list) ? j.list : Object.values(j).find((v) => Array.isArray(v));
+      if (arr) return { arr };
+      return { msg: j.resultMsg || "응답에 목록 없음" };
+    } catch (e) { last = e.name === "TimeoutError" ? "시간 초과" : String(e.message || e).slice(0, 80); }
+  }
+  return { msg: last };
+}
+const n = (v) => { const x = parseFloat(String(v ?? "").replace(/,/g, "")); return Number.isFinite(x) ? x : null; };
+
+export async function schoolRun(env, sgg) {
+  if (!env.SCHOOLINFO_KEY) return { error: "SCHOOLINFO_KEY 없음" };
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS school (nm TEXT PRIMARY KEY, kind TEXT, sgg TEXT, cls REAL, stu INTEGER, mvin INTEGER, mvt INTEGER, yr TEXT, at INTEGER)").run();
+  const y0 = new Date(Date.now() + 9 * 3600e3).getUTCFullYear(), msgs = [], rows = {};
+  for (const kind of ["02", "03"]) {
+    let got = null;
+    // 올해 공시가 아직 없으면 작년으로
+    for (const yr of [y0, y0 - 1]) {
+      const [a, b] = await Promise.all([call(env, "09", kind, sgg, yr), call(env, "10", kind, sgg, yr)]);
+      if (a.arr && a.arr.length) { got = { a: a.arr, b: b.arr || [], yr }; if (!b.arr) msgs.push(`${kind}/10/${yr}: ${b.msg}`); break; }
+      msgs.push(`${kind}/09/${yr}: ${a.msg || "0건"}`);
+    }
+    if (!got) continue;
+    for (const it of got.a) {
+      const nm = String(it.SCHUL_NM || "").trim(); if (!nm) continue;
+      rows[nm] = { kind: KIND[kind], cls: n(it.COL_SUM), stu: n(it.COL_S_SUM), yr: String(got.yr) };
+    }
+    for (const it of got.b) {
+      const nm = String(it.SCHUL_NM || "").trim(); if (!rows[nm]) continue;
+      rows[nm].mvin = n(it.MVIN_SUM); rows[nm].mvt = n(it.MVT_SUM);
+    }
+  }
+  const now = Date.now(), st = Object.entries(rows).map(([nm, r]) => env.DB.prepare("INSERT OR REPLACE INTO school (nm, kind, sgg, cls, stu, mvin, mvt, yr, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(nm, r.kind, sgg, r.cls, r.stu, r.mvin ?? null, r.mvt ?? null, r.yr, now));
+  for (let i = 0; i < st.length; i += 80) await env.DB.batch(st.slice(i, i + 80));
+  return { sgg, n: st.length, msgs, sample: Object.entries(rows)[0] || null };
+}
+
+export async function schoolJson(env) {
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS school (nm TEXT PRIMARY KEY, kind TEXT, sgg TEXT, cls REAL, stu INTEGER, mvin INTEGER, mvt INTEGER, yr TEXT, at INTEGER)").run();
+  const { results } = await env.DB.prepare("SELECT nm, kind, cls, stu, mvin, mvt, yr FROM school").all();
+  const o = {};
+  for (const r of results) o[r.nm] = [r.kind, r.cls, r.stu, r.mvin, r.mvt, r.yr];
+  return JSON.stringify(o);
 }
