@@ -189,7 +189,15 @@ export async function syncStatus(env) {
   ).all();
   const um = await env.DB.prepare("SELECT COUNT(*) AS c, SUM(n) AS n FROM (SELECT SUM(u.n) AS n FROM tr_unmatched u LEFT JOIN tmap_x x ON x.key = u.gu||'|'||u.dong||'|'||u.name WHERE x.key IS NULL GROUP BY u.gu, u.dong, u.name)").first();
   const { results: links } = await env.DB.prepare("SELECT key, k, at FROM tmap_x ORDER BY at DESC LIMIT 60").all();
+  // 종류별 진행: 매매 'gu|ym' · 전월세 'R|gu|ym' · 분양권 'S|gu|ym'
+  const okSet = new Set(ok.map((r) => r.key)), types = {};
+  for (const [t, pre] of [["trade", ""], ["rent", "R|"], ["silv", "S|"]]) {
+    let d = 0, rows = 0;
+    for (const ym of M) for (const gu of Object.keys(LAWD)) { const k = `${pre}${gu}|${ym}`; if (okSet.has(k)) { d++; const r = results.find((x) => x.key === k); rows += (r && r.n) || 0; } }
+    types[t] = { done: d, all, rows };
+  }
   return {
+    types,
     key: !!env.MOLIT_KEY, jobs: all, done: ok.filter((r) => M.includes(r.key.split("|")[1])).length, last, trades: cnt ? cnt.n : 0, latest: cnt ? cnt.maxd : null,
     errors: errs.map((r) => ({ key: r.key, err: r.err, at: r.tried_at })), unmatched: un,
     unTotal: { names: (um && um.c) || 0, trades: (um && um.n) || 0 }, links,
