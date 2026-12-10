@@ -347,8 +347,24 @@ export async function handleApi({ request, env, params, ctx }) {
   if (route === "col") {
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS col (id TEXT PRIMARY KEY, uid TEXT, cat TEXT, cid TEXT, ti TEXT, t TEXT, p INTEGER, at INTEGER)").run();
     if (method === "GET") {
-      const { results } = await env.DB.prepare("SELECT c.id, c.uid, c.cat, c.cid, c.ti, substr(c.t, 1, 90) AS pv, length(c.t) AS n, c.p, c.at FROM col c JOIN pro p ON p.uid = c.uid AND p.st = 'ok' ORDER BY c.at DESC LIMIT 300").all();
+      await env.DB.prepare("CREATE TABLE IF NOT EXISTS pro (uid TEXT PRIMARY KEY, st TEXT, name TEXT, cred TEXT, no TEXT, org TEXT, intro TEXT, at INTEGER)").run();
+      // 운영자 글(uid='admin')은 무료라 본문(t)까지 내려가요. 전문가 칼럼은 미리보기만.
+      const { results } = await env.DB.prepare("SELECT c.id, c.uid, c.cat, c.cid, c.ti, CASE WHEN c.uid = 'admin' THEN c.t ELSE NULL END AS t, substr(c.t, 1, 90) AS pv, length(c.t) AS n, c.p, c.at FROM col c LEFT JOIN pro p ON p.uid = c.uid WHERE c.uid = 'admin' OR p.st = 'ok' ORDER BY c.at DESC LIMIT 300").all();
       return json({ L: results || [] }, 200, { "cache-control": "no-store" });
+    }
+    // 운영자 글: 임장 페이지 '임장 전에 읽어볼 글' (무료, 운영자 표시)
+    if (url.searchParams.get("by") === "admin") {
+      if (!(await isAdmin(env, request))) return json({ error: "admin only" }, 403);
+      if (method === "POST") {
+        let b; try { b = await request.json(); } catch { return json({ error: "bad json" }, 400); }
+        const ti = String(b.ti || "").trim().slice(0, 40), t = String(b.t || "").trim().slice(0, 6000), cat = ["guide", "tax", "law", "loan", "market", "sub", "rebuild"].includes(b.cat) ? b.cat : "guide";
+        if (ti.length < 3 || t.length < 50) return json({ error: "fields" }, 400);
+        const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+        await env.DB.prepare("INSERT INTO col (id, uid, cat, cid, ti, t, p, at) VALUES (?, 'admin', ?, '', ?, ?, 0, ?)").bind(id, cat, ti, t, Date.now()).run();
+        return json({ ok: true, id });
+      }
+      if (method === "DELETE") { await env.DB.prepare("DELETE FROM col WHERE id = ? AND uid = 'admin'").bind(url.searchParams.get("id") || "").run(); return json({ ok: true }); }
+      return json({ error: "method" }, 405);
     }
     const s = await session(env, request);
     if (!s) return json({ error: "login" }, 401);
