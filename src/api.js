@@ -31,6 +31,52 @@ function pubDoc(d) {
 }
 import { schoolProbe, schoolRun, schoolJson, privJson } from "./school.js";
 
+// ---------- 운영: 방문 집계·운영 현황·운영자 알림 ----------
+const kday = (t = Date.now()) => new Date(t + 9 * 36e5).toISOString().slice(0, 10);
+const kstart = (d) => Date.parse(d + "T00:00:00+09:00");
+// 운영자(admins 표)에게 알림. key 를 주면 같은 알림은 한 번만
+export async function adminPush(env, msg, key) {
+  try {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS push_log (k TEXT PRIMARY KEY, at INTEGER)").run();
+    if (key) { const r = await env.DB.prepare("INSERT OR IGNORE INTO push_log (k, at) VALUES (?, ?)").bind("ops|" + key, Date.now()).run(); if (!r.meta || !r.meta.changes) return 0; }
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS admins (uid TEXT PRIMARY KEY, at INTEGER)").run();
+    const { results } = await env.DB.prepare("SELECT uid FROM admins").all();
+    let n = 0; for (const a of results || []) n += await sendTo(env, a.uid, msg, "https://" + (env.CANON || "daejang.app")).catch(() => 0);
+    return n;
+  } catch { return 0; }
+}
+// 운영 현황 숫자 (운영자 화면·저녁 요약 알림에 같이 써요)
+export async function opsStats(env) {
+  const now = Date.now(), today = kday(now), t0 = kstart(today), d7 = kday(now - 6 * 864e5), w0 = kstart(d7), y0 = t0 - 864e5;
+  const one = async (q, ...b) => { try { const r = await env.DB.prepare(q).bind(...b).first(); return r ? (r.n || 0) : 0; } catch { return 0; } };
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS visits (day TEXT, vid TEXT, at INTEGER, PRIMARY KEY (day, vid))").run();
+  const { results: vd } = await env.DB.prepare("SELECT day, COUNT(*) AS n FROM visits WHERE day >= ? GROUP BY day ORDER BY day").bind(d7).all();
+  const days = []; for (let i = 6; i >= 0; i--) { const d = kday(now - i * 864e5), r = (vd || []).find((x) => x.day === d); days.push([d.slice(5), r ? r.n : 0]); }
+  const vis = { today: days[6][1], yday: days[5][1], week: await one("SELECT COUNT(DISTINCT vid) AS n FROM visits WHERE day >= ?", d7), days };
+  const users = { today: await one("SELECT COUNT(*) AS n FROM users WHERE created >= ?", t0), week: await one("SELECT COUNT(*) AS n FROM users WHERE created >= ?", w0), all: await one("SELECT COUNT(*) AS n FROM users") };
+  const votes = { today: (await one("SELECT COUNT(*) AS n FROM dv WHERE at >= ?", t0)) + (await one("SELECT COUNT(*) AS n FROM tap WHERE at >= ?", t0)), week: (await one("SELECT COUNT(*) AS n FROM dv WHERE at >= ?", w0)) + (await one("SELECT COUNT(*) AS n FROM tap WHERE at >= ?", w0)) };
+  // 글: 회원 문서에서 작성 시각으로 세요
+  const C = { story: [0, 0], cmt: [0, 0], ask: [0, 0], ans: [0, 0], note: [0, 0], rep: [0, 0], memo: [0, 0] }, add = (k, at) => { at = +at || 0; if (at >= w0) { C[k][1]++; if (at >= t0) C[k][0]++; } };
+  try {
+    const { results } = await env.DB.prepare("SELECT data FROM ratings WHERE updated >= ? LIMIT 5000").bind(w0).all();
+    for (const r of results || []) { let d; try { d = JSON.parse(r.data); } catch { continue; } if (!d || typeof d !== "object") continue;
+      for (const v of Object.values(d.story || {})) add("story", v && v.at);
+      for (const v of Object.values(d.stc || {})) add("cmt", v && v.at);
+      for (const v of Object.values(d.qs || {})) add("ask", v && v.at);
+      for (const v of Object.values(d.qa || {})) add("ans", v && v.at);
+      for (const v of Object.values(d.vnote || {})) add("note", v && (v.at || (v.loc && v.loc.at)));
+      for (const v of Object.values(d.rep || {})) add("rep", v && v.at);
+      for (const v of Object.values(d.duel || {})) if (v && v.m) add("memo", v.at); }
+  } catch {}
+  const proWait = await one("SELECT COUNT(*) AS n FROM pro WHERE st = 'wait'");
+  return { at: now, today, vis, users, votes, posts: C, proWait };
+}
+// 매일 저녁 9시 요약 (하루 한 번)
+export async function dailyOps(env) {
+  const S = await opsStats(env), P = S.posts, w = P.story[0] + P.cmt[0] + P.ask[0] + P.ans[0] + P.note[0] + P.rep[0] + P.memo[0];
+  return adminPush(env, { t: `오늘 대장 아파트 · 방문 ${S.vis.today}명`, b: `새 가입 ${S.users.today} · 새 글 ${w}개(이야기 ${P.story[0]}·댓글 ${P.cmt[0]}·질문 ${P.ask[0]}) · 투표 ${S.votes.today}${S.proWait ? ` · 전문가 신청 대기 ${S.proWait}` : ""}`, u: "/#opsadm" }, "daily|" + S.today);
+}
+
 const PROVIDERS = {
   kakao: {
     auth: "https://kauth.kakao.com/oauth/authorize",
@@ -190,9 +236,25 @@ export async function handleApi({ request, env, params, ctx }) {
       let d;
       try { d = JSON.parse(body); } catch { return json({ error: "bad json" }, 400); }
       if (typeof d !== "object" || Array.isArray(d)) return json({ error: "bad shape" }, 400);
+      // 새로 들어온 신고만 골라 따로 세요 → 3건이 되는 순간 운영자에게 알림
+      let newR = [];
+      if (d.rpt && typeof d.rpt === "object") {
+        try { const old = await env.DB.prepare("SELECT data FROM ratings WHERE uid = ?").bind(s.uid).first(); const o = old ? (JSON.parse(old.data).rpt || {}) : {}; newR = Object.keys(d.rpt).filter((k) => !(k in o) && k.length < 120).slice(0, 10); } catch {}
+      }
       await env.DB.prepare(
         "INSERT INTO ratings (uid, data, updated) VALUES (?, ?, ?) ON CONFLICT(uid) DO UPDATE SET data = excluded.data, updated = excluded.updated"
       ).bind(s.uid, JSON.stringify(d), Date.now()).run();
+      if (newR.length) {
+        const job = (async () => {
+          await env.DB.prepare("CREATE TABLE IF NOT EXISTS rptc (k TEXT, uid TEXT, at INTEGER, PRIMARY KEY (k, uid))").run();
+          for (const k of newR) {
+            await env.DB.prepare("INSERT OR IGNORE INTO rptc (k, uid, at) VALUES (?, ?, ?)").bind(k, s.uid, Date.now()).run();
+            const c = await env.DB.prepare("SELECT COUNT(*) AS n FROM rptc WHERE k = ?").bind(k).first();
+            if (c && c.n >= 3) await adminPush(env, { t: "신고 3건으로 글이 숨겨졌어요", b: "운영 현황에서 내용을 확인해 주세요", u: "/#opsadm" }, "rpt|" + k);
+          }
+        })().catch(() => {});
+        if (ctx && ctx.waitUntil) ctx.waitUntil(job);
+      }
       return json({ ok: true });
     }
   }
@@ -226,6 +288,8 @@ export async function handleApi({ request, env, params, ctx }) {
       // 이미 승인된 사람이 정보를 바꾸면 다시 확인받아요
       await env.DB.prepare("INSERT INTO pro (uid, st, name, cred, no, org, intro, ct, at) VALUES (?, 'wait', ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(uid) DO UPDATE SET st='wait', name=excluded.name, cred=excluded.cred, no=excluded.no, org=excluded.org, intro=excluded.intro, ct=excluded.ct, at=excluded.at")
         .bind(s.uid, name, cred, no, org, intro, ct, Date.now()).run();
+      const job = adminPush(env, { t: "전문가 신청이 들어왔어요", b: `${cred} ${name} · ${org} — 자격 명부에서 확인해 주세요`, u: "/#proadm" }, "proapp|" + s.uid + "|" + kday());
+      if (ctx && ctx.waitUntil) ctx.waitUntil(job); else await job;
       return json({ ok: true, was: old ? old.st : null });
     }
     if (route === "admin/pro") {
@@ -241,6 +305,26 @@ export async function handleApi({ request, env, params, ctx }) {
         return json({ ok: true });
       }
     }
+  }
+
+  // 방문 집계: 기기별 임의 번호로 하루 1번만 (개인정보 없음)
+  if (route === "hit" && method === "POST") {
+    const b = await request.json().catch(() => ({}));
+    const vid = String(b.vid || "");
+    if (!/^[a-z0-9]{8,24}$/.test(vid)) return json({ ok: false }, 400);
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS visits (day TEXT, vid TEXT, at INTEGER, PRIMARY KEY (day, vid))").run();
+    await env.DB.prepare("INSERT OR IGNORE INTO visits (day, vid, at) VALUES (?, ?, ?)").bind(kday(), vid, Date.now()).run();
+    return json({ ok: true });
+  }
+  if (route === "admin/stats" && method === "GET") {
+    if (!(await isAdmin(env, request))) return json({ error: "admin only" }, 403);
+    return json(await opsStats(env), 200, { "cache-control": "no-store" });
+  }
+  if (route === "admin/daily" && method === "POST") {
+    if (!(await isAdmin(env, request))) return json({ error: "admin only" }, 403);
+    const S = await opsStats(env), P = S.posts;
+    const n = await adminPush(env, { t: `[미리보기] 오늘 대장 아파트 · 방문 ${S.vis.today}명`, b: `새 가입 ${S.users.today} · 이야기 ${P.story[0]}·댓글 ${P.cmt[0]}·질문 ${P.ask[0]} · 투표 ${S.votes.today}`, u: "/#opsadm" });
+    return json({ ok: true, sent: n });
   }
 
   // 인증 전문가 칼럼: 서버가 승인된 전문가인지 확인하고 저장해요 · 목록에는 본문 대신 앞부분만
@@ -791,7 +875,10 @@ export async function handleApi({ request, env, params, ctx }) {
         await env.DB.prepare("CREATE TABLE IF NOT EXISTS views (cid TEXT PRIMARY KEY, pano INTEGER, pan REAL, tilt REAL, zoom REAL, updated INTEGER)").run();
         const { results } = await env.DB.prepare("SELECT * FROM views").all();
         const o = {};
-        for (const r of results) o[r.cid] = r.photo ? [r.pano, r.pan, r.tilt, r.zoom, r.photo] : [r.pano, r.pan, r.tilt, r.zoom];
+        const L = {}, N = {};
+        for (const r of results) { o[r.cid] = r.photo ? [r.pano, r.pan, r.tilt, r.zoom, r.photo] : [r.pano, r.pan, r.tilt, r.zoom]; if (r.la && r.ln) L[r.cid] = [r.la, r.ln]; if (r.nm) N[r.cid] = r.nm; }
+        // 운영자가 고친 단지 위치 (원본 좌표가 다른 단지를 가리킬 때)
+        o._loc = L; o._nm = N;
         return o;
       });
       return new Response(v, { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=60" } });
@@ -808,6 +895,22 @@ export async function handleApi({ request, env, params, ctx }) {
       let d;
       try { d = await request.json(); } catch { return json({ error: "bad json" }, 400); }
       const n = (v) => (typeof v === "number" && isFinite(v) ? v : 0);
+      // 단지 위치 고치기: 서울 범위 안의 좌표만 · 저장하면 대표 로드뷰 각도는 다시 잡아요
+      if (typeof d.la === "number" && typeof d.ln === "number") {
+        try { await env.DB.prepare("ALTER TABLE views ADD COLUMN la REAL").run(); } catch {}
+        try { await env.DB.prepare("ALTER TABLE views ADD COLUMN ln REAL").run(); } catch {}
+        if (!(d.la > 37.3 && d.la < 37.8 && d.ln > 126.7 && d.ln < 127.3)) return json({ error: "range" }, 400);
+        await env.DB.prepare("INSERT INTO views (cid, pano, pan, tilt, zoom, updated, la, ln) VALUES (?, 0, 0, 0, 0, ?, ?, ?) ON CONFLICT(cid) DO UPDATE SET la=excluded.la, ln=excluded.ln, pano=0, updated=excluded.updated")
+          .bind(cid, Date.now(), d.la, d.ln).run();
+        // 흔히 부르는 단지 이름으로 바꾸기 (옛 이름은 검색용으로 남아요)
+        if (typeof d.nm === "string") {
+          try { await env.DB.prepare("ALTER TABLE views ADD COLUMN nm TEXT").run(); } catch {}
+          const nm = d.nm.replace(/[<>"]/g, "").trim().slice(0, 30);
+          await env.DB.prepare("UPDATE views SET nm = ? WHERE cid = ?").bind(nm || null, cid).run();
+        }
+        await bust(env, "views");
+        return json({ ok: true });
+      }
       if (typeof d.photo === "string") {
         const ph = /^[a-z0-9]{8,24}$/.test(d.photo) ? d.photo : null;
         await env.DB.prepare("INSERT INTO views (cid, pano, pan, tilt, zoom, updated, photo) VALUES (?, 0, 0, 0, 0, ?, ?) ON CONFLICT(cid) DO UPDATE SET photo=excluded.photo, updated=excluded.updated")

@@ -1,5 +1,5 @@
 // 대장 아파트 Worker: /api/* 는 API, /p/:id 는 의견 받기 링크(카톡 미리보기용 제목을 붙여서), 나머지는 public 폴더의 정적 파일
-import { handleApi, pollMeta } from "./api.js";
+import { handleApi, pollMeta, dailyOps } from "./api.js";
 import { runSync } from "./sync.js";
 import { runKapt } from "./kapt.js";
 import { runPresale } from "./presale.js";
@@ -93,6 +93,8 @@ export default {
     // 단지 기본정보(K-apt)는 하루 종일 조금씩, 실거래는 밤에만
     // 분양·청약은 하루 두 번(오전 9시대 첫 회, 밤 11시 첫 회)만 K-apt·실거래 대신 돌려요
     const t = new Date(event.scheduledTime), h = t.getUTCHours(), mi = t.getUTCMinutes();
+    // 저녁 9시(한국) 운영 요약 알림 — 12:03 UTC 회차에서 하루 한 번
+    if (h === 12 && mi < 10) ctx.waitUntil(dailyOps(env).catch(() => {}));
     if ((h === 0 && mi < 5) || (h === 14 && mi < 5)) ctx.waitUntil(runPresale(env));
     else if (event.cron === KAPT_CRON) ctx.waitUntil(runKapt(env, 10));
     else ctx.waitUntil(runSync(env, 1));
