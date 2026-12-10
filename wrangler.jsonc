@@ -24,6 +24,6 @@
   "vars": {
     "ALLOW_GUEST": "0",
     "CANON": "daejang.app",
-    "MOVE_OLD": "0"
+    "MOVE_OLD": "1"
   }
 }
