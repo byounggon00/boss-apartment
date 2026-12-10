@@ -8,6 +8,9 @@ import { areasOn } from "./region.js";
 const OD = "https://api.odcloud.kr/api";
 const DETAIL = `${OD}/ApplyhomeInfoDetailSvc/v1/getAPTLttotPblancDetail`;
 const MODEL = `${OD}/ApplyhomeInfoDetailSvc/v1/getAPTLttotPblancMdl`;
+// 무순위·잔여세대·계약취소 재공급 (같은 분양정보 서비스 · 공급지역 필드가 없어 주소로 걸러요)
+const REM = `${OD}/ApplyhomeInfoDetailSvc/v1/getRemndrLttotPblancDetail`;
+const REMM = `${OD}/ApplyhomeInfoDetailSvc/v1/getRemndrLttotPblancMdl`;
 const CMPET = `${OD}/ApplyhomeInfoCmpetRtSvc/v1/getAPTLttotPblancCmpet`;
 const SCORE = `${OD}/ApplyhomeInfoCmpetRtSvc/v1/getAptLttotPblancScore`;
 const DAY = 864e5;
@@ -70,6 +73,15 @@ export async function runPresale(env, budget = 38) {
     // 켜진 지역(서울·인천·경기)의 공고를 모두 받아요
     const list = [];
     for (const area of areasOn(env)) list.push(...await od(env, DETAIL, { "SUBSCRPT_AREA_CODE_NM::EQ": area, "RCRIT_PBLANC_DE::GTE": since }, bud, 300));
+    // 무순위·잔여세대: 실패해도 일반 분양은 계속 받아요
+    let remErr = null;
+    try {
+      const AR = areasOn(env);
+      let rl;
+      try { rl = await od(env, REM, { "RCRIT_PBLANC_DE::GTE": since }, bud, 1000); }
+      catch (e) { if (e.budget) throw e; rl = (await od(env, REM, {}, bud, 1000)).filter((d) => String(pk(d, "RCRIT_PBLANC_DE") || "") >= since); }
+      for (const d of rl) if (AR.some((a) => String(pk(d, "HSSPLY_ADRES") || "").trim().startsWith(a))) list.push({ ...d, __K: "R" });
+    } catch (e) { if (e.budget) throw e; remErr = String(e.message || e).slice(0, 120); }
     const { results } = await env.DB.prepare("SELECT id, m, c, s, geo, mAt, cAt, gAt FROM presale").all();
     const st = Object.fromEntries(results.map((r) => [r.id, r]));
     let added = 0;
@@ -89,7 +101,7 @@ export async function runPresale(env, budget = 38) {
       const d = s.d, hm = String(pk(d, "HOUSE_MANAGE_NO")), pb = String(pk(d, "PBLANC_NO"));
       try {
         if (!s.m || now - (s.mAt || 0) > 7 * DAY) {
-          const m = await od(env, MODEL, { "HOUSE_MANAGE_NO::EQ": hm, "PBLANC_NO::EQ": pb }, bud);
+          const m = await od(env, d.__K === "R" ? REMM : MODEL, { "HOUSE_MANAGE_NO::EQ": hm, "PBLANC_NO::EQ": pb }, bud);
           await env.DB.prepare("UPDATE presale SET m = ?, mAt = ?, err = NULL WHERE id = ?").bind(JSON.stringify(m), now, s.id).run();
           out.push(s.id + " 주택형");
         }
@@ -100,8 +112,8 @@ export async function runPresale(env, budget = 38) {
         }
         const an = ymd(pk(d, "PRZWNER_PRESNATN_DE")), r1 = ymd(pkLike(d, "RNK1", "CRSPAREA", "RCPT") || pk(d, "RCEPT_BGNDE"));
         // 접수가 시작되면 경쟁률, 발표가 나면 가점 — 접수 후 30일까지는 하루 한 번 새로 받아요
-        const fresh = r1 && today >= r1 && (!s.cAt || (now - s.cAt > 0.5 * DAY && (Date.parse(today) - Date.parse(r1)) < 30 * DAY));
-        if (fresh || (r1 && today >= r1 && !s.c)) {
+        const fresh = d.__K !== "R" && r1 && today >= r1 && (!s.cAt || (now - s.cAt > 0.5 * DAY && (Date.parse(today) - Date.parse(r1)) < 30 * DAY));
+        if (fresh || (d.__K !== "R" && r1 && today >= r1 && !s.c)) {
           const c = await od(env, CMPET, { "HOUSE_MANAGE_NO::EQ": hm, "PBLANC_NO::EQ": pb }, bud, 300);
           let sc = null;
           if (an && today >= an) { try { sc = await od(env, SCORE, { "HOUSE_MANAGE_NO::EQ": hm, "PBLANC_NO::EQ": pb }, bud, 300); } catch (e) { if (e.budget) throw e; } }
@@ -114,7 +126,7 @@ export async function runPresale(env, budget = 38) {
         if (/SERVICE_KEY|등록되지 않은|인증|권한|LIMITED|^401|^403/i.test(e.message)) return { error: e.message, list: list.length, added, done: out };
       }
     }
-    return { list: list.length, added, done: out, left: bud.n };
+    return { list: list.length, rem: list.filter((d) => d.__K === "R").length, remErr, added, done: out, left: bud.n };
   } catch (e) {
     return { error: String(e.message || e).slice(0, 200) };
   }
@@ -146,8 +158,8 @@ export async function presaleJson(env) {
       out.push({
         id: r.id, n: pk(d, "HOUSE_NM") || "", a: pk(d, "HSSPLY_ADRES") || "", gu: g.gu || "", dong: g.dong || "", x: g.x || null, y: g.y || null,
         u: num(pk(d, "TOT_SUPLY_HSHLDCO")), mv: mv.length >= 6 ? mv.slice(0, 6) : "", sec: pk(d, "HOUSE_DTL_SECD_NM", "HOUSE_SECD_NM") || "", url: pk(d, "PBLANC_URL", "HMPG_ADRES") || "",
-        t: { pb: ymd(pk(d, "RCRIT_PBLANC_DE")), sp: ymd(pk(d, "SPSPLY_RCEPT_BGNDE")), r1: ymd(pkLike(d, "RNK1", "CRSPAREA", "RCPT") || pk(d, "RCEPT_BGNDE")), an: ymd(pk(d, "PRZWNER_PRESNATN_DE")), cs: ymd(pk(d, "CNTRCT_CNCLS_BGNDE")), ce: ymd(pk(d, "CNTRCT_CNCLS_ENDDE")) },
-        ty, sp, cr: Object.entries(cr), gs,
+        t: { pb: ymd(pk(d, "RCRIT_PBLANC_DE")), sp: ymd(pk(d, "SPSPLY_RCEPT_BGNDE")), r1: ymd(pkLike(d, "RNK1", "CRSPAREA", "RCPT") || pk(d, "RCEPT_BGNDE", "GNRL_RCEPT_BGNDE", "SUBSCRPT_RCEPT_BGNDE")), an: ymd(pk(d, "PRZWNER_PRESNATN_DE")), cs: ymd(pk(d, "CNTRCT_CNCLS_BGNDE")), ce: ymd(pk(d, "CNTRCT_CNCLS_ENDDE")) },
+        ty, sp, cr: Object.entries(cr), gs, k: d.__K === "R" ? "r" : "",
       });
     } catch { /* 깨진 행은 건너뛰어요 */ }
   }
@@ -170,9 +182,9 @@ export async function presaleStatus(env) {
 export async function presalePing(env) {
   const out = [];
   let first = null;
-  for (const [nm, base, cond] of [["분양 목록", DETAIL, { "SUBSCRPT_AREA_CODE_NM::EQ": "서울" }]]) {
+  for (const [nm, base, cond] of [["분양 목록", DETAIL, { "SUBSCRPT_AREA_CODE_NM::EQ": "서울" }], ["무순위 목록", REM, {}]]) {
     const t = Date.now();
-    try { const r = await od(env, base, cond, null, 3); first = r[0]; out.push({ op: nm, ms: Date.now() - t, n: r.length, head: JSON.stringify(r[0] || {}).slice(0, 600) }); }
+    try { const r = await od(env, base, cond, null, 3); if (!first && base === DETAIL) first = r[0]; out.push({ op: nm, ms: Date.now() - t, n: r.length, head: JSON.stringify(r[0] || {}).slice(0, 600) }); }
     catch (e) { out.push({ op: nm, ms: Date.now() - t, error: String(e.message || e) }); }
   }
   if (first) {

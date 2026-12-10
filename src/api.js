@@ -6,12 +6,16 @@ import { runKapt, kaptJson, kaptStatus, kaptPing, kaptPick, kaptKeys } from "./k
 import { runPresale, presaleJson, presaleStatus, presalePing } from "./presale.js";
 import { cached, bust } from "./blob.js";
 import { bldRun, bldJson } from "./bld.js";
+import { pushRoute, sendTo } from "./push.js";
+import { seoSave } from "./seo.js";
 
 // 다른 회원에게 내려줄 때 빼는 것: '공유 안 함' 임장 기록, 단지 비교 메모(나만 보기), 포인트 사용 내역
 function pubDoc(d) {
   if (!d || typeof d !== "object") return {};
   const o = { ...d };
   delete o.cmemo; delete o.adb;
+  // 누가 무엇을 신고했는지는 내려주지 않아요 (건수만 따로 모아서 내려줘요)
+  delete o.rpt;
   if (o.vnote && typeof o.vnote === "object") {
     const v = {};
     for (const [k, x] of Object.entries(o.vnote)) if (x && typeof x === "object" && x.sh !== false) v[k] = x;
@@ -121,7 +125,7 @@ export async function pollMeta(env, id) {
   try { await ensurePoll(env); const r = await env.DB.prepare("SELECT data FROM polls WHERE id = ?").bind(id).first(); return r ? JSON.parse(r.data) : null; } catch { return null; }
 }
 
-export async function handleApi({ request, env, params }) {
+export async function handleApi({ request, env, params, ctx }) {
   const url = new URL(request.url);
   const route = (params.route || []).join("/");
   const method = request.method;
@@ -155,11 +159,13 @@ export async function handleApi({ request, env, params }) {
   if (route === "ratings") {
     if (method === "GET") {
       // 다른 사람 문서는 '공개해도 되는 것'만 + 1분 캐시 (앱을 열 때마다 전체 회원 문서를 읽지 않게)
-      const pub = await cached(env, "ratings_pub", 60e3, async () => {
+      const pub = await cached(env, "ratings_pub2", 60e3, async () => {
         const { results } = await env.DB.prepare("SELECT uid, data FROM ratings ORDER BY updated DESC LIMIT 5000").all();
-        return JSON.stringify(results.map((r) => { try { return { id: r.uid, data: pubDoc(JSON.parse(r.data)) }; } catch { return null; } }).filter(Boolean));
+        const rpt = {};
+        const docs = results.map((r) => { try { const d = JSON.parse(r.data); if (d && d.rpt && typeof d.rpt === "object") for (const k of Object.keys(d.rpt).slice(0, 200)) rpt[k] = (rpt[k] || 0) + 1; return { id: r.uid, data: pubDoc(d) }; } catch { return null; } }).filter(Boolean);
+        return JSON.stringify({ docs, rpt });
       });
-      const docs = JSON.parse(pub);
+      const P = JSON.parse(pub), docs = P.docs, rpt = P.rpt || {};
       // 내 문서는 늘 최신 원본 그대로
       const s = await session(env, request);
       if (s) {
@@ -168,7 +174,7 @@ export async function handleApi({ request, env, params }) {
         if (own) { const o = { id: s.uid, data: JSON.parse(own.data) }; if (i >= 0) docs[i] = o; else docs.unshift(o); }
         else if (i >= 0) docs.splice(i, 1);
       }
-      return json({ docs }, 200, { "cache-control": "no-store" });
+      return json({ docs, rpt }, 200, { "cache-control": "no-store" });
     }
     if (method === "PUT") {
       const s = await session(env, request);
@@ -266,7 +272,13 @@ export async function handleApi({ request, env, params }) {
       const { results } = await env.DB.prepare(
         "SELECT p.id, p.data, p.at, (SELECT COUNT(*) FROM poll_votes v WHERE v.pid = p.id) AS n FROM polls p WHERE p.uid = ? ORDER BY p.at DESC LIMIT 30"
       ).bind(s.uid).all();
-      return json({ polls: results.map((r) => ({ id: r.id, at: r.at, n: r.n, ...JSON.parse(r.data) })) }, 200, { "cache-control": "no-store" });
+      // 선택지별 표 수 (보낸 맞대결 목록에서 스코어로 보여줘요)
+      const ids = results.map((r) => r.id), tally = {};
+      if (ids.length) {
+        const q = await env.DB.prepare(`SELECT pid, pick, COUNT(*) AS n FROM poll_votes WHERE pid IN (${ids.map(() => "?").join(",")}) GROUP BY pid, pick`).bind(...ids).all();
+        for (const r of q.results || []) (tally[r.pid] = tally[r.pid] || {})[r.pick] = r.n;
+      }
+      return json({ polls: results.map((r) => ({ id: r.id, at: r.at, n: r.n, t: tally[r.id] || {}, ...JSON.parse(r.data) })) }, 200, { "cache-control": "no-store" });
     }
     const pm = route.match(/^poll\/([a-f0-9]{10})(\/vote)?$/);
     if (!pm) return json({ error: "not found" }, 404);
@@ -298,6 +310,20 @@ export async function handleApi({ request, env, params }) {
       const name = txt(d.name, 10), msg = txt(d.msg, 80);
       await env.DB.prepare("INSERT INTO poll_votes (pid, vid, pick, name, msg, at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(pid, vid) DO UPDATE SET pick=excluded.pick, name=excluded.name, msg=excluded.msg, at=excluded.at")
         .bind(pid, vid, pick, name, msg, Date.now()).run();
+      // 링크 주인에게 알림: 같은 맞대결은 1시간에 한 번만 (그사이 표는 모아서 스코어로)
+      try {
+        await env.DB.prepare("CREATE TABLE IF NOT EXISTS push_log (k TEXT PRIMARY KEY, at INTEGER)").run();
+        const lk = "poll|" + pid, last = await env.DB.prepare("SELECT at FROM push_log WHERE k = ?").bind(lk).first(), now = Date.now();
+        if (!last || now - last.at > 3600e3) {
+          await env.DB.prepare("INSERT INTO push_log (k, at) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET at = excluded.at").bind(lk, now).run();
+          const { results: tr } = await env.DB.prepare("SELECT pick, COUNT(*) AS n FROM poll_votes WHERE pid = ? GROUP BY pick").bind(pid).all();
+          const T = Object.fromEntries((tr || []).map((r) => [r.pick, r.n])), nm = (k) => String((p.o && p.o[k] && p.o[k].n) || k).slice(0, 14);
+          const tot = Object.values(T).reduce((a, b) => a + b, 0);
+          const body = p.ids.length === 2 ? `${nm(p.ids[0])} ${T[p.ids[0]] || 0} : ${T[p.ids[1]] || 0} ${nm(p.ids[1])}` : `지금까지 ${tot}명이 골랐어요`;
+          const job = sendTo(env, row.uid, { t: name ? `${name}님이 맞대결에 답했어요` : "친구가 맞대결에 답했어요", b: body, u: "/#poll-" + pid }, new URL(request.url).origin).catch(() => {});
+          if (ctx && ctx.waitUntil) ctx.waitUntil(job); else await job;
+        }
+      } catch (e) { /* 알림 실패는 투표에 영향 없어요 */ }
       return json({ ok: true }, 200, hdr);
     }
     return json({ error: "not found" }, 404);
@@ -501,10 +527,14 @@ export async function handleApi({ request, env, params }) {
 
   // 로그인 없이 맞대결 투표 (단톡방 링크용) — 기기당 1표, 같은 인터넷 주소에서 몰리는 표는 막아요
   // 주민 체감 합계: 단지별 한 줄 투표 답을 모아요 (5분 캐시) → {cid:{q:{g,m,b}}}
+  // 웹 푸시: 구독 등록·해제, 답변·채택 알림 보내기
+  if (route.startsWith("push/")) return pushRoute(env, request, route, method, await session(env, request), json);
+
+  // 주민 체감 합계: 주거 점수의 주민 보정에 쓰여요 · 같은 IP의 여러 기기 표는 1표(가장 최근 답)
   if (route === "tapsum" && method === "GET") {
     const v = await cached(env, "tapsum", 300e3, async () => {
       try {
-        const { results } = await env.DB.prepare("SELECT k, a, COUNT(*) AS n FROM tap WHERE k LIKE 'tq:%' GROUP BY k, a").all();
+        const { results } = await env.DB.prepare("SELECT k, a, COUNT(*) AS n FROM (SELECT k, ip, a, MAX(at) FROM tap WHERE k LIKE 'tq:%' GROUP BY k, COALESCE(ip, vid)) GROUP BY k, a").all();
         const o = {};
         for (const r of results) { const [, cid, q] = String(r.k).split(":"); if (!cid || !q) continue; ((o[cid] || (o[cid] = {}))[q] || (o[cid][q] = {}))[r.a] = r.n; }
         return JSON.stringify(o);
@@ -579,6 +609,13 @@ export async function handleApi({ request, env, params }) {
   // 분양·청약 (청약홈)
   if (route === "presale" && method === "GET") {
     return new Response(await cached(env, "presale", 3600e3, presaleJson), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=600" } });
+  }
+  // 검색 페이지 데이터: 운영자 앱이 계산한 점수·순위 스냅샷을 올려요
+  if (route === "admin/seo" && method === "POST") {
+    if (!(await isAdmin(env, request))) return json({ error: "admin only" }, 403);
+    const b = await request.text();
+    if (b.length > 3e6) return json({ error: "too large" }, 413);
+    return json(await seoSave(env, b));
   }
   if (route === "admin/presale") {
     if (!(await isAdmin(env, request))) return json({ error: "admin only" }, 403);

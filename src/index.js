@@ -17,15 +17,19 @@ async function names(env) {
   return NAMES;
 }
 
+import { seoRoute } from "./seo.js";
+
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.pathname.startsWith("/api/")) {
       const route = url.pathname.slice(5).split("/").filter(Boolean);
       // 예외가 나도 1101 화면 대신 원인을 JSON 으로 돌려줘요 (운영 진단용)
-      try { return await handleApi({ request, env, params: { route } }); }
+      try { return await handleApi({ request, env, params: { route }, ctx }); }
       catch (e) { return new Response(JSON.stringify({ error: "서버 예외: " + String((e && e.message) || e).slice(0, 300), at: route.join("/") }), { status: 500, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } }); }
     }
+    // 검색엔진용 단지·동·구 페이지, 사이트맵
+    if (/^\/(apt|dong|gu)(\/|$)|^\/(sitemap\.xml|robots\.txt)$/.test(url.pathname)) { const r = await seoRoute(env, url); if (r) return r; }
     const pm = url.pathname.match(/^\/p\/([a-f0-9]{10})\/?$/);
     if (pm) {
       const page = await env.ASSETS.fetch(new Request(url.origin + "/", request));
