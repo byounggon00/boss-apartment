@@ -24,7 +24,7 @@
    PICTURE: 첫 화면의 단지 전경 + 주거 점수 패널, 지도 화면의 왕관 마커
    COLOUR and TYPE: #121315 바탕, #eceef0 글자, #ff4f00 포인트. Noto Sans KR + Geist 숫자
    LAYOUT: 폰 폭 한 칼럼(최대 480px), 하단 탭 4개, 화면 6개 + 첫 방문 + 로그인 시트 */
-:root{color-scheme:dark;--onbar:#0d1424;--bg:#0d1424;--ink:#eef1f7;--mute:#b3bccd;--mute2:#a5afc2;--line:#243150;--card:#151f37;--panel:#111a2f;--or:#d4af62;--gf:#d4af62;--ongf:#0d1424;--or2:#e2c27a;--onor:#0d1424;--blue:#6f9bff;--grey:#8b95a8;--cs:#e0a094;--cst:rgba(224,160,148,.16);--ctt:rgba(142,201,174,.16);--cdt:rgba(157,176,220,.18);--ct:#8ec9ae;--nv:#dfe5f1;--sc:#b7c8ef;--onnv:#0d1424;--cd:#9db0dc;--up:#ff6b6b;--down:#6f9bff;--ink2:#cdd4e2;--line2:#3a4766;--track:#22304d;--track2:#34425f;--input:#101a30;--accbg:#1c2742;--accbd:#6b5420;--hl:rgba(226,194,120,.45);--grey2:#7f8aa0;--outer:#080d18}
+:root{color-scheme:dark;--onbar:#0d1424;--bg:#0d1424;--ink:#eef1f7;--mute:#b3bccd;--mute2:#a5afc2;--line:#243150;--card:#151f37;--panel:#111a2f;--or:#d4af62;--gf:#d4af62;--ongf:#0d1424;--or2:#e2c27a;--onor:#0d1424;--blue:#6f9bff;--grey:#8b95a8;--cs:#e0a094;--cst:rgba(224,160,148,.16);--ctt:rgba(142,201,174,.16);--cdt:rgba(157,176,220,.18);--ct:#8ec9ae;--nv:#dfe5f1;--sc:#b7c8ef;--onnv:#0d1424;--cd:#9db0dc;--up:#ff6b6b;--down:#6f9bff;--ink2:#cdd4e2;--line2:#3a4766;--track:#22304d;--track2:#34425f;--input:#101a30;--accbg:#1c2742;--accbd:#6b5420;--hl:rgba(242,201,76,.5);--grey2:#7f8aa0;--outer:#080d18}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;background:var(--outer)}
 body{word-break:keep-all;overflow-wrap:anywhere;color:var(--ink);font:16px/1.5 "Noto Sans KR",system-ui,sans-serif;overflow-x:clip}
@@ -131,8 +131,8 @@ nav.tabs button[aria-current=page]{color:var(--or2);font-weight:700}
 @keyframes qnx{0%,100%{box-shadow:0 0 0 0 transparent}50%{box-shadow:0 0 0 5px var(--qb)}}
 .q-n.nx .qn{--qb:rgba(30,45,80,.18)}
 @media(prefers-reduced-motion:reduce){.qcard.nx .qn{animation:none}}
-.hl{background:linear-gradient(180deg,transparent 58%,rgba(217,165,32,.38) 58%,rgba(217,165,32,.38) 92%,transparent 92%);padding:0 2px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
-html:not([data-theme=light]) .hl{background:linear-gradient(180deg,transparent 58%,rgba(217,165,32,.45) 58%,rgba(217,165,32,.45) 92%,transparent 92%)}
+.hl{background:linear-gradient(180deg,transparent 56%,var(--hl) 56%,var(--hl) 94%,transparent 94%);padding:0 2px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+
 .fitbar{position:sticky;top:0;z-index:30;margin:12px 0 0;padding:8px 16px;background:var(--bg);box-shadow:0 1px 0 var(--line)}
 .fitbar-in{display:flex;align-items:center;gap:8px;width:100%;padding:6px 6px 6px 12px;border-radius:14px;border:1px solid var(--line);background:var(--card);color:inherit;text-align:left;box-shadow:0 2px 8px rgba(16,26,48,.06)}
 .fitbar-chips{flex:1;min-width:0;display:flex;gap:5px;overflow:hidden;white-space:nowrap;-webkit-mask-image:linear-gradient(90deg,#000 85%,transparent);mask-image:linear-gradient(90deg,#000 85%,transparent)}
@@ -1191,7 +1191,7 @@ function vQuick(){const f=S.fit,ans=S.qAns||(S.qAns={}),k=quickKid(f),done=["w",
   const top=done?quickTop(3):[];
   return `<div class="top" style="padding-top:10px"><div class="brand" style="font-size:15px"><span style="color:var(--or2)">내</span> 대장 찾기 <span class="xs" style="font-weight:600;margin-left:4px">30초</span></div><button data-act="qskip" class="xs" style="border:0;background:none;padding:6px;color:var(--mute);font-weight:700">건너뛰기</button></div>
   <div class="pad" style="margin-top:2px">
-    <h1 style="font-size:23px;margin-top:4px;line-height:1.3">비싼 곳 말고,<br><span class="hl">나한테 살기 좋은 곳</span></h1>
+    <h1 style="font-size:clamp(30px,8.6vw,36px);margin-top:8px;line-height:1.25;font-weight:900;letter-spacing:-1px;word-break:keep-all"><span style="display:block;font-size:.58em;font-weight:800;letter-spacing:-.3px;color:var(--ink2);margin-bottom:4px">비싼 곳 말고,</span><span class="hl">나한테 살기 좋은 곳</span></h1>
     <div class="xs" style="margin-top:5px">집값 말고 <b>학군·교통·단지</b>로만 줄 세워요</div></div>
   <div style="margin:12px 16px 0;display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:4px;border-radius:14px;background:var(--panel);border:1px solid var(--line)" role="group" aria-label="매매 또는 전세">${[["","매매로 사기","집값 기준"],["rent","전세로 살기","전세금 기준"]].map(([v,l,sub])=>{const on=(QRM(f)?"rent":"")===v;return `<button data-qmode="${v}" aria-pressed="${on}" style="padding:9px 6px;border-radius:10px;border:0;background:${on?"var(--nv)":"transparent"};color:${on?"var(--onnv)":"var(--ink2)"};font-size:14px;font-weight:800;line-height:1.25">${l}<span style="display:block;font-size:11px;font-weight:600;opacity:.75">${sub}</span></button>`}).join("")}</div>
   ${QRM(f)&&Object.keys(RENT).length<C.length*0.5?`<div class="xs" style="margin:8px 16px 0;padding:9px 12px;border-radius:10px;background:var(--panel);line-height:1.5"><b style="color:var(--ink)">전세 실거래를 모으는 중이에요</b> · 지금 ${Object.keys(RENT).length.toLocaleString()}개 단지라 결과가 적을 수 있어요</div>`:""}
@@ -1328,7 +1328,7 @@ function vQuickRes(){const f=S.fit,X=quickAll(),bd=X.bd,top=X.L.slice(0,3),k=qui
   const row=(r,i)=>`<button data-go="score-${r.c.id}" class="qrow qbig"><span class="qrk${i?"":" one"}">${i?i+1:ic("crown",16,2.2)}</span><span style="min-width:0"><b style="display:block;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(r.c.name)}${kingTag(r.c)}${smTag(r.c)}</b><span class="xs">${esc(r.c.gu)} ${esc(r.c.dong)} · ${BLx(r.c,bd)} ${QRM(S.fit)?"전세 ":"매매 "}${(Math.round(r.amt/1000)/10).toLocaleString()}억</span><span class="xs" style="display:block;margin-top:2px;color:var(--ink2);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(whyFit(r.c).join(" · "))}</span></span><b class="num" style="font-size:19px;color:var(--sc)">${f1(r.v)}</b></button>`;
   return `<div class="top" style="padding-top:10px"><button class="back" data-go="quick" aria-label="조건으로">${ic("back",18)}</button><div class="brand" style="font-size:15px"><span style="color:var(--or2)">내</span> 대장 결과</div><button data-act="qshare" class="pill" style="min-height:34px">${ic("share",15)}공유</button></div>
   ${S.qFrom==="share"?`<button data-act="qfresh" style="display:flex;align-items:center;gap:12px;width:calc(100% - 32px);margin:6px 16px 0;padding:12px 14px;border-radius:14px;border:1.5px dashed var(--line2);background:var(--card);color:inherit;text-align:left"><span style="flex:none;width:36px;height:36px;border-radius:18px;background:var(--panel);display:flex;align-items:center;justify-content:center;color:var(--sc)">${ic("user",18,2)}</span><span style="flex:1;min-width:0"><span class="xs" style="display:block">친구가 보낸 결과예요</span><b style="display:block;font-size:15px;margin-top:1px">나는 어디가 1위일까?</b></span><span style="flex:none;padding:7px 12px;border-radius:999px;background:var(--nv);color:var(--onnv);font-size:12.5px;font-weight:800;white-space:nowrap">30초 해보기 ›</span></button>`:""}
-  <div class="pad" style="margin-top:${S.qFrom==="share"?14:4}px"><h1 style="font-size:22px;line-height:1.3">비싼 곳 말고,<br><span class="hl">나한테 살기 좋은 곳</span>${top.length?` Top ${top.length}`:""}</h1></div>
+  <div class="pad" style="margin-top:${S.qFrom==="share"?14:4}px"><h1 style="font-size:clamp(26px,7.4vw,32px);line-height:1.25;font-weight:900;letter-spacing:-.8px;word-break:keep-all"><span style="display:block;font-size:.58em;font-weight:800;letter-spacing:-.3px;color:var(--ink2);margin-bottom:4px">비싼 곳 말고,</span><span class="hl">나한테 살기 좋은 곳</span>${top.length?` Top ${top.length}`:""}</h1></div>
   <div class="fitbar" style="margin-top:10px"><button data-go="quick" class="fitbar-in"><span class="fitbar-chips">${sum.map((t,i)=>`<span class="fitchip${i<2?" k":""}">${esc(t)}</span>`).join("")}</span><span class="fitbar-go">${ic("gear",14,2.2)}조건 바꾸기</span></button></div>
   <div style="margin:12px 16px 0"><div class="qres on">
     ${top.length?top.map(row).join(""):""}${(()=>{const b=rlxBlock("q");return top.length||b?b:`<div class="s" style="padding:24px 0;text-align:center">조건에 맞는 단지가 없어요</div>`})()}
@@ -2184,11 +2184,11 @@ function vStart(){const g=startGu(),L=guTop(g),a=L[0],b=L[1];if(!a)return `<div 
   <div style="margin:14px 16px 0"><button data-go="${fit?"fit":"quick"}" style="display:flex;align-items:center;gap:10px;width:100%;padding:15px 16px;border-radius:16px;border:0;background:var(--nv);color:var(--onnv);text-align:left"><span style="flex:1;min-width:0"><b style="display:block;font-size:15px;color:var(--or)">${fit?"내 조건 대장 다시 보기":"내 조건으로 다시 줄 세우기"}</b><span style="font-size:12.5px;opacity:.85">${fit?"출근지·학교·우선순위로 매긴 내 순위":"출근지·아이 학교·중요한 것 3가지 · 30초"}</span></span><b style="flex:none;color:var(--or)">›</b></button></div>
   <div class="xs pad" style="margin-top:14px;padding-bottom:28px">재건축·조망·층향은 점수에 넣지 않아요 · 투자 권유 아님 · <a href="/gu" style="color:inherit">구별 대장 전체</a></div>`}
 // 📍 우리 동네: 누른 다음에만 위치를 물어요 → 가장 가까운 단지의 동
-function geoDong(){if(!navigator.geolocation){toast("이 브라우저는 위치를 쓸 수 없어요 · 동 이름으로 찾아 주세요");go("onboard");return}toast("가까운 동네를 찾는 중이에요");
+function geoDong(){if(!navigator.geolocation){toast("이 브라우저는 위치를 쓸 수 없어요 · 동 이름으로 찾아 주세요");S.dong=null;S.onbStep=2;go("onboard");return}toast("가까운 동네를 찾는 중이에요");
   navigator.geolocation.getCurrentPosition(p=>{const la=p.coords.latitude,ln=p.coords.longitude;let best=null,bd=1e12;for(const c of C){if(!c.lat)continue;const d=geoD(la,ln,c.lat,c.lng);if(d<bd){bd=d;best=c}}
-    if(!best||bd>8000){toast(`근처에 ${RGN} 단지가 없어요 · 동 이름으로 찾아 주세요`);go("onboard");return}
-    S.dong=best.dong;ls.set("dj2-dong",best.dong);S.hs="dong";S.viewGu=null;S.allDong=false;toast(`${best.dong} 대장 순위예요`);go("home")},
-    ()=>{toast("위치를 못 받았어요 · 동 이름으로 찾아 주세요");go("onboard")},{enableHighAccuracy:false,timeout:8000,maximumAge:6e5})}
+    if(!best||bd>8000){toast(`근처에 ${RGN} 단지가 없어요 · 동 이름으로 찾아 주세요`);S.dong=null;S.onbStep=2;go("onboard");return}
+    S.dong=best.dong;ls.set("dj2-dong",best.dong);S.hs="dong";S.onbStep=0;S.viewGu=null;S.allDong=false;toast(`${best.dong} 대장 순위예요`);go("home")},
+    ()=>{toast("위치를 못 받았어요 · 동 이름으로 찾아 주세요");S.dong=null;S.onbStep=2;go("onboard")},{enableHighAccuracy:false,timeout:8000,maximumAge:6e5})}
 
 function vOnb(){
   const st=S.onbStep;
@@ -2200,7 +2200,7 @@ function vOnb(){
     <p class="s" style="font-size:15px;margin:10px 0 0;line-height:1.6">학군·교통·단지 점수로 동네 대장을 가리고,<br>사는 사람들이 직접 응원해요.</p>
     ${top.length?`<div style="margin-top:20px;padding:14px 16px 6px;border-radius:16px;background:var(--card);border:1px solid var(--line)"><div style="display:flex;justify-content:space-between;align-items:baseline"><b style="font-size:14px">지금 ${RGN} 주거 대장</b><span class="xs">${C.length.toLocaleString()}개 단지 중</span></div>
       ${top.map((r,i)=>`<div style="display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:8px;align-items:center;padding:9px 0;${i?"border-top:1px solid var(--line)":"margin-top:6px"}"><span class="num" style="text-align:center;font-weight:900;color:${i?"var(--ink2)":"var(--or2)"}">${i+1}</span><span style="min-width:0"><b style="display:block;font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(r.c.name)}</b><span class="xs">${esc(r.c.gu)} ${esc(r.c.dong)}</span></span><b class="num" style="font-size:17px;color:${i?"var(--ink)":"var(--or2)"}">${f1(r.sc.total)}</b></div>`).join("")}</div>`:""}
-    <button class="save" style="margin-top:18px" data-act="geo">${ic("pin",18)} 내 위치로 우리 동네 보기</button>
+    <button class="save" style="margin-top:18px" data-act="geodong">${ic("pin",18)} 내 위치로 우리 동네 보기</button>
     <button class="btn" style="margin-top:8px;width:100%;min-height:48px;border-color:var(--line2)" data-act="manual">동네 직접 고르기</button>
     ${ls.get("dj2-quick")?"":`<button data-go="quick" style="display:block;width:100%;margin:10px 0 0;padding:10px;border:0;background:none;color:var(--or2);font-size:14px;font-weight:800">동네 대신 내 조건으로 찾기 · 30초 ›</button>`}<div class="xs" style="margin-top:12px;text-align:center">위치는 동네를 찾는 데만 쓰고 저장하지 않아요.</div>
     <div style="margin-top:22px">${feat("crown","동네 대장 순위","동·구·서울 단위로 주거 대장과 시세 대장")}${feat("note","주민이 본 우리 단지","살아 본 사람과 다녀온 사람의 이야기")}${feat("check","임장 체크리스트","집 보러 갈 때 빠짐없이 · 가족에게 리포트 공유")}</div></div>`}
@@ -3870,9 +3870,6 @@ document.addEventListener("click",async e=>{
   if(ds.act==="exr"){S.exR=!S.exR;ls.set("dj2-exr",S.exR?"1":"0");render();return}
   if(ds.act==="exs"){S.exS=!S.exS;ls.set("dj2-exs",S.exS?"1":"0");QRK=null;RLXC={};const y=scrollY;render();scrollTo(0,y);return}
   switch(ds.act){
-    case "geo":
-      try{navigator.geolocation.getCurrentPosition(()=>{},()=>{},{timeout:1})}catch(_){}
-      S.onbPick="길음동";S.onbStep=1;render();break;
     case "startdong":S.dong=S.onbPick;ls.set("dj2-dong",S.dong);S.onbStep=0;go(ls.get("dj2-quick")!=="1"&&!fitHas(S.fit)?"quick":"home");break;
     case "qtop":{const el=document.querySelector(".qres");if(el)el.scrollIntoView({behavior:"smooth",block:"center"});break}
     case "qshare":qShare();break;
@@ -3880,7 +3877,7 @@ document.addEventListener("click",async e=>{
     case "qinvite":qInvite();break;
     case "qfull":ls.set("dj2-quick","1");saveFit();go("fit");break;
     case "qhome":S.qHome=true;S.visitSearch=false;S.inspSearch=false;go("search");toast("지금 사는 단지를 골라 주세요");break;
-    case "qskip":ls.set("dj2-quick","1");if(!ls.get("dj2-dong")){S.dong=null;S.onbStep=0;go("onboard");break}go("home");break;
+    case "qskip":ls.set("dj2-quick","1");if(!ls.get("dj2-dong")){go("start");break}go("home");break;
     case "qdone":ls.set("dj2-quick","1");saveFit();S.qFrom="";if(!ls.get("dj2-dong")){S.dong=null;S.onbStep=0;go("onboard");break}go("home");toast("첫 화면에 내 조건 대장이 보여요");break;
     case "qmore":ls.set("dj2-quick","1");saveFit();S.fitOpen=true;go("fit");break;
     case "manual":S.onbStep=2;S.screen="onboard";render();break;
@@ -4085,7 +4082,7 @@ if(S.logged==="")S.logged=null;
 {const dm=location.pathname.match(/^\/d\/([A-Za-z0-9]+-[A-Za-z0-9]+(?:-[a-z0-9]{1,8})?)\/?$/);if(dm&&!location.hash)try{history.replaceState(null,"","/#duel-"+dm[1])}catch(_){}}
 {const h=location.hash.slice(1);if(VALID.test(h)&&h!=="onboard"){S.screen=h;if(!S.dong){const m=h.match(/^(?:score|visit|duel)-([A-Za-z0-9]+)/),c=m&&CID[m[1]];S.dong=c?c.dong:"길음동";if(c&&!ls.get("dj2-dong"))ls.set("dj2-dong",c.dong)}}
   // 처음 온 사람: 서열부터 (구 대장 1위·Top 3 → 맞대결 → 내 조건)
-  else if(!h&&!ls.get("dj2-dong")&&!ls.get("dj2-quick")){S.screen="start";S.dong="길음동";try{history.replaceState(null,"","#start")}catch(_){}}}
+  else if(!h&&!ls.get("dj2-dong")){S.screen="start";S.dong="길음동";try{history.replaceState(null,"","#start")}catch(_){}}}
 if(S.dong&&!DONGS.includes(S.dong))S.dong=null;
 render();
 proLoad();dvsLoad();
