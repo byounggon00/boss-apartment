@@ -17,7 +17,13 @@
   "triggers": {
     "crons": ["*/5 14-21 * * *", "3-58/5 0-12 * * *"]
   },
+  "routes": [
+    { "pattern": "daejang.app", "custom_domain": true },
+    { "pattern": "www.daejang.app", "custom_domain": true }
+  ],
   "vars": {
-    "ALLOW_GUEST": "0"
+    "ALLOW_GUEST": "0",
+    "CANON": "daejang.app",
+    "MOVE_OLD": "0"
   }
 }

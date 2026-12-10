@@ -16,6 +16,12 @@ function pubDoc(d) {
   delete o.cmemo; delete o.adb;
   // 누가 무엇을 신고했는지는 내려주지 않아요 (건수만 따로 모아서 내려줘요)
   delete o.rpt;
+  // 전문가 리포트: 본문은 빼고 앞부분만 (읽은 사람·작성자는 /api/rep 로 본문을 받아요)
+  if (o.rep && typeof o.rep === "object") {
+    const r = {};
+    for (const [k, x] of Object.entries(o.rep)) if (x && typeof x === "object" && typeof x.t === "string") { const { t, ...rest } = x; r[k] = { ...rest, pv: t.slice(0, 90), n: t.length }; }
+    o.rep = r;
+  }
   if (o.vnote && typeof o.vnote === "object") {
     const v = {};
     for (const [k, x] of Object.entries(o.vnote)) if (x && typeof x === "object" && x.sh !== false) v[k] = x;
@@ -189,6 +195,103 @@ export async function handleApi({ request, env, params, ctx }) {
       ).bind(s.uid, JSON.stringify(d), Date.now()).run();
       return json({ ok: true });
     }
+  }
+
+  // 전문가(세무사·변호사·공인중개사 등) 등록: 신청 → 운영자가 공식 명부에서 확인 → 승인된 사람만 '인증 전문가' 배지
+  // 등록번호는 운영자만 봐요 (공개 목록에는 이름·자격·소속·소개만)
+  if (route === "pro" || route === "pro/me" || route === "pro/apply" || route === "admin/pro") {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS pro (uid TEXT PRIMARY KEY, st TEXT, name TEXT, cred TEXT, no TEXT, org TEXT, intro TEXT, at INTEGER)").run();
+    try { await env.DB.prepare("ALTER TABLE pro ADD COLUMN ct TEXT").run(); } catch {}
+    const CREDS = ["세무사", "변호사", "법무사", "공인중개사", "감정평가사", "공인회계사", "대출상담사", "건축사"];
+    const clip = (v, n) => String(v || "").replace(/[<>]/g, "").trim().slice(0, n);
+    if (route === "pro" && method === "GET") {
+      const { results } = await env.DB.prepare("SELECT uid, name, cred, org, intro, ct, at FROM pro WHERE st = 'ok' ORDER BY at DESC LIMIT 500").all();
+      return json({ L: results || [] }, 200, { "cache-control": "public, max-age=60" });
+    }
+    if (route === "pro/me" && method === "GET") {
+      const s = await session(env, request);
+      if (!s) return json({}, 200, { "cache-control": "no-store" });
+      const r = await env.DB.prepare("SELECT st, name, cred, org, intro, ct, at FROM pro WHERE uid = ?").bind(s.uid).first();
+      return json(r || {}, 200, { "cache-control": "no-store" });
+    }
+    if (route === "pro/apply" && method === "POST") {
+      const s = await session(env, request);
+      if (!s || s.provider === "guest") return json({ error: "login" }, 401);
+      let b; try { b = await request.json(); } catch { return json({ error: "bad json" }, 400); }
+      const name = clip(b.name, 20), cred = CREDS.includes(b.cred) ? b.cred : "", no = clip(b.no, 30), org = clip(b.org, 40), intro = clip(b.intro, 80);
+      // 상담 문의: https 링크(사무소 홈페이지·카카오 채널) 또는 사무소 전화번호만
+      const ctRaw = clip(b.ct, 200), ct = /^https:\/\/[^\s"'<>]{4,190}$/.test(ctRaw) ? ctRaw : /^0\d{1,2}-?\d{3,4}-?\d{4}$/.test(ctRaw) ? ctRaw.replace(/-/g, "") : "";
+      if (name.length < 2 || !cred || no.length < 3 || org.length < 2) return json({ error: "fields" }, 400);
+      const old = await env.DB.prepare("SELECT st FROM pro WHERE uid = ?").bind(s.uid).first();
+      // 이미 승인된 사람이 정보를 바꾸면 다시 확인받아요
+      await env.DB.prepare("INSERT INTO pro (uid, st, name, cred, no, org, intro, ct, at) VALUES (?, 'wait', ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(uid) DO UPDATE SET st='wait', name=excluded.name, cred=excluded.cred, no=excluded.no, org=excluded.org, intro=excluded.intro, ct=excluded.ct, at=excluded.at")
+        .bind(s.uid, name, cred, no, org, intro, ct, Date.now()).run();
+      return json({ ok: true, was: old ? old.st : null });
+    }
+    if (route === "admin/pro") {
+      if (!(await isAdmin(env, request))) return json({ error: "admin only" }, 403);
+      if (method === "GET") {
+        const { results } = await env.DB.prepare("SELECT uid, st, name, cred, no, org, intro, ct, at FROM pro ORDER BY CASE st WHEN 'wait' THEN 0 WHEN 'ok' THEN 1 ELSE 2 END, at DESC LIMIT 500").all();
+        return json({ L: results || [] }, 200, { "cache-control": "no-store" });
+      }
+      if (method === "POST") {
+        let b; try { b = await request.json(); } catch { return json({ error: "bad json" }, 400); }
+        if (!b || typeof b.uid !== "string" || !["ok", "no", "wait"].includes(b.st)) return json({ error: "bad" }, 400);
+        await env.DB.prepare("UPDATE pro SET st = ? WHERE uid = ?").bind(b.st, b.uid).run();
+        return json({ ok: true });
+      }
+    }
+  }
+
+  // 인증 전문가 칼럼: 서버가 승인된 전문가인지 확인하고 저장해요 · 목록에는 본문 대신 앞부분만
+  if (route === "col") {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS col (id TEXT PRIMARY KEY, uid TEXT, cat TEXT, cid TEXT, ti TEXT, t TEXT, p INTEGER, at INTEGER)").run();
+    if (method === "GET") {
+      const { results } = await env.DB.prepare("SELECT c.id, c.uid, c.cat, c.cid, c.ti, substr(c.t, 1, 90) AS pv, length(c.t) AS n, c.p, c.at FROM col c JOIN pro p ON p.uid = c.uid AND p.st = 'ok' ORDER BY c.at DESC LIMIT 300").all();
+      return json({ L: results || [] }, 200, { "cache-control": "no-store" });
+    }
+    const s = await session(env, request);
+    if (!s) return json({ error: "login" }, 401);
+    if (method === "POST") {
+      await env.DB.prepare("CREATE TABLE IF NOT EXISTS pro (uid TEXT PRIMARY KEY, st TEXT, name TEXT, cred TEXT, no TEXT, org TEXT, intro TEXT, at INTEGER)").run();
+      const ok = await env.DB.prepare("SELECT uid FROM pro WHERE uid = ? AND st = 'ok'").bind(s.uid).first();
+      if (!ok) return json({ error: "not pro" }, 403);
+      let b; try { b = await request.json(); } catch { return json({ error: "bad json" }, 400); }
+      const CATS = ["tax", "law", "loan", "market", "sub", "rebuild"];
+      const ti = String(b.ti || "").trim().slice(0, 40), t = String(b.t || "").trim().slice(0, 4000), cat = CATS.includes(b.cat) ? b.cat : "", p = [20, 30, 50].includes(+b.p) ? +b.p : 30;
+      const cid = /^[A-Za-z0-9]{4,20}$/.test(b.cid || "") ? b.cid : "";
+      if (ti.length < 5 || t.length < 300 || !cat) return json({ error: "fields" }, 400);
+      const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM col WHERE uid = ? AND at > ?").bind(s.uid, Date.now() - 864e5).first();
+      if (n && n.n >= 5) return json({ error: "daily limit" }, 429);
+      const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+      await env.DB.prepare("INSERT INTO col (id, uid, cat, cid, ti, t, p, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(id, s.uid, cat, cid, ti, t, p, Date.now()).run();
+      return json({ ok: true, id });
+    }
+    if (method === "DELETE") {
+      const id = url.searchParams.get("id") || "";
+      await env.DB.prepare("DELETE FROM col WHERE id = ? AND uid = ?").bind(id, s.uid).run();
+      return json({ ok: true });
+    }
+  }
+
+  // 전문가 리포트 본문: 작성자 본인 또는 내 문서에 열람 기록(repu)이 있는 사람만
+  if (route === "rep" && method === "GET") {
+    const s = await session(env, request);
+    if (!s) return json({ error: "login" }, 401);
+    const u = url.searchParams.get("u") || "", rid = url.searchParams.get("rid") || "";
+    if (!u || u.length > 80 || !/^[a-z0-9]{1,16}$/.test(rid)) return json({ error: "bad" }, 400);
+    if (s.uid !== u) {
+      const mineRow = await env.DB.prepare("SELECT data FROM ratings WHERE uid = ?").bind(s.uid).first();
+      let ok = false;
+      try { const md = JSON.parse(mineRow ? mineRow.data : "{}"); ok = !!(md && md.repu && md.repu[u + "|" + rid]); } catch {}
+      if (!ok) return json({ error: "locked" }, 403);
+    }
+    const row = await env.DB.prepare("SELECT data FROM ratings WHERE uid = ?").bind(u).first();
+    let t = null;
+    try { const d = JSON.parse(row ? row.data : "{}"); const x = d && d.rep && d.rep[rid]; if (x && typeof x.t === "string") t = x.t.slice(0, 2000); } catch {}
+    if (t == null) { try { const c = await env.DB.prepare("SELECT t FROM col WHERE id = ? AND uid = ?").bind(rid, u).first(); if (c) t = c.t; } catch {} }
+    if (t == null) return json({ error: "gone" }, 404);
+    return json({ t }, 200, { "cache-control": "private, no-store" });
   }
 
   // 임장 체크리스트 사진: 640px로 줄인 jpg 를 D1에 저장. 아무도 추측할 수 없는 id 로만 열려요 (내 기록·내가 공유한 리포트에서만 링크가 보임)
@@ -543,9 +646,23 @@ export async function handleApi({ request, env, params, ctx }) {
     return new Response(v, { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=120" } });
   }
   // 탭 한 번 참여(로그인 없이, 기기 1표): 주민 한 줄 투표 tq:, 단지 응원 ch:, 한마디 공감 mr:
+  // 이야기 조회수: 기기마다 1번만 세요 (글쓴이에게 "N명이 봤어요")
+  if (route === "seen") {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS seen (k TEXT, vid TEXT, at INTEGER, PRIMARY KEY (k, vid))").run();
+    const okS = (k) => /^st:[A-Za-z0-9_.-]{1,40}:[a-z0-9]{1,12}$/.test(k || "");
+    const count = async (ks) => { const o = {}; if (!ks.length) return o; const { results } = await env.DB.prepare(`SELECT k, COUNT(*) AS n FROM seen WHERE k IN (${ks.map(() => "?").join(",")}) GROUP BY k`).bind(...ks).all(); for (const k of ks) o[k] = 0; for (const r of results) o[r.k] = r.n; return o; };
+    if (method === "GET") { const ks = [...new Set((url.searchParams.get("ks") || "").split(",").filter(okS))].slice(0, 40); return json(await count(ks), 200, { "cache-control": "no-store" }); }
+    if (method === "POST") {
+      const b = await request.json().catch(() => ({})), vid = String(b.vid || "").slice(0, 24);
+      const ks = [...new Set((Array.isArray(b.ks) ? b.ks : []).filter(okS))].slice(0, 20);
+      if (!/^[a-z0-9]{8,24}$/.test(vid) || !ks.length) return json({ error: "bad" }, 400);
+      await env.DB.batch(ks.map((k) => env.DB.prepare("INSERT OR IGNORE INTO seen (k, vid, at) VALUES (?, ?, ?)").bind(k, vid, Date.now())));
+      return json(await count(ks));
+    }
+  }
   if (route === "tap") {
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS tap (k TEXT, vid TEXT, a TEXT, at INTEGER, ip TEXT, PRIMARY KEY (k, vid))").run();
-    const okK = (k) => /^(tq|ch|mr|bg):[A-Za-z0-9_|:.-]{3,100}$/.test(k || "");
+    const okK = (k) => /^(tq|ch|mr|bg|st):[A-Za-z0-9_|:.-]{3,100}$/.test(k || "");
     const okA = (a) => /^[a-z0-9]{1,4}$/.test(a || "");
     const tally = async (ks, vid) => {
       const out = {};
@@ -573,6 +690,18 @@ export async function handleApi({ request, env, params, ctx }) {
       return json((await tally([k], vid))[k]);
     }
   }
+  // 민심 순위용: 로그인 없이 누른 맞대결 표를 단지별로 모아 5분 캐시 (주제 맞대결은 빼요)
+  if (route === "dvsum" && method === "GET") {
+    const body = await cached(env, "dvsum", 300e3, async () => {
+      await env.DB.prepare("CREATE TABLE IF NOT EXISTS dv (k TEXT, vid TEXT, p TEXT, at INTEGER, ip TEXT, PRIMARY KEY (k, vid))").run();
+      const { results } = await env.DB.prepare("SELECT k, p, COUNT(*) AS n FROM dv WHERE k NOT LIKE '%|%|%' GROUP BY k, p LIMIT 20000").all();
+      const S = {};
+      for (const r of results || []) (S[r.k] = S[r.k] || {})[r.p] = r.n;
+      return JSON.stringify({ S });
+    });
+    return new Response(body, { headers: { "content-type": "application/json", "cache-control": "public, max-age=120" } });
+  }
+
   if (route === "dv") {
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS dv (k TEXT, vid TEXT, p TEXT, at INTEGER, ip TEXT, PRIMARY KEY (k, vid))").run();
     const okK = (k) => /^[A-Za-z0-9]{4,20}\|[A-Za-z0-9]{4,20}(\|[a-z0-9]{1,8})?$/.test(k || "");

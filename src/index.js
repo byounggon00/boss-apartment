@@ -22,6 +22,9 @@ import { seoRoute } from "./seo.js";
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    // 대표 도메인: www 는 늘 daejang.app 으로. 옛 workers.dev 주소는 MOVE_OLD=1 로 켠 뒤부터 넘겨요 (로그인 설정을 새 주소로 바꾼 다음)
+    if (env.CANON && url.hostname === "www." + env.CANON) return Response.redirect("https://" + env.CANON + url.pathname + url.search, 301);
+    if (env.CANON && env.MOVE_OLD === "1" && url.hostname.endsWith(".workers.dev") && !url.pathname.startsWith("/api/") && request.method === "GET") return Response.redirect("https://" + env.CANON + url.pathname + url.search, 301);
     if (url.pathname.startsWith("/api/")) {
       const route = url.pathname.slice(5).split("/").filter(Boolean);
       // 예외가 나도 1101 화면 대신 원인을 JSON 으로 돌려줘요 (운영 진단용)

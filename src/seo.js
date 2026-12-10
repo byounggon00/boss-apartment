@@ -118,7 +118,8 @@ function guIndex(S, origin) {
 const html = (s, st = 200) => new Response(s, { status: st, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=3600" } });
 
 export async function seoRoute(env, url) {
-  const p = url.pathname, origin = url.origin;
+  // 검색 페이지 주소는 늘 대표 도메인으로 (workers.dev 로 들어와도 같은 주소로 묶여요)
+  const p = url.pathname, origin = env.CANON ? "https://" + env.CANON : url.origin;
   if (p === "/robots.txt") return new Response(`User-agent: *\nAllow: /\nDisallow: /api/\nSitemap: ${origin}/sitemap.xml\n`, { headers: { "content-type": "text/plain; charset=utf-8" } });
   const S = await snap(env);
   if (p === "/sitemap.xml") {

@@ -101,17 +101,22 @@ export async function pushRoute(env, request, route, method, s, json) {
   if (route === "push/send" && method === "POST") {
     let b; try { b = await request.json(); } catch { return json({ error: "bad json" }, 400); }
     const to = String(b.to || "").slice(0, 80), kind = b.kind, cid = String(b.cid || "").slice(0, 40), name = String(b.name || "").replace(/[<>]/g, "").slice(0, 40);
-    if (!to || to === s.uid || !/^[A-Za-z0-9_-]{2,40}$/.test(cid) || !["ans", "pick"].includes(kind)) return json({ error: "bad" }, 400);
+    if (!to || to === s.uid || !/^[A-Za-z0-9_-]{2,40}$/.test(cid) || !["ans", "pick", "ask", "cmt"].includes(kind)) return json({ error: "bad" }, 400);
     // 보낸 사람 문서에 실제로 그 일이 있는지 확인 (10분 안)
     const own = await env.DB.prepare("SELECT data FROM ratings WHERE uid = ?").bind(s.uid).first();
     let d = {}; try { d = own ? JSON.parse(own.data) : {}; } catch {}
     const now = Date.now(), fresh = (t) => +t && now - +t < 10 * 60e3;
-    const ok = kind === "ans" ? !!(d.qa && d.qa[cid + "|" + to] && fresh(d.qa[cid + "|" + to].at)) : !!(d.qs && d.qs[cid] && d.qs[cid].pick === to && fresh(d.qs[cid].pickAt));
+    // ask: 동네 통에게 새 질문 알림 (질문 1건당 받는 사람마다 1번, 아래 push_log 로 중복 방지)
+    // cmt: 내 이야기에 댓글 · 보낸 사람 문서에 받는 사람 글(st:받는사람:…)에 단 10분 안 댓글이 있어야 해요
+    const uk = to.replace(/[^A-Za-z0-9_.-]/g, "").slice(0, 40);
+    const ok = kind === "cmt" ? Object.entries(d.stc || {}).some(([k, v]) => k.startsWith(`st:${uk}:`) && v && v.cid === cid && fresh(v.at)) : kind === "ans" ? !!(d.qa && d.qa[cid + "|" + to] && fresh(d.qa[cid + "|" + to].at)) : kind === "ask" ? !!(d.qs && d.qs[cid] && fresh(d.qs[cid].at)) : !!(d.qs && d.qs[cid] && d.qs[cid].pick === to && fresh(d.qs[cid].pickAt));
     if (!ok) return json({ error: "not found" }, 403);
-    const lk = `${kind}|${cid}|${s.uid}|${to}`;
+    const lk = `${kind}|${cid}|${s.uid}|${to}` + (kind === "cmt" ? "|" + Math.floor(now / 3600e3) : "");
     const ins = await env.DB.prepare("INSERT OR IGNORE INTO push_log (k, at) VALUES (?, ?)").bind(lk, now).run();
     if (!ins.meta || !ins.meta.changes) return json({ ok: true, dup: true });
     const msg = kind === "ans" ? { t: "내 질문에 답이 달렸어요", b: name ? `${name} · 지금 확인해 보세요` : "지금 확인해 보세요", u: "/#score-" + cid }
+      : kind === "cmt" ? { t: "내 이야기에 댓글이 달렸어요", b: name ? `${name} · 지금 확인해 보세요` : "지금 확인해 보세요", u: "/#score-" + cid }
+      : kind === "ask" ? { t: "우리 동네에 새 질문이 올라왔어요", b: name ? `${name} · 동네 통의 답을 기다려요` : "동네 통의 답을 기다려요", u: "/#score-" + cid }
       : { t: "내 답이 채택됐어요", b: name ? `${name} · 포인트가 들어왔어요` : "포인트가 들어왔어요", u: "/#score-" + cid };
     const sent = await sendTo(env, to, msg, new URL(request.url).origin);
     return json({ ok: true, sent });
