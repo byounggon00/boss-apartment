@@ -191,6 +191,9 @@ nav.tabs button[aria-current=page]{color:var(--or2);font-weight:700}
 .geocta .garr{flex:none;width:36px;height:36px;border-radius:18px;background:var(--or);color:#fff;display:flex;align-items:center;justify-content:center;font-size:19px;font-weight:900}
 .geocta .gprev{display:flex;align-items:center;gap:10px;padding:7px 12px;border-radius:12px;background:var(--panel)}
 @media(prefers-reduced-motion:reduce){.geocta .gpin:after{animation:none}}
+.rvl .rvr{opacity:0;transform:translateY(6px);animation:rvin .4s ease forwards}
+@keyframes rvin{to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.rvl .rvr{animation:none;opacity:1;transform:none}}
 .vtabs{display:flex;gap:4px;margin-top:10px;padding:4px;border-radius:13px;background:var(--panel)}
 .vtabs button{flex:1;min-width:0;min-height:40px;border:0;border-radius:10px;background:none;color:var(--mute);font-size:14px;font-weight:700;white-space:nowrap}
 .vtabs button[aria-selected=true]{background:var(--card);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.10),inset 0 -2px 0 var(--or)}
@@ -996,6 +999,14 @@ function liveStrip(A){const L=tickItems(A);if(!L.length)return "";const op=!!S.t
 function liveRun(){clearInterval(TICKT);const rail=document.getElementById("tickrail");if(!rail)return;const n=rail.children.length-3;if(n<2)return;let i=0;
   TICKT=setInterval(()=>{const r=document.getElementById("tickrail");if(!r){clearInterval(TICKT);return}if(document.hidden)return;i++;r.style.transition="transform .45s ease";r.style.transform=`translateY(${-40*i}px)`;
     if(i===n)setTimeout(()=>{const r2=document.getElementById("tickrail");if(!r2)return;r2.style.transition="none";r2.style.transform="translateY(0)";i=0},480)},2600)}
+// 처음 우리 동네를 찾은 사람: 맨 위에 '우리 동네 대장 Top 3'를 먼저 (첫 화면 1·2·3 칸의 답)
+function revealCard(RR){const T=RR.slice(0,3);
+  return `<div class="pad" style="margin-top:10px"><section class="rvl" style="padding:16px 16px 12px;border-radius:18px;border:1.5px solid var(--or);background:var(--card);box-shadow:0 8px 22px rgba(16,26,48,.07)">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px"><b style="font-size:17px;display:inline-flex;align-items:center;gap:6px"><span style="color:var(--or)">${ic("crown",17,2.4)}</span>${esc(S.dong)} 대장 Top 3</b><button data-act="rvlx" aria-label="닫기" style="border:0;background:none;color:var(--mute);font-size:18px;padding:0 4px">×</button></div>
+    <div class="xs" style="margin-top:2px">${RR.length}개 단지 중 · 학군·교통·단지 점수</div>
+    <div style="margin-top:10px">${T.map((r,i)=>`<button data-go="score-${r.c.id}" class="rvr" style="animation-delay:${i*.12}s;display:flex;align-items:center;gap:12px;width:100%;padding:${i?10:12}px 12px;margin-top:${i?6:0}px;border-radius:12px;border:0;background:${i?"var(--panel)":"var(--accbg)"};color:inherit;text-align:left"><b class="num" style="flex:none;width:22px;text-align:center;font-size:${i?17:20}px;color:${i?"var(--ink2)":"var(--or2)"}">${i?i+1:ic("crown",18,2.4)}</b><span style="flex:1;min-width:0"><b style="display:block;font-size:${i?15:16.5}px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(r.c.name)}</b><span class="xs">${r.c.year}년 · ${r.c.units.toLocaleString()}세대${r.c.st?` · ${esc(r.c.st)} ${r.c.stMin}분`:""}</span></span><b class="num" style="flex:none;font-size:${i?16:19}px;${i?"":"color:var(--or2)"}">${f1(r.sc.total)}</b></button>`).join("")}</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:10px"><button data-jump="toplist" class="btn" style="justify-content:center;min-height:40px;font-size:13.5px">전체 순위 보기 ↓</button><button data-go="search" class="btn" style="justify-content:center;min-height:40px;font-size:13.5px">우리 집은 몇 위?</button></div></section></div>`}
+
 function vHome(A){
   const HS=S.hs||"dong",pool=HS==="dong"?C.filter(c=>c.dong===S.dong):HS==="gu"?C.filter(c=>c.gu===tGu()):C;
   const EB=S.band!=null&&pool.some(c=>bInfo(c,S.band))?S.band:null,JB=EB??1,R=rankScope(HS,S.exR,EB),crit=(x=>x==="res"&&R.filter(r=>r.ok!==false&&resOf(r.c.id)).length<2?"live":x)(S.crit||"live"),isP=crit==="price",LR=R[0],PR=R.find(r=>r.pr===1)||R[0],H=isP?PR:LR,c=H.c,sc=H.sc;
@@ -1013,7 +1024,7 @@ function vHome(A){
     <button class="pill" style="border-radius:8px;padding:0;width:40px;justify-content:center" data-go="map" aria-label="지도로 보기">${ic("map",16)}</button><button class="pill" style="border-radius:8px;padding:0;width:40px;justify-content:center;font-size:16px" data-act="theme" aria-label="화면 밝기 바꾸기">${document.documentElement.dataset.theme==="dark"?"☀":"☾"}</button></div>
   <div class="pad" style="margin-top:10px;display:flex;gap:8px"><button data-go="search" style="flex:1;min-width:0;display:flex;align-items:center;gap:10px;min-height:42px;padding:0 16px;border-radius:999px;border:1px solid var(--line2);background:var(--input);color:var(--mute);font-size:15px;text-align:left;white-space:nowrap;overflow:hidden">${ic("search",18)}단지 검색</button><button data-go="presales" style="flex:none;position:relative;display:flex;align-items:center;gap:5px;min-height:42px;padding:0 14px;border-radius:999px;border:1px solid var(--line2);background:var(--input);color:var(--ink2);font-size:13.5px;font-weight:700;white-space:nowrap">${ic("cal",15)}분양·청약${(n=>n?`<span style="position:absolute;top:-3px;right:-2px;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--or);color:#fff;font-size:10px;font-weight:800;display:inline-flex;align-items:center;justify-content:center">${n}</span>`:"")(psAll().filter(x=>x.st.k==="up"||x.st.k==="wait").length)}</button></div>
   ${me?resQCard()+newsCard(false):""}
-  ${liveStrip(A)}
+  ${S.reveal&&S.reveal===S.dong&&HS==="dong"&&RR.length?revealCard(RR):liveStrip(A)}
   <div class="pad" style="margin-top:10px;display:flex;gap:6px">${[["dong",HS==="dong"?esc(S.dong):HS==="gu"?"전체":DGUM[S.dong]===tGu()?esc(S.dong):"동 선택"],["gu",tGu()],["seoul",RGN]].map(([v,l])=>`<button class="pill" data-hs="${v}" aria-pressed="${HS===v}" style="flex:1;justify-content:center;min-height:34px;font-size:13.5px;font-weight:700;${HS===v?"background:var(--nv);color:var(--onnv);border-color:var(--nv)":""}">${l}${v!=="seoul"?" ▾":""}</button>`).join("")}</div>
   ${S.dongOpen?`<div id="dongchips" style="display:flex;gap:6px;margin:8px 0 0;padding:0 20px 4px;overflow-x:auto;scrollbar-width:none"><span class="xs" style="flex:none;align-self:center;font-weight:700">${esc(tGu())}</span><button class="pill" data-dall="1" aria-pressed="${HS==="gu"}" style="flex:none;min-height:32px;font-size:12px;${HS==="gu"?"background:var(--nv);color:var(--onnv);border-color:var(--nv)":""}">전체</button>${DONGS.filter(d=>DHAS.has(d)&&DGUM[d]===tGu()).sort().map(d=>`<button class="pill" data-dong="${d}" aria-pressed="${HS==="dong"&&S.dong===d}" style="flex:none;min-height:32px;font-size:12px;${HS==="dong"&&S.dong===d?"background:var(--nv);color:var(--onnv);border-color:var(--nv)":""}">${d}</button>`).join("")}</div>`:""}
   ${HS==="gu"&&S.guOpen?`<div id="guchips" style="display:flex;gap:6px;margin:8px 0 0;padding:0 20px 4px;overflow-x:auto;scrollbar-width:none">${GUS.slice().sort().map(g=>`<button class="pill" data-vgu="${g}" aria-pressed="${tGu()===g}" style="flex:none;min-height:32px;font-size:12px;${tGu()===g?"background:var(--nv);color:var(--onnv);border-color:var(--nv)":""}">${g}</button>`).join("")}</div>`:""}
@@ -1960,6 +1971,11 @@ function whyBox(c){
     <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px"><b style="font-size:15px;display:flex;align-items:center;gap:6px;flex:none">${isL?`<span style="display:inline-flex;color:var(--or)">${crown}</span>대장인 이유`:"대장과 차이"}</b><span class="xs" style="min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${isL?"2위":"대장"} ${esc(L.name)} 대비 <b class="num" style="color:${tot>0?"var(--up)":"var(--down)"}">${tot>0?"+":""}${f1(tot)}</b></span></div>
     <div style="display:flex;gap:18px;margin-top:10px;padding-top:6px;border-top:1px solid var(--line)">${grp("앞서요",win)}${grp("뒤져요",lose)}</div>
     ${emp?`<button data-go="report-${c.id}" style="margin-top:6px;border:0;background:none;padding:0;color:var(--or2);font-weight:700;font-size:12px">이 단지 정보가 비어 있어요 · 알려주기 ›</button>`:""}</div>`}
+// 비교 세부 근거: 짧게 줄이고 '·'로 이은 내용을 점 목록으로
+const CMPSH=[[/경계라 일부 동은\s*/g,"일부 동 "],[/일 수 있어요/g,""],[/대단지 보정\s*/g,"대단지 "],[/걸어서 15분 안 중학교/g,"15분 안 중학교"],[/주변 생활권 입시·보습 학원 약\s*/g,"생활권 학원 "],[/정보 없음 · 중간값 적용/g,"정보 없음"],[/가장 가까운 곳\s*/g,""]];
+function cmpPts(v){let t=String(v||"");for(const [a,b] of CMPSH)t=t.replace(a,b);const L=t.split(/\s+·\s+/).map(x=>x.trim()).filter(Boolean);
+  return `<ul style="list-style:none;margin:6px 0 0;padding:0">${L.map(x=>`<li style="position:relative;padding-left:10px;margin-top:3px;line-height:1.4;word-break:keep-all;overflow-wrap:anywhere"><i aria-hidden="true" style="position:absolute;left:0;top:.62em;width:4px;height:4px;border-radius:2px;background:var(--mute)"></i>${x}</li>`).join("")}</ul>`}
+
 function cmpBlock(c,A,pre){
   const R=rankDong(c.dong),mr0=pre?{c,sc:pre.sc,lr:pre.lr}:R.find(r=>r.c.id===c.id);if(!mr0)return "";const mr={...mr0},sel=(S.cmpWith||{})[c.id],O0=pre?pre.L:sel&&CID[sel]&&sel!==c.id?CID[sel]:null,RV=!pre&&!O0?rivalOf(c):null,O=O0||RV;
   if(!O&&R.length<2)return "";const isL=!O&&mr.lr===1,lr=O?{c:O,sc:score(O)}:(isL?R[1]:R[0]),L=lr.c,HMc=myHome(),tag=O0?(HMc&&HMc.id===O0.id?"우리 집":"선택한 단지"):RV?"비슷한 단지":(isL?"2위":"대장");
@@ -1995,8 +2011,8 @@ function cmpBlock(c,A,pre){
       g.items.forEach((x,ii)=>{const y=og.items[ii]||{v:"-",p:0,l:x.l},k="ci:"+c.id+"|"+g.k+ii,op=S.vex.has(k),w=x.p>y.p+0.05?1:y.p>x.p+0.05?2:0,mx=parseFloat((x.t.match(/\/([\d.]+)/)||[0,10])[1]);
         o+=`<button data-vex="${k}" style="display:grid;grid-template-columns:28px minmax(0,1fr) 28px;align-items:center;width:100%;padding:8px 0;border:0;border-bottom:1px solid var(--line);${op?`background:var(--panel);border-radius:10px 10px 0 0;border:1.5px solid ${g.color};border-bottom:1px solid var(--line)`:"background:none"};color:inherit;font-size:13.5px"><span style="text-align:center">${w===1?dot(g.color):""}</span><span style="text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${x.l} <span style="color:var(--mute);font-size:11px;font-weight:700">${op?"▴":"▾"}</span></span><span style="text-align:center">${w===2?dot(g.color):""}</span></button>`;
         if(op)o+=`<div style="padding:10px 12px;background:var(--panel);border-radius:0 0 10px 10px;margin-bottom:6px;border:1.5px solid ${g.color};border-top:0"><div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);font-size:12.5px;line-height:1.45">
-          <div style="min-width:0;padding-right:10px"><b class="num" style="display:block;font-size:19px;line-height:1.1;color:${w===1?GD:"var(--mute)"}">${f1(x.p)}</b><span style="display:block;margin-top:2px;font-size:11px;font-weight:800;color:${GD};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(nm1)}</span><span style="display:block;margin-top:4px;word-break:keep-all;overflow-wrap:anywhere">${x.v}</span></div>
-          <div style="min-width:0;padding-left:10px;border-left:1px solid var(--line);text-align:right"><b class="num" style="display:block;font-size:19px;line-height:1.1;color:${w===2?NVc:"var(--mute)"}">${f1(y.p)}</b><span style="display:block;margin-top:2px;font-size:11px;font-weight:800;color:${NVc};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(nm2)}</span><span style="display:block;margin-top:4px;word-break:keep-all;overflow-wrap:anywhere">${y.v}</span></div></div>
+          <div style="min-width:0;padding-right:10px"><b class="num" style="display:block;font-size:19px;line-height:1.1;color:${w===1?GD:"var(--mute)"}">${f1(x.p)}</b><span style="display:block;margin-top:2px;font-size:11px;font-weight:800;color:${GD};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(nm1)}</span>${cmpPts(x.v)}</div>
+          <div style="min-width:0;padding-left:10px;border-left:1px solid var(--line)"><b class="num" style="display:block;font-size:19px;line-height:1.1;color:${w===2?NVc:"var(--mute)"}">${f1(y.p)}</b><span style="display:block;margin-top:2px;font-size:11px;font-weight:800;color:${NVc};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(nm2)}</span>${cmpPts(y.v)}</div></div>
           <div class="xs" style="margin-top:8px;text-align:center">${esc(x.t.replace(/^\/[\d.]+\s*·?\s*/,"").split(" · ").slice(0,2).join(" · ")||"")}${x.t?` <span style="opacity:.7">(최대 ${f1(mx)}점)</span>`:""}</div></div>`})});
     o+=pre?`</div>`:`<button data-jump="duelsec" style="display:block;width:100%;margin-top:12px;padding:10px 0 0;border:0;border-top:1px solid var(--line);background:none;color:var(--or2);font-size:13.5px;font-weight:800;text-align:center">${ic("bolt",14)} 어디가 대장? 투표하기 ›</button></div>`;
     return o})()}
@@ -2251,7 +2267,7 @@ function vStart(){const fit=fitHas(S.fit);
 function geoDong(){if(!navigator.geolocation){toast("이 브라우저는 위치를 쓸 수 없어요 · 동 이름으로 찾아 주세요");S.dong=null;S.onbStep=2;go("onboard");return}toast("가까운 동네를 찾는 중이에요");
   navigator.geolocation.getCurrentPosition(p=>{const la=p.coords.latitude,ln=p.coords.longitude;let best=null,bd=1e12;for(const c of C){if(!c.lat)continue;const d=geoD(la,ln,c.lat,c.lng);if(d<bd){bd=d;best=c}}
     if(!best||bd>8000){toast(`근처에 ${RGN} 단지가 없어요 · 동 이름으로 찾아 주세요`);S.dong=null;S.onbStep=2;go("onboard");return}
-    S.dong=best.dong;ls.set("dj2-dong",best.dong);S.hs="dong";S.onbStep=0;S.viewGu=null;S.allDong=false;toast(`${best.dong} 대장 순위예요`);go("home")},
+    S.dong=best.dong;ls.set("dj2-dong",best.dong);S.hs="dong";S.onbStep=0;S.reveal=best.dong;S.crit="live";S.viewGu=null;S.allDong=false;toast(`${best.dong} 대장 순위예요`);go("home")},
     ()=>{toast("위치를 못 받았어요 · 동 이름으로 찾아 주세요");S.dong=null;S.onbStep=2;go("onboard")},{enableHighAccuracy:false,timeout:8000,maximumAge:6e5})}
 
 function vOnb(){
@@ -3661,6 +3677,7 @@ document.addEventListener("click",async e=>{
       const k=S.ansFor,loc=S.ansLoc;ov="";S.ansLoc=null;saveDoc(d=>{d.qa=d.qa||{};d.qa[k]={t,at:Date.now(),loc};const ks=Object.keys(d.qa);if(ks.length>100)delete d.qa[ks[0]]});{const [cid,asker]=k.split("|");pushNote("ans",asker,cid)}toast("답변을 올렸어요. 첫 답변이면 포인트가 들어와요");return}
     if(A3==="lgn"){needLogin(()=>render());return}
     if(A3==="geodong"){geoDong();return}
+    if(A3==="rvlx"){S.reveal=null;const y=scrollY;render();scrollTo(0,y);return}
     if(A3==="lfsearch"){lfSearch();return}
     if(A3==="opsgo"){S.ops=null;go("opsadm");return}
     if(A3==="nkgo"){nkStart(false);return}
@@ -3879,7 +3896,7 @@ document.addEventListener("click",async e=>{
   if(ds.qf){const [k,v]=ds.qf.split(":"),A2=S.qAns||(S.qAns={});A2[k]=1;const f=S.fit;
     if(k==="k")f.kids=(QKID.find(x=>x[0]===v)||[0,0,[]])[2].slice();else if(k==="w"){f.w1=v;f.w2=""}else if(k==="b")f.budget=v==="x"?null:+v;else if(k==="p")f.pri=v?[v]:[];else if(k==="z"){f.band=+v;delete A2.z;if(f.budget!=null&&!(QRM(f)?QBUDR:QBUDB)[f.band].includes(f.budget)){f.budget=null;delete A2.b}}
     saveFit();const y=scrollY;render();scrollTo(0,y);return}
-  if(ds.dong){const fromOnb=S.screen==="onboard"||S.onbStep>0;if(fromOnb&&ls.get("dj2-quick")!=="1"&&!fitHas(S.fit)){S.dongOpen=false;S.hs="dong";S.dong=ds.dong;ls.set("dj2-dong",ds.dong);S.onbStep=0;go("quick");return}S.dongOpen=false;S.pickGu=null;S.allDong=false;S.allGu=false;S.viewGu=null;S.hs="dong";S.dong=ds.dong;ls.set("dj2-dong",ds.dong);S.sel=null;S.onbStep=0;go("home");return}
+  if(ds.dong){const fromOnb=S.screen==="onboard"||S.onbStep>0;if(fromOnb){S.reveal=ds.dong;S.crit="live"}if(fromOnb&&ls.get("dj2-quick")!=="1"&&!fitHas(S.fit)){S.dongOpen=false;S.hs="dong";S.dong=ds.dong;ls.set("dj2-dong",ds.dong);S.onbStep=0;go("quick");return}S.dongOpen=false;S.pickGu=null;S.allDong=false;S.allGu=false;S.viewGu=null;S.hs="dong";S.dong=ds.dong;ls.set("dj2-dong",ds.dong);S.sel=null;S.onbStep=0;go("home");return}
   if(ds.login){location.href="/api/auth/"+ds.login+"?next="+encodeURIComponent(location.hash||"#home");return}
   if(ds.band!==undefined&&e.target.closest("[data-band]")){S.band=ds.band===""?null:+ds.band;ls.set("dj2-band",ds.band);render();return}
   if(ds.act==="rvpick"){S.rvpId=ds.id;ov="rvpick";render();return}
