@@ -307,6 +307,12 @@ export async function handleApi({ request, env, params, ctx }) {
     }
   }
 
+  // 회원 수 (공개 화면의 '변경 이력'을 회원 100명부터 보여 주는 데 써요) · 10분 캐시
+  if (route === "ucount" && method === "GET") {
+    const body = await cached(env, "ucount", 600e3, async () => { let n = 0; try { const r = await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first(); n = r ? r.n : 0; } catch {} return JSON.stringify({ n }); });
+    return new Response(body, { headers: { "content-type": "application/json", "cache-control": "public, max-age=300" } });
+  }
+
   // 방문 집계: 기기별 임의 번호로 하루 1번만 (개인정보 없음)
   if (route === "hit" && method === "POST") {
     const b = await request.json().catch(() => ({}));
