@@ -1045,7 +1045,7 @@ function vHome(A){
   <h1 class="sr">${LBL} ${isP?"시세":"주거"} 대장</h1>
   <div class="score" style="margin:12px 16px 0;width:calc(100% - 32px);padding:0;overflow:hidden;border:1.5px solid var(--or);box-shadow:0 4px 14px rgba(16,26,48,.06)">
     <div style="position:relative;aspect-ratio:16/10;max-height:340px">${apt(220,c.id)}<div class="kmap" data-rv="${c.lat},${c.lng}" data-id="${c.id}" style="position:absolute;inset:0"></div><button class="rvshield" data-act="rvon" aria-label="로드뷰 둘러보기 시작"></button>
-      <span style="position:absolute;left:10px;top:10px;z-index:5;pointer-events:none;padding:4px 9px;border-radius:6px;background:var(--gf);color:var(--ongf);font-size:12px;font-weight:700">${LBL} ${isP?"시세":"주거"} 대장 1위${real?" · 진짜 대장":""}</span>
+      <span style="position:absolute;left:10px;top:10px;z-index:5;pointer-events:none;padding:4px 9px;border-radius:6px;background:var(--gf);color:var(--ongf);font-size:12px;font-weight:700">${LBL} ${isP?"시세":"주거"} 대장 1위</span>
       <span class="tagov rvt-off" style="left:auto;right:10px;top:10px;bottom:auto;z-index:5;pointer-events:none">탭하면 로드뷰 둘러보기</span><button class="tagov rvt-on" data-act="rvoff" style="left:auto;right:10px;top:10px;bottom:auto;z-index:7;border:0;font-weight:700">둘러보기 끝</button>
       <div style="position:absolute;left:10px;bottom:10px;z-index:6;display:flex;gap:6px"><button class="pill" data-act="nextview" data-id="${c.id}" style="min-height:32px;font-size:12px;background:rgba(17,18,20,.8);color:#fff;border-color:rgba(255,255,255,.25)">다른 각도 ▸</button>${isAdmin()?`<button class="pill" data-act="saveview" data-id="${c.id}" style="min-height:32px;font-size:12px;background:var(--gf);color:var(--ongf);border-color:var(--gf)">이 사진으로 대표</button>`:""}</div></div>
     <button data-go="score-${c.id}" aria-label="${esc(c.name)} 점수 구성 보기" style="display:block;width:100%;border:0;background:none;color:inherit;text-align:left;padding:0;cursor:pointer"><div style="padding:14px 16px 0"><div style="font-weight:900;font-size:clamp(19px,5.6vw,22px);line-height:1.25;word-break:keep-all;overflow-wrap:anywhere;text-wrap:balance">${nmBr(c.name)}${rbTag(c)}</div></div><div style="padding:6px 16px 14px;display:flex;justify-content:space-between;align-items:flex-end;gap:12px">
@@ -2056,7 +2056,7 @@ function cmpBlock(c,A,pre){
           <div style="min-width:0;padding-left:10px;border-left:1px solid var(--line)"><b class="num" style="display:block;font-size:19px;line-height:1.1;color:${w===2?NVc:"var(--mute)"}">${f1(y.p)}</b><span style="display:block;margin:2px 0 4px;font-size:11px;font-weight:800;color:${NVc};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(nm2)}</span></div>
           ${cmpRows(x.v,y.v)}</div>
           </div>`})});
-    o+=pre?`</div>`:`<button data-jump="duelsec" style="display:block;width:100%;margin-top:12px;padding:10px 0 0;border:0;border-top:1px solid var(--line);background:none;color:var(--or2);font-size:13.5px;font-weight:800;text-align:center">${ic("bolt",14)} 어디가 대장? 투표하기 ›</button></div>`;
+    o+=`</div>`;
     return o})()}
 
     <div class="xs" style="margin-top:12px">${pre?"분양 단지 점수는 예상치예요. 커뮤니티·주차는 최근 5년 준공 단지 중간값이에요.":""}</div></section>`;
@@ -2303,7 +2303,7 @@ function vStart(){const fit=fitHas(S.fit);
     <button data-act="manual" style="display:block;width:100%;margin-top:10px;padding:8px;border:0;background:none;color:var(--ink2);font-size:13.5px;font-weight:700">동 이름으로 직접 고르기 ›</button></div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
       <button data-seoulfull="1" style="padding:12px;border-radius:14px;border:1px solid var(--line);background:var(--card);color:inherit;text-align:left"><b style="display:block;font-size:14px">${esc(RGN)} 대장 순위</b><span class="xs">구·동 상관없이 전체</span></button>
-      <button data-go="fit" style="padding:12px;border-radius:14px;border:1px solid var(--line);background:var(--card);color:inherit;text-align:left"><b style="display:block;font-size:14px">${fit?"내 조건 대장":"내 조건으로 찾기"}</b><span class="xs">${fit?"내 순위 다시 보기":"질문 3개 · 30초"}</span></button></div>
+      <button data-go="${fit?"fit":"quick"}" style="padding:12px;border-radius:14px;border:1px solid var(--line);background:var(--card);color:inherit;text-align:left"><b style="display:block;font-size:14px">${fit?"내 조건 대장":"내 조건으로 찾기"}</b><span class="xs">${fit?"내 순위 다시 보기":"질문 3개 · 30초"}</span></button></div>
     <div class="xs" style="margin-top:10px;text-align:center">투자 권유 아님 · 재건축·조망·층향은 점수에 넣지 않아요</div></div>`}
 // 📍 우리 동네: 누른 다음에만 위치를 물어요 → 가장 가까운 단지의 동
 function geoDong(){if(!navigator.geolocation){toast("이 브라우저는 위치를 쓸 수 없어요 · 동 이름으로 찾아 주세요");S.dong=null;S.onbStep=2;go("onboard");return}toast("가까운 동네를 찾는 중이에요");
