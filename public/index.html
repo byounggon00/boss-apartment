@@ -124,6 +124,8 @@ nav.tabs button[aria-current=page]{color:var(--or2);font-weight:700}
 .qopts{display:flex;flex-wrap:wrap;gap:5px;margin-top:7px}
 .qcard:first-child{border-top:0}
 .fitp .pill[aria-pressed=false]{background:var(--card);border:1px solid var(--line)}
+/* 가로로 넘기는 줄: 스크롤 막대 숨김 (안드로이드 회색 줄) */
+[style*="overflow-x:auto"],[style*="overflow-x: auto"]{scrollbar-width:none;-ms-overflow-style:none}[style*="overflow-x:auto"]::-webkit-scrollbar,[style*="overflow-x: auto"]::-webkit-scrollbar{display:none;height:0}
 /* 입력칸 안내 글자: 앱 전체 같은 느낌 (작고 연하게) */
 input::placeholder,textarea::placeholder{font-size:13px;font-weight:400;color:var(--mute);opacity:.6;letter-spacing:0}#qs::placeholder{font-size:14px}
 .qcard.nx{margin:2px -8px;padding:9px 10px 9px;border-radius:14px;border-top-color:transparent;background:var(--qb);box-shadow:inset 0 0 0 1.5px var(--qa)}.qcard.nx+.qcard{border-top-color:transparent}.qcard.q-n.nx{background:rgba(120,135,170,.10)}
@@ -169,7 +171,7 @@ input::placeholder,textarea::placeholder{font-size:13px;font-weight:400;color:va
 .q-n .qt[aria-pressed=true]{background:var(--nv);border-color:var(--nv);color:var(--onnv)}
 .q-n .qt[aria-pressed=true] .qv,.q-n .qt[aria-pressed=true] .qu{color:var(--onnv)}
 /* 질문 화면: 선은 덜고 농도는 낮게 */
-.qcard{border-top:0!important;padding:10px 0 9px}
+.qcard{border-top:1px solid var(--line)!important;padding:13px 0 12px}.qcard:first-child{border-top-color:transparent!important}.qcard.nx,.qcard.nx+.qcard{border-top-color:transparent!important}
 .qt{border-color:transparent;background:var(--panel)}
 .qt[aria-pressed=true]{border-color:transparent}
 .q-n .qt[aria-pressed=true]{border-color:transparent}
@@ -2256,7 +2258,13 @@ function rptInfo(k){let t="",go="",ty="글";
 /* ---------- 운영자: 단지 이름·위치 전수 점검 (카카오맵 장소 검색과 비교) ---------- */
 // 이름이 많이 다르거나(공식 등록명 ≠ 부르는 이름) 위치가 250m 넘게 떨어진 단지만 골라 보여 줘요. 결과는 이 기기에 저장돼요
 const NK=(()=>{try{return JSON.parse(ls.get("dj2-nchk")||"null")||{i:0,f:{},ok:{}}}catch(e){return {i:0,f:{},ok:{}}}})();let NKRUN=false;
-const nkSave=()=>{try{ls.set("dj2-nchk",JSON.stringify(NK))}catch(e){}};
+let NKPT=0;
+const nkPush=()=>{clearTimeout(NKPT);NKPT=setTimeout(()=>{fetch("/api/admin/kv?k=nchk",{method:"PUT",headers:{...AH(),"content-type":"application/json"},credentials:"same-origin",body:JSON.stringify(NK)}).catch(()=>{})},1500)};
+const nkSave=()=>{NK.t=Date.now();try{ls.set("dj2-nchk",JSON.stringify(NK))}catch(e){}nkPush()};
+// 서버에 둔 점검 결과를 불러와요: 더 최근 것이 이겨요 (컴퓨터·폰 어디서나 이어 보기)
+function nkPull(){if(S.nkPulled)return;S.nkPulled=1;fetch("/api/admin/kv?k=nchk",{headers:AH(),credentials:"same-origin",cache:"no-store"}).then(r=>r.ok?r.json():null).then(j=>{if(!j)return;const v=j.v;
+  if(v&&typeof v==="object"&&(v.t||0)>(NK.t||0)){NK.i=v.i||0;NK.f=v.f||{};NK.ok=v.ok||{};NK.t=v.t;try{ls.set("dj2-nchk",JSON.stringify(NK))}catch(e){}render()}
+  else if((NK.t||0)>(v&&v.t||0)||(!v&&(NK.i||Object.keys(NK.f).length)))nkPush()}).catch(()=>{})}
 const nkNorm=t=>String(t||"").replace(/\(.*?\)/g,"").replace(/아파트|APT|apt|\s|·|-/g,"").toLowerCase();
 function nkSim(a,b){a=nkNorm(a);b=nkNorm(b);if(!a||!b)return 0;if(a.includes(b)||b.includes(a))return 1;const bg=t=>{const o=new Map();for(let i=0;i<t.length-1;i++){const k=t.slice(i,i+2);o.set(k,(o.get(k)||0)+1)}return o},A=bg(a),B=bg(b);let n=0;for(const [k,v] of A)n+=Math.min(v,B.get(k)||0);return 2*n/Math.max(1,(a.length-1)+(b.length-1))}
 function nkStep(k,ps){if(!NKRUN)return;const L=C.filter(c=>c.lat);if(NK.i>=L.length){NKRUN=false;nkSave();toast("점검을 마쳤어요");render();return}
@@ -2272,7 +2280,7 @@ function nkApply(id,mode){const c=CID[id],f=NK.f[id];if(!c||!f)return;const body
   fetch("/api/views/"+id,{method:"PUT",headers:AH(),credentials:"same-origin",body:JSON.stringify(body)}).then(x=>{if(!x.ok)throw x.status;VIEWS=VIEWS||{};
     if(body.nm){VIEWS._nm=VIEWS._nm||{};VIEWS._nm[id]=body.nm;if(!c.aka)c.aka=c.name;c.name=body.nm}VIEWS._loc=VIEWS._loc||{};VIEWS._loc[id]=[body.la,body.ln];c.lat=body.la;c.lng=body.ln;
     try{ls.set("dj2-views",JSON.stringify(VIEWS))}catch(e){}delete NK.f[id];NK.ok[id]=1;nkSave();toast("고쳤어요");render()}).catch(e=>toast(e===403?"운영자 로그인이 필요해요":"저장하지 못했어요"))}
-function nkSec(){const F=Object.entries(NK.f).filter(([id])=>CID[id]).sort((a,b)=>(a[1].k===b[1].k?0:a[1].k==="n"?-1:1)||b[1].d-a[1].d);
+function nkSec(){nkPull();const F=Object.entries(NK.f).filter(([id])=>CID[id]).sort((a,b)=>(a[1].k===b[1].k?0:a[1].k==="n"?-1:1)||b[1].d-a[1].d);
   return `<section class="grp"><div class="gh"><h2 style="font-size:18px">단지 이름·위치 점검</h2><span class="xs" id="nkprog">${nkProg()}</span></div>
     <div class="xs" style="margin-top:4px;line-height:1.6">카카오맵 장소 검색과 하나씩 비교해요. 이름이 많이 다르거나 위치가 250m 넘게 떨어진 단지만 보여요. 전체 10분쯤 걸리고, 화면을 닫으면 멈췄다가 이어서 할 수 있어요.</div>
     <div style="display:flex;gap:6px;margin-top:10px">${NKRUN?`<button class="btn" data-act="nkstop" style="flex:1;justify-content:center">멈추기</button>`:`<button class="btn or" data-act="nkgo" style="flex:1;justify-content:center">${NK.i?"이어서 점검":"점검 시작"}</button>${NK.i?`<button class="btn" data-act="nkre" style="flex:none">처음부터</button>`:""}`}</div>
@@ -3493,7 +3501,12 @@ function vDuels(A){
   const ago=t=>{if(!t)return "";const m=(Date.now()-t)/6e4;return m<60?Math.max(1,Math.round(m))+"분 전":m<1440?Math.round(m/60)+"시간 전":m<43200?Math.round(m/1440)+"일 전":new Date(t).toISOString().slice(2,10).replace(/-/g,".")};
   const li=d=>{const p=CID[d.a],q=CID[d.b],my=d.my?CID[d.my.p]:null;return `<button class="row" style="grid-template-columns:minmax(0,1fr) auto" data-go="${dUrl(d.a,d.b,d.tid)}"><div>${d.tid?`<div class="xs" style="color:var(--or2);font-weight:700">${esc(dTitle(p,q,d.tid))}</div>`:""}<div class="nm" style="font-size:14px">${nmBr(p.name)} <span style="color:var(--or2)">vs</span> ${nmBr(q.name)}</div><div class="xs">${esc(p.dong===q.dong?p.dong:p.gu===q.gu?p.gu:RGN)} · ${d.n}명 투표${ds==="new"&&born(d)?` · ${ago(born(d))} 시작`:d.at?` · 최근 ${ago(d.at)}`:""}${my?` · 내 선택 ${esc(my.name)}`:""}</div></div>${my?`<span class="xs" style="white-space:nowrap">투표함 ›</span>`:`<span style="white-space:nowrap;padding:3px 9px;border-radius:999px;background:var(--gf);color:var(--ongf);font-size:12px;font-weight:700">투표하기</span>`}</button>`};
   return `<div style="height:22px"></div><div class="pad">${pgH("bolt","맞대결")}<div class="s" style="margin-top:6px">두 단지 중 하나를 골라요. 투표하면 결과가 열려요.</div></div>
-  <div class="pad" style="margin-top:14px;display:flex;flex-direction:column;gap:10px">${P.map(([p])=>duelCard(p.a,p.b)).join("")}</div>
+  <section class="grp" style="margin-top:14px"><div class="gh"><h2 style="font-size:18px">전체 맞대결</h2><span class="xs">${all.length}개</span></div>
+    <div role="group" aria-label="정렬" style="display:flex;gap:6px;margin-top:8px">${[["hot","인기순"],["new","최신순"],["todo","투표 안 한 것"]].map(([k,l])=>`<button class="pill" data-dsort="${k}" aria-pressed="${ds===k}" style="border-radius:8px;min-height:34px;font-size:13px;${ds===k?"background:var(--nv);color:var(--onnv);border-color:var(--nv)":""}">${l}${k==="todo"?` ${all.filter(d=>!d.my).length}`:""}</button>`).join("")}</div>
+    ${hot.length?hot.map(li).join(""):`<div class="s" style="margin-top:10px">${ds==="todo"&&all.length?"전부 투표했어요. 새 맞대결을 만들어 보세요.":"아직 투표가 없어요. 아래 맞대결에 첫 표를 던져 주세요."}</div>`}
+    ${LS.length>lim?`<button class="btn" data-act="dmore" style="margin-top:10px;width:100%;justify-content:center">더 보기 (${LS.length-lim}개 남음)</button>`:""}</section>
+  <section class="grp"><h2 style="font-size:18px">지금 붙어 볼 맞대결</h2><div class="xs" style="margin-top:2px">우리 동네 · 구 · 서울 1·2위</div></section>
+  <div class="pad" style="margin-top:4px;display:flex;flex-direction:column;gap:10px">${P.map(([p])=>duelCard(p.a,p.b)).join("")}</div>
   ${sentDuels()}
   <section class="grp"><h2 style="font-size:18px">새 맞대결 만들기</h2><div class="xs" style="margin-top:2px">비교해 보고 싶은 두 단지를 고르고 질문을 붙여 보세요</div>
     <input id="dq" maxlength="40" value="${esc(S.dq||"")}" placeholder="주제 (예: 아이 키우기엔 어디?)" autocomplete="off" style="margin-top:10px;width:100%;min-height:46px;padding:0 12px;border-radius:12px;border:1px solid var(--line);background:var(--input);color:var(--ink);font-size:15px;font-weight:700">
@@ -3502,10 +3515,6 @@ function vDuels(A){
     <div style="margin-top:12px;display:flex;flex-direction:column;gap:8px">${pick("a")}<div style="text-align:center;font:900 13px Geist,sans-serif;color:var(--or2)">VS</div>${pick("b")}</div>
     <button class="btn" data-act="dmake" ${dk.a&&dk.b&&dk.a!==dk.b?"":"disabled"} style="margin-top:10px;width:100%;justify-content:center;min-height:48px;${dk.a&&dk.b&&dk.a!==dk.b?"background:var(--gf);color:var(--ongf);border-color:var(--gf)":"opacity:.5"}">맞대결 시작하기</button></section>
   ${adSlot("duels-1")}
-  <section class="grp"><div class="gh"><h2 style="font-size:18px">전체 맞대결</h2><span class="xs">${all.length}개</span></div>
-    <div role="group" aria-label="정렬" style="display:flex;gap:6px;margin-top:8px">${[["hot","인기순"],["new","최신순"],["todo","투표 안 한 것"]].map(([k,l])=>`<button class="pill" data-dsort="${k}" aria-pressed="${ds===k}" style="border-radius:8px;min-height:34px;font-size:13px;${ds===k?"background:var(--nv);color:var(--onnv);border-color:var(--nv)":""}">${l}${k==="todo"?` ${all.filter(d=>!d.my).length}`:""}</button>`).join("")}</div>
-    ${hot.length?hot.map(li).join(""):`<div class="s" style="margin-top:10px">${ds==="todo"&&all.length?"전부 투표했어요. 새 맞대결을 만들어 보세요.":"아직 투표가 없어요. 위 맞대결에 첫 표를 던져 주세요."}</div>`}
-    ${LS.length>lim?`<button class="btn" data-act="dmore" style="margin-top:10px;width:100%;justify-content:center">더 보기 (${LS.length-lim}개 남음)</button>`:""}</section>
   ${mineL.length?`<section class="grp"><h2 style="font-size:18px">내가 투표한 맞대결</h2>${mineL.map(li).join("")}</section>`:""}
   <div class="note" style="background:transparent;color:var(--mute);font-size:12px">투표 결과는 주거 점수에 들어가지 않아요. 참고용이며 투자 권유가 아닙니다.</div>`;
 }
@@ -4040,7 +4049,7 @@ document.addEventListener("click",async e=>{
     case "qshare":qShare();break;
     case "qfresh":{let f0={};try{f0=JSON.parse(ls.get("dj2-fit")||"{}")}catch(_){}S.fit=Object.assign({},FIT0,f0);if(!Array.isArray(S.fit.kids))S.fit.kids=[];S.qAns={};S.qFrom="";QRK=null;go("quick");break}
     case "qinvite":qInvite();break;
-    case "qfull":ls.set("dj2-quick","1");saveFit();go("fit");break;
+    case "qfull":ls.set("dj2-quick","1");saveFit();S.fitOpen=false;go("fit");scrollTo(0,0);break;
     case "qhome":S.qHome=true;S.visitSearch=false;S.inspSearch=false;go("search");toast("지금 사는 단지를 골라 주세요");break;
     case "qskip":ls.set("dj2-quick","1");if(!ls.get("dj2-dong")){go("start");break}go("home");break;
     case "qdone":ls.set("dj2-quick","1");saveFit();S.qFrom="";if(!ls.get("dj2-dong")){S.dong=null;S.onbStep=0;go("onboard");break}go("home");toast("첫 화면에 내 조건 대장이 보여요");break;
@@ -4174,9 +4183,9 @@ function hydrateMaps(){
     if(el.dataset.rvp){rvPickTile(k,el);return}
     if(el.dataset.map){const [la,ln]=el.dataset.map.split(",").map(Number),pos=new k.maps.LatLng(la,ln),m=new k.maps.Map(el,{center:pos,level:4,draggable:true,scrollwheel:false});m.addControl(new k.maps.ZoomControl(),k.maps.ControlPosition.RIGHT);
       const lab=(p,html,z)=>new k.maps.CustomOverlay({map:m,position:p,content:html,yAnchor:1.15,zIndex:z});
-      lab(pos,`<div style="padding:5px 9px;border-radius:10px;background:#d9a520;color:#101a30;font:800 12px 'Noto Sans KR',sans-serif;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.3)">🏠 ${el.dataset.nm}</div>`,3);
-      const st=(el.dataset.st||"").split(",").map(Number);if(st[0]){const sp=new k.maps.LatLng(st[0],st[1]);lab(sp,`<div style="padding:4px 8px;border-radius:10px;background:#1b2a4a;color:#fff;font:700 11.5px 'Noto Sans KR',sans-serif;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.3)">🚇 ${el.dataset.stn} · ${el.dataset.stm}분</div>`,2);
-        new k.maps.Polyline({map:m,path:[pos,sp],strokeWeight:3,strokeColor:"#1b2a4a",strokeOpacity:.7,strokeStyle:"shortdash"});const b=new k.maps.LatLngBounds();b.extend(pos);b.extend(sp);m.setBounds(b,50,40,40,40);el._fit=()=>m.setBounds(b,50,40,40,40)}
+      lab(pos,`<div style="padding:5px 10px;border-radius:8px;background:#1b2a4a;color:#f2d68a;font:800 12px 'Noto Sans KR',sans-serif;white-space:nowrap;box-shadow:0 2px 6px rgba(16,26,48,.25)">${el.dataset.nm}</div>`,3);
+      const st=(el.dataset.st||"").split(",").map(Number);if(st[0]){const sp=new k.maps.LatLng(st[0],st[1]);lab(sp,`<div style="padding:4px 8px;border-radius:8px;background:#fff;color:#1b2a4a;border:1px solid rgba(27,42,74,.25);font:700 11.5px 'Noto Sans KR',sans-serif;white-space:nowrap;box-shadow:0 1px 4px rgba(16,26,48,.15)">${el.dataset.stn} · ${el.dataset.stm}분</div>`,2);
+        const b=new k.maps.LatLngBounds();b.extend(pos);b.extend(sp);m.setBounds(b,50,40,40,40);el._fit=()=>m.setBounds(b,50,40,40,40)}
       // 지도를 만들 때 칸 크기가 아직 0이면 타일이 안 뜨고 핀이 겹쳐요 → 그려진 뒤 다시 맞춰요
       const fix=()=>{try{m.relayout();if(el._fit)el._fit();else m.setCenter(pos)}catch(_){}};requestAnimationFrame(fix);setTimeout(fix,350);if(window.ResizeObserver){const ro=new ResizeObserver(fix);ro.observe(el)}
       return}

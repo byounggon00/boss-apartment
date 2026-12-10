@@ -322,6 +322,16 @@ export async function handleApi({ request, env, params, ctx }) {
     await env.DB.prepare("INSERT OR IGNORE INTO visits (day, vid, at) VALUES (?, ?, ?)").bind(kday(), vid, Date.now()).run();
     return json({ ok: true });
   }
+  // 운영자 메모장: 단지 이름·위치 점검 결과처럼 어느 기기에서나 이어 보는 값 (키 하나에 JSON 한 덩어리)
+  if (route === "admin/kv") {
+    if (!(await isAdmin(env, request))) return json({ error: "admin only" }, 403);
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS akv (k TEXT PRIMARY KEY, v TEXT, at INTEGER)").run();
+    const k = String(url.searchParams.get("k") || "");
+    if (!/^[a-z0-9_-]{1,32}$/.test(k)) return json({ error: "bad key" }, 400);
+    if (method === "GET") { const r = await env.DB.prepare("SELECT v, at FROM akv WHERE k = ?").bind(k).first(); return json({ v: r ? JSON.parse(r.v) : null, at: r ? r.at : 0 }, 200, { "cache-control": "no-store" }); }
+    if (method === "PUT") { const t = await request.text(); if (t.length > 400000) return json({ error: "too big" }, 413); try { JSON.parse(t); } catch { return json({ error: "bad json" }, 400); } const at = Date.now(); await env.DB.prepare("INSERT INTO akv (k, v, at) VALUES (?, ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, at = excluded.at").bind(k, t, at).run(); return json({ ok: 1, at }); }
+    return json({ error: "method" }, 405);
+  }
   if (route === "admin/stats" && method === "GET") {
     if (!(await isAdmin(env, request))) return json({ error: "admin only" }, 403);
     return json(await opsStats(env), 200, { "cache-control": "no-store" });
