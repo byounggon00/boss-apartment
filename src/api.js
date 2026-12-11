@@ -322,6 +322,24 @@ export async function handleApi({ request, env, params, ctx }) {
     await env.DB.prepare("INSERT OR IGNORE INTO visits (day, vid, at) VALUES (?, ?, ?)").bind(kday(), vid, Date.now()).run();
     return json({ ok: true });
   }
+  // 순위 기록: 운영자 기기가 일주일에 한 번 동네 주거·시세 순위를 올려 두면, 모두가 "지난주 대비 ▲▼"를 볼 수 있어요
+  if (route === "rksnap") {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS rksnap (day TEXT PRIMARY KEY, v TEXT, at INTEGER)").run();
+    if (method === "GET") {
+      const r = await env.DB.prepare("SELECT day, v FROM rksnap ORDER BY day DESC LIMIT 6").all();
+      return json({ s: (r.results || []).map(x => ({ day: x.day, v: JSON.parse(x.v) })) }, 200, { "cache-control": "public, max-age=1800" });
+    }
+    if (method === "PUT") {
+      if (!(await isAdmin(env, request))) return json({ error: "admin only" }, 403);
+      const t = await request.text(); if (t.length > 300000) return json({ error: "too big" }, 413);
+      try { const o = JSON.parse(t); if (!o || typeof o !== "object" || Array.isArray(o)) throw 0; } catch { return json({ error: "bad json" }, 400); }
+      const day = kday();
+      await env.DB.prepare("INSERT OR REPLACE INTO rksnap (day, v, at) VALUES (?, ?, ?)").bind(day, t, Date.now()).run();
+      await env.DB.prepare("DELETE FROM rksnap WHERE day NOT IN (SELECT day FROM rksnap ORDER BY day DESC LIMIT 12)").run();
+      return json({ ok: 1, day });
+    }
+    return json({ error: "method" }, 405);
+  }
   // 단지 → 역 도보 길: 카카오맵 도보 경로 API를 단지마다 한 번만 부르고 D1에 저장해 둬요 (지도에 점선으로 그려요)
   if (route === "walk" && method === "GET") {
     const cid = String(url.searchParams.get("cid") || ""), P = s => String(url.searchParams.get(s) || "").split(",").map(Number);
@@ -944,10 +962,10 @@ export async function handleApi({ request, env, params, ctx }) {
         await env.DB.prepare("CREATE TABLE IF NOT EXISTS views (cid TEXT PRIMARY KEY, pano INTEGER, pan REAL, tilt REAL, zoom REAL, updated INTEGER)").run();
         const { results } = await env.DB.prepare("SELECT * FROM views").all();
         const o = {};
-        const L = {}, N = {};
-        for (const r of results) { o[r.cid] = r.photo ? [r.pano, r.pan, r.tilt, r.zoom, r.photo] : [r.pano, r.pan, r.tilt, r.zoom]; if (r.la && r.ln) L[r.cid] = [r.la, r.ln]; if (r.nm) N[r.cid] = r.nm; }
+        const L = {}, N = {}, P = {};
+        for (const r of results) { o[r.cid] = r.photo ? [r.pano, r.pan, r.tilt, r.zoom, r.photo] : [r.pano, r.pan, r.tilt, r.zoom]; if (r.la && r.ln) L[r.cid] = [r.la, r.ln]; if (r.nm) N[r.cid] = r.nm; if (r.pla && r.pln) P[r.cid] = [r.pla, r.pln]; }
         // 운영자가 고친 단지 위치 (원본 좌표가 다른 단지를 가리킬 때)
-        o._loc = L; o._nm = N;
+        o._loc = L; o._nm = N; o._pp = P;
         return o;
       });
       return new Response(v, { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=60" } });
@@ -987,8 +1005,12 @@ export async function handleApi({ request, env, params, ctx }) {
         return json({ ok: true });
       }
       if (!d.pano) return json({ error: "pano" }, 400);
-      await env.DB.prepare("INSERT INTO views (cid, pano, pan, tilt, zoom, updated) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(cid) DO UPDATE SET pano=excluded.pano, pan=excluded.pan, tilt=excluded.tilt, zoom=excluded.zoom, updated=excluded.updated")
-        .bind(cid, Math.round(n(d.pano)), n(d.pan), n(d.tilt), n(d.zoom), Date.now()).run(); await bust(env, "views");
+      // 로드뷰 지점의 좌표도 같이 저장: 카카오가 사진을 새로 찍어 지점 번호가 바뀌어도 같은 자리·같은 방향으로 다시 찾아요
+      try { await env.DB.prepare("ALTER TABLE views ADD COLUMN pla REAL").run(); } catch {}
+      try { await env.DB.prepare("ALTER TABLE views ADD COLUMN pln REAL").run(); } catch {}
+      const pla = n(d.pla), pln = n(d.pln), okp = pla > 37 && pla < 38 && pln > 126.5 && pln < 127.5;
+      await env.DB.prepare("INSERT INTO views (cid, pano, pan, tilt, zoom, updated, pla, pln) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(cid) DO UPDATE SET pano=excluded.pano, pan=excluded.pan, tilt=excluded.tilt, zoom=excluded.zoom, updated=excluded.updated, pla=excluded.pla, pln=excluded.pln")
+        .bind(cid, Math.round(n(d.pano)), n(d.pan), n(d.tilt), n(d.zoom), Date.now(), okp ? pla : null, okp ? pln : null).run(); await bust(env, "views");
       return json({ ok: true });
     }
   }
