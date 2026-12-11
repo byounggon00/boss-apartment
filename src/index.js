@@ -47,7 +47,7 @@ export default {
         .on('meta[property="og:title"]', set(title))
         .on('meta[property="og:description"]', set(desc))
         .on('meta[name="description"]', set(desc))
-        .on('meta[property="og:image"]', set(url.origin + "/og-poll.png?v=20261211"))
+        .on('meta[property="og:image"]', set(url.origin + "/og-poll.png?v=20261211g"))
         .on('meta[property="og:url"]', set(url.href))
         .transform(new Response(page.body, { status: 200, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } }));
     }

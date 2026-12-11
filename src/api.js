@@ -864,12 +864,14 @@ export async function handleApi({ request, env, params, ctx }) {
       const ipRaw = request.headers.get("cf-connecting-ip") || "";
       const ip = ipRaw ? [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ipRaw + (env.ADMIN_KEY || ""))))].slice(0, 8).map((z) => z.toString(16).padStart(2, "0")).join("") : "";
       if (ip) { const r = await env.DB.prepare("SELECT COUNT(*) AS n FROM tap WHERE ip = ? AND at > ?").bind(ip, Date.now() - 864e5).first(); if (r && r.n >= 300) return json({ error: "limit" }, 429); }
-      // 주민 표: 로그인했고 이 단지를 '내 단지'로 등록한 사람만 (주민 한 줄 투표 tq:만)
+      // 주민 표: 로그인했고 이 단지를 '내 단지'로 등록한 사람만 (주민 한 줄 투표 tq: · 응원 ch:)
       let res = 0;
-      if (k.startsWith("tq:")) {
+      if (k.startsWith("tq:") || k.startsWith("ch:")) {
         const cid = k.split(":")[1], u = await session(env, request);
         if (u) { const row = await env.DB.prepare("SELECT data FROM ratings WHERE uid = ?").bind(u.uid).first(); try { const d = row && JSON.parse(row.data); if (d && d.home && d.home.cid === cid) res = 1; } catch {} }
       }
+      // 우리 단지 응원(ch:)은 주민만
+      if (k.startsWith("ch:") && !res) return json({ error: "res" }, 403);
       await env.DB.prepare("INSERT INTO tap (k, vid, a, at, ip, r) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(k, vid) DO UPDATE SET a = excluded.a, at = excluded.at, r = excluded.r").bind(k, vid, a, Date.now(), ip, res).run();
       return json((await tally([k], vid))[k]);
     }

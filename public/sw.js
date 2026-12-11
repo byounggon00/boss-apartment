@@ -44,7 +44,7 @@ self.addEventListener("fetch", (e) => {
 self.addEventListener("push", (e) => {
   let m = {};
   try { m = e.data ? e.data.json() : {}; } catch (_) { m = { t: "대장 아파트", b: e.data ? e.data.text() : "" }; }
-  e.waitUntil(self.registration.showNotification(m.t || "대장 아파트", { body: m.b || "", icon: "/icon-192.png", badge: "/icon-192.png", data: { u: m.u || "/" }, tag: m.u || "dj" }));
+  e.waitUntil(self.registration.showNotification(m.t || "대장 아파트", { body: m.b || "", icon: "/icon-192.png?v=2", badge: "/icon-192.png?v=2", data: { u: m.u || "/" }, tag: m.u || "dj" }));
 });
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();
