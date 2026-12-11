@@ -19,7 +19,8 @@
 <meta property="og:url" content="https://daejang.app/">
 <link rel="preconnect" href="https://dapi.kakao.com" crossorigin><link rel="preconnect" href="https://t1.daumcdn.net" crossorigin>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Geist:wght@500;700&family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@500;700&family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <style>
 /* VOICE: 어두운 계기판 — 숫자는 크고 정확하게, 나머지는 조용하게
    IDEA: 야간 계측기. 검은 패널 위 주황 바늘이 "우리 동 대장"을 가리킨다
@@ -254,7 +255,7 @@ summary::-webkit-details-marker{display:none}
 </head>
 <body>
 <noscript><p><a href="/gu">서울 구별 대장 아파트 순위 보기</a></p></noscript>
-<div class="app" id="app"></div>
+<div class="app" id="app"><div id="boot" style="min-height:80vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;color:#d4af62;font:700 15px system-ui,sans-serif"><svg width="44" height="44" viewBox="0 0 24 24" fill="#d4af62"><path d="M3 7l4.5 4L12 4l4.5 7L21 7v10H3z"/><rect x="3" y="18.5" width="18" height="2"/></svg><span>대장 아파트</span><span style="font-weight:500;font-size:12px;color:#8f9ab0">서울 단지 정보를 불러오는 중…</span></div></div>
 <nav class="tabs" id="tabs" aria-label="주요 화면"></nav>
 <div id="ovl"></div>
 <button id="demob" data-act="demo" style="display:none;position:fixed;top:calc(env(safe-area-inset-top) + 6px);right:8px;z-index:60;padding:4px 10px;border-radius:999px;border:1px solid var(--or);background:var(--bg);color:var(--or2);font-size:11px;font-weight:800">샘플 보기 중 ✕</button>
@@ -266,6 +267,7 @@ var REGION=(function(){var k="";try{k=localStorage.getItem("dj2-reg")||""}catch(
 document.write('<script src="/data/'+REGION.f+'?v=20261206a"><\/script>');
 </script>
 <script src="/data/elev.js?v=20261207"></script>
+<script>try{if("serviceWorker" in navigator)navigator.serviceWorker.register("/sw.js").catch(function(){})}catch(e){}</script>
 <script>
 {
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -971,7 +973,7 @@ const PUSHOK=typeof navigator!=="undefined"&&"serviceWorker" in navigator&&typeo
 const IOSWEB=/iPhone|iPad|iPod/.test(navigator.userAgent)&&!navigator.standalone;
 // 카톡 안(인앱 브라우저)에서는 알림을 켤 수 없어요 → 카톡이 제공하는 '외부 브라우저로 열기'로 넘겨요 (안드로이드는 크롬·삼성 인터넷, 아이폰은 사파리)
 const KAKAO=/KAKAOTALK/i.test(navigator.userAgent);
-function openExt(go){const u=location.origin+"/#"+(go||"my");location.href="kakaotalk://web/openExternal?url="+encodeURIComponent(u)}
+function openExt(go){const u=SHO+"/#"+(go||"my");location.href="kakaotalk://web/openExternal?url="+encodeURIComponent(u)}
 const pushOn=()=>PUSHOK&&Notification.permission==="granted"&&ls.get("dj2-push")==="1";
 async function pushSub(){if(KAKAO){toast("카톡 안에서는 알림을 켤 수 없어요. 브라우저로 열어 드릴게요");setTimeout(()=>openExt("my"),900);return false}if(!PUSHOK){toast(IOSWEB?"아이폰은 공유 → '홈 화면에 추가' 후 그 아이콘으로 열면 알림을 받을 수 있어요":"이 브라우저는 알림을 지원하지 않아요");return false}
   try{const perm=await Notification.requestPermission();if(perm!=="granted"){toast("알림이 꺼져 있어요. 브라우저 설정에서 허용해 주세요");return false}
@@ -1245,12 +1247,12 @@ const FSK=["w1","w2","kids","budget","band","gus","sch","priv","pri","pv","facs"
 const b64u={en:o=>btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,""),de:t=>JSON.parse(decodeURIComponent(escape(atob(String(t).replace(/-/g,"+").replace(/_/g,"/")))))};
 function fsCode(){const o={};for(const k of FSK){const v=S.fit[k];if(v==null||v===""||(Array.isArray(v)&&!v.length))continue;o[k]=v}return b64u.en(o)}
 function fsApply(code){let o=null;try{o=b64u.de(code)}catch(e){}if(!o||typeof o!=="object")return;if(!S.fitBak)S.fitBak=JSON.parse(JSON.stringify(S.fit));const f={...FIT0,kids:[]};for(const k of FSK)if(o[k]!==undefined)f[k]=o[k];if(!Array.isArray(f.kids))f.kids=[];if(f.gus)f.gus=f.gus.filter(g=>GUS.includes(g)).slice(0,3);S.fit=f;S.fitShared=1;S.fitTouched=true;S.fitOpen=false;QRK=null;LCD=null}
-async function fShare(){const {R,X}=fitRank(),T=R.slice(0,10),u=location.origin+"/#fs-"+fsCode(),f=S.fit;
+async function fShare(){const {R,X}=fitRank(),T=R.slice(0,10),u=SHO+"/#fs-"+fsCode(),f=S.fit;
   const cond=[f.nh&&f.mode==="rent"?"전세":"매매",f.budget!=null?`${f.budget}억 이하`:"",BL[f.band]||"",(f.gus||[]).join("·"),...[f.w1,f.w2].filter(Boolean).map(w=>`${String((wpOf(w)||[w])[0]).replace(/역$/,"")} 출근`),f.kids.length?"자녀 "+f.kids.map(k=>({y:"유아",e:"초등",m:"중등",h:"고등"})[k]).join("·"):"",...PRI.filter(q=>(f.pri||[]).includes(q[0])).map(q=>q[1])].filter(Boolean).join(" · ");
   const msg=`[내 조건 주거 대장 Top ${T.length}]\n${cond}\n${T.map((r,i)=>`${i+1}위 ${r.c.name} (${r.c.gu} ${r.c.dong.replace(/\(.*\)/,"")})`).join("\n")}\n집값 말고 학군·교통·단지로만 매긴 순위예요 👉`;
   try{if(navigator.share){await navigator.share({text:msg,url:u});return}}catch(e){if(e&&e.name==="AbortError")return}
   try{await navigator.clipboard.writeText(msg+" "+u);toast("링크를 복사했어요 · 카톡에 붙여 넣어 주세요")}catch(_){toast(u)}}
-async function qShare(){const T=quickAll().L.slice(0,3),u=location.origin+"/#qs-"+qCode(),f=S.fit;
+async function qShare(){const T=quickAll().L.slice(0,3),u=SHO+"/#qs-"+qCode(),f=S.fit;
   const cond=[f.w1?`${f.w1.replace(/역$|DMC/g,"")} 출근`:"",(QKID.find(x=>x[0]===quickKid(f))||[0,""])[1]&&quickKid(f)!=="none"?`${QKID.find(x=>x[0]===quickKid(f))[1]} 자녀`:"",(f.pri||[])[0]?{new:"새 아파트",big:"대단지",stn:"역세권",fac:"커뮤니티",park:"주차 여유"}[f.pri[0]]:"",f.budget!=null?`${QBL[f.band==null?1:f.band]} ${f.budget}억 이하`:""].filter(Boolean).join(" · ");
   const msg=`[내 조건 주거 대장]\n${cond}\n${T.map((r,i)=>`${i+1}위 ${r.c.name} (${r.c.gu})`).join("\n")}\n집값 말고 학군·교통·단지로만 매긴 순위예요 👉`;
   try{if(navigator.share){await navigator.share({text:msg,url:u});return}}catch(e){if(e&&e.name==="AbortError")return}
@@ -1268,7 +1270,7 @@ function qNudge(){const f=S.fit,hm=mine().home;let k,t;
   else return "";
   return `<button data-qmore="${k}" style="display:flex;align-items:center;gap:8px;width:100%;margin-top:8px;padding:9px 12px;border-radius:12px;border:0;background:var(--accbg);color:inherit;text-align:left;font-size:13px;font-weight:600"><span style="flex:none;color:var(--or2);display:flex">${ic("plus",14,2.4)}</span><span style="flex:1;min-width:0">${t}</span><span style="flex:none;color:var(--or2);font-weight:800">›</span></button>`}
 // 친구에게 '30초 내 대장 찾기' 보내기 (내 조건은 담지 않고 빈 테스트로)
-async function qInvite(){const u=location.origin+"/#quick",msg="비싼 곳 말고, 나한테 살기 좋은 아파트는 어디일까?\n학군·교통·단지 조건만 고르면 30초 만에 "+RGN+" 맞춤 순위가 나와요 👉";
+async function qInvite(){const u=SHO+"/#quick",msg="비싼 곳 말고, 나한테 살기 좋은 아파트는 어디일까?\n학군·교통·단지 조건만 고르면 30초 만에 "+RGN+" 맞춤 순위가 나와요 👉";
   try{if(navigator.share){await navigator.share({text:msg,url:u});return}}catch(e){if(e&&e.name==="AbortError")return}
   try{await navigator.clipboard.writeText(msg+" "+u);toast("링크를 복사했어요 · 카톡에 붙여 넣어 주세요")}catch(_){toast(u)}}
 const invRow=(mt=8)=>`<button data-act="qinvite" style="display:flex;align-items:center;justify-content:center;gap:6px;width:100%;margin-top:${mt}px;padding:10px;border-radius:12px;border:1px dashed var(--line2);background:none;color:var(--ink2);font-size:13px;font-weight:700">${ic("share",14)}친구에게 '30초 내 대장 찾기' 보내기</button>`;
@@ -1831,7 +1833,9 @@ const isKing=u=>(actStat().tong[u]||[]).join("·");
 const skyLv=u=>({1:1,2:4,3:7,4:10})[lvOfU(u).lv]||0;
 const avChip=u=>{const a=avOf(u),nk=nickOf(docs[u])||"익명";return `<span style="flex:none;display:inline-flex;align-items:center;gap:4px;max-width:110px">${avDot(a.e,a.c,18)}<b style="color:var(--ink2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(nk)}</b></span>`};
 const newFid=()=>Math.random().toString(36).slice(2,8).replace(/[^a-z0-9]/g,"x");
-const colUrl=(uid,f)=>location.origin+location.pathname+"#col-"+uid+"-"+f;
+// 공유 링크는 늘 대표 주소로 (옛 workers.dev 로 열어도 카톡에는 daejang.app 이 가요)
+const SHO=/\.workers\.dev$/.test(location.hostname)?"https://daejang.app":location.origin;
+const colUrl=(uid,f)=>SHO+"/#col-"+uid+"-"+f;
 function inCols(d,id){const C2=colsOf(d);return C2.o.filter(k=>C2.f[k].ids.includes(id))}
 function mutCols(d){if(!d.cols||!Array.isArray(d.cols.o))d.cols={o:[],f:{}};d.cols.f=d.cols.f||{};return d.cols}
 function tile(c,o={}){
@@ -1915,7 +1919,7 @@ async function pollCreate(){const P=S.pn;if(!P||P.ids.length<2)return;{const ex=
   const body={q:"둘 중 어디가 대장이야?",nick:nickOf(mine()),ids:P.ids,o:Object.fromEntries(P.ids.map(k=>[k,pollSnap(k)]))};
   try{const r=await fetch("/api/poll",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body),credentials:"same-origin"});const j=await r.json();if(!r.ok||!j.id)throw j;
     PL.list=[{...body,id:j.id,n:0,at:Date.now()},...(PL.list||[])];PL.at=Date.now();S.pn=null;ov="";go(dUrl(P.ids[0],P.ids[1]));pollShare(j.id,body)}catch(e){toast(e&&e.error==="daily limit"?"오늘은 더 만들 수 없어요":"링크를 만들지 못했어요. 잠시 후 다시 시도해 주세요")}}
-async function pollShare(id,p){const u=location.origin+"/p/"+id,names=p.ids.map(k=>(p.o[k]||{}).n||"").join(" vs "),t=`${names}\n둘 중 어디가 대장이야? 👉 ${u}`;
+async function pollShare(id,p){const u=SHO+"/p/"+id,names=p.ids.map(k=>(p.o[k]||{}).n||"").join(" vs "),t=`${names}\n둘 중 어디가 대장이야? 👉 ${u}`;
   try{if(navigator.share){await navigator.share({title:"둘 중 어디가 대장이야?",text:`${names}\n둘 중 어디가 대장이야? 👉`,url:u});return}}catch(e){if(e&&e.name==="AbortError")return}
   try{await navigator.clipboard.writeText(t);toast("링크를 복사했어요 · 카톡에 붙여 넣어 보내세요")}catch(_){toast(u)}}
 function pollLoad(id,force){S.pollc=S.pollc||{};const c=S.pollc[id];if(c&&(c.loading||(!force&&c.d)))return;S.pollc[id]={loading:1,d:c&&c.d};
@@ -2670,7 +2674,7 @@ async function repShare(cid){const D=inspOf(cid),A=inspAll(),meta=(()=>{try{retu
   const body={cid,d:{f:D.f,fm:D.fm,ph:D.ph||{},hs:D.hs,ask:D.ask,br:(D.br||[]).map(o=>({n:o.n,a:o.a})),one:D.one||"",t0:D.t0,t1:D.t1},id:m.id,tok:m.tok};
   try{const r=await fetch("/api/rep",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)}),j=await r.json();if(!r.ok||!j.id)throw new Error(j.error||"save");
     meta[cid]={id:j.id,tok:j.tok||m.tok};ls.set("dj2-rep",JSON.stringify(meta));
-    const u=location.origin+"/r/"+j.id,c=CID[cid],n=inspCnt(D),msg=`[임장 리포트] ${c.name}\n${D.one?`"${D.one}"\n`:""}현장 ${n.f}/${INSN} 확인 · 같이 봐 줘요 👉`;
+    const u=SHO+"/r/"+j.id,c=CID[cid],n=inspCnt(D),msg=`[임장 리포트] ${c.name}\n${D.one?`"${D.one}"\n`:""}현장 ${n.f}/${INSN} 확인 · 같이 봐 줘요 👉`;
     try{if(navigator.share){await navigator.share({text:msg,url:u});return}}catch(e){if(e&&e.name==="AbortError")return}
     try{await navigator.clipboard.writeText(msg+" "+u);toast("링크를 복사했어요 · 카톡에 붙여 넣어 주세요")}catch(_){toast(u)}}
   catch(e){toast("공유 링크를 만들지 못했어요 · 잠시 뒤 다시 해 주세요")}}
@@ -3255,7 +3259,7 @@ function duelCheer(a,b,t){const R=myResCids(),my=id=>R.includes(id)||!!(TAPC["ch
   return `<section class="grp"><div style="padding:16px;border-radius:16px;border:1.5px solid var(--or);background:var(--accbg)"><b style="font-size:15px">우리 단지 응원하기</b>
     <div class="xs" style="margin-top:4px;line-height:1.6"><b style="color:var(--or2)">${esc(mineC.name)}</b> · ${lead}. 입주민 단톡방에 보내면 주민들이 와서 한 표씩 보태요.</div>
     <button class="btn or" data-act="cheer" data-a="${a.id}" data-b="${b.id}" data-t="${t}" data-m="${mineC.id}" style="margin-top:12px;width:100%;justify-content:center;min-height:48px;font-weight:800">${ic("share",17)} 단톡방에 응원 요청 보내기</button></div></section>`}
-async function cheerShare(a,b,t,m){const A=CID[a],B=CID[b],M=CID[m],O=M===A?B:A,x=duelAll(a,b,t),p=dPct(x,m),q=dPct(x,O.id),u=location.origin+"/d/"+a+"-"+b+(t?"-"+t:"");
+async function cheerShare(a,b,t,m){const A=CID[a],B=CID[b],M=CID[m],O=M===A?B:A,x=duelAll(a,b,t),p=dPct(x,m),q=dPct(x,O.id),u=SHO+"/d/"+a+"-"+b+(t?"-"+t:"");
   const msg=`[${M.name} 응원] ${A.name} vs ${B.name} 어디가 대장?\n${!x.n?"아직 첫 표 전이에요.":`지금 ${p}% 대 ${q}%${p<q?"로 밀리고 있어요!":p>q?"로 앞서는 중!":" 동률!"}`} 우리 단지에 한 표 부탁해요 👉`;
   try{if(navigator.share){await navigator.share({text:msg,url:u});return}}catch(e){if(e&&e.name==="AbortError")return}
   try{await navigator.clipboard.writeText(msg+" "+u);toast("응원 문구를 복사했어요 · 단톡방에 붙여 넣어 주세요")}catch(_){toast(u)}}
@@ -3838,7 +3842,7 @@ document.addEventListener("click",async e=>{
   if(ds.ddv){S.ddJust=true;const i=ds.ddv.lastIndexOf("|"),y=scrollY;anonVote(ds.ddv.slice(0,i),ds.ddv.slice(i+1)).then(()=>scrollTo(0,y));return}
   if(ds.askb!=null){S.askB=+ds.askb||0;render();return}
   if(ds.act){const A3=ds.act;
-    if(A3==="noteref"){const u=location.origin+"/?r="+encodeURIComponent(me)+"#score-"+ds.cid,t=`${CID[ds.cid].name} 자세한 임장 기록(체크리스트·좋은 점·아쉬운 점·중개사무소 문의)은 대장 아파트에서 👉 ${u}`;(async()=>{try{await navigator.clipboard.writeText(t);toast("영상 설명에 붙여 넣을 문구를 복사했어요")}catch(_){toast(u)}})();return}
+    if(A3==="noteref"){const u=SHO+"/?r="+encodeURIComponent(me)+"#score-"+ds.cid,t=`${CID[ds.cid].name} 자세한 임장 기록(체크리스트·좋은 점·아쉬운 점·중개사무소 문의)은 대장 아파트에서 👉 ${u}`;(async()=>{try{await navigator.clipboard.writeText(t);toast("영상 설명에 붙여 넣을 문구를 복사했어요")}catch(_){toast(u)}})();return}
     if(A3==="unln"){const k=ds.k,p=+ds.p,f=()=>{if(myBal()<p){toast(`포인트가 ${p-myBal()}P 모자라요. 현장 기록을 남기거나 현장 질문에 답해 보세요`);return}const y=scrollY;const rf=refFor(k.split("|")[0],k.split("|")[1]);saveDoc(d=>{d.uln=d.uln||{};d.uln[k]=rf?{at:Date.now(),p,r:1}:{at:Date.now(),p};const ks=Object.keys(d.uln);if(ks.length>500)delete d.uln[ks[0]]});scrollTo(0,y);toast(`${p}P를 써서 열었어요 · 절반은 작성자에게 가요`)};if(!needLogin(f))f();return}
     if(A3==="unl"){const cid=ds.cid,f=()=>{if(myBal()<PT.unlock){toast(`포인트가 ${PT.unlock-myBal()}P 모자라요. 현장 기록을 남기거나 현장 질문에 답해 보세요`);return}const y=scrollY;saveDoc(d=>{d.ul=d.ul||{};d.ul[cid]={at:Date.now(),by:"pt"};const ks=Object.keys(d.ul);if(ks.length>300)delete d.ul[ks[0]]});scrollTo(0,y);toast(`${PT.unlock}P를 써서 열었어요`)};if(!needLogin(f))f();return}
     if(A3==="paywall"){S.payFor=ds.cid;ov="pay";render();return}
@@ -4005,7 +4009,7 @@ document.addEventListener("click",async e=>{
   if(ds.rhpick){S.draft.cid=ds.rhpick;S.draft.loc=null;render();return}
   if(ds.rhclear){S.draft.cid="";render();const q=$("rhq");if(q)q.focus();return}
   if(ds.act==="dpeek"){S.dpeek=true;render();return}
-  if(ds.act==="dshare"){const a=CID[ds.a],b=CID[ds.b],url=location.origin+"/#"+dUrl(a.id,b.id,ds.t),txt=`${dTitle(a,b,ds.t)} ${a.name} vs ${b.name}, 투표해 주세요`;
+  if(ds.act==="dshare"){const a=CID[ds.a],b=CID[ds.b],url=SHO+"/#"+dUrl(a.id,b.id,ds.t),txt=`${dTitle(a,b,ds.t)} ${a.name} vs ${b.name}, 투표해 주세요`;
     try{if(navigator.share){await navigator.share({url});return}}catch(e){if(e&&e.name==="AbortError")return}
     try{await navigator.clipboard.writeText(url);toast("링크를 복사했어요")}catch(_){toast(url)}return}
   if(ds.pin){S.sel=ds.pin;render();return}
@@ -4175,7 +4179,9 @@ document.addEventListener("click",async e=>{
     case "locate":S.sel=null;render();break;
     case "mode":S.mode=S.mode==="price"?"live":"price";render();break;
     case "share":
-      {const u=location.href;try{if(navigator.share){await navigator.share({url:u});break}}catch(e){if(e&&e.name==="AbortError")break}
+      {const h=location.hash.slice(1),sc=h.match(/^score-([A-Za-z0-9]+)/),du=h.match(/^duel-([A-Za-z0-9]+-[A-Za-z0-9]+(?:-[a-z0-9]{1,8})?)/);
+      // 카톡 미리보기에 단지 이름이 보이도록 단지·맞대결은 /c/ · /d/ 주소로 보내요
+      const u=sc?SHO+"/c/"+sc[1]:du?SHO+"/d/"+du[1]:SHO+"/"+(h?"#"+h:"");try{if(navigator.share){await navigator.share({url:u});break}}catch(e){if(e&&e.name==="AbortError")break}
       try{await navigator.clipboard.writeText(u);toast("링크를 복사했어요")}catch(_){try{const ta=document.createElement("textarea");ta.value=u;ta.style.position="fixed";ta.style.opacity="0";document.body.appendChild(ta);ta.select();const ok=document.execCommand("copy");ta.remove();toast(ok?"링크를 복사했어요":"주소창의 링크를 복사해 주세요")}catch(_){toast("주소창의 링크를 복사해 주세요")}}}break;
     case "copytext":
       try{await navigator.clipboard.writeText(shareText());$("shmsg").textContent="문구를 복사했어요."}catch(_){$("shmsg").textContent="복사가 막혀 있어요. 위 문구를 길게 눌러 복사해 주세요."}break;
@@ -4407,6 +4413,7 @@ if(S.logged==="")S.logged=null;
 {const pm=location.pathname.match(/^\/p\/([a-f0-9]{10})\/?$/);if(pm&&!location.hash)try{history.replaceState(null,"","#poll-"+pm[1])}catch(_){}}
 {const rm=location.pathname.match(/^\/r\/([a-f0-9]{10})\/?$/);if(rm&&!location.hash)try{history.replaceState(null,"","/#rpt-"+rm[1])}catch(_){}}
 {const dm=location.pathname.match(/^\/d\/([A-Za-z0-9]+-[A-Za-z0-9]+(?:-[a-z0-9]{1,8})?)\/?$/);if(dm&&!location.hash)try{history.replaceState(null,"","/#duel-"+dm[1])}catch(_){}}
+{const cm=location.pathname.match(/^\/c\/([A-Za-z0-9]+)\/?$/);if(cm&&!location.hash)try{history.replaceState(null,"","/#score-"+cm[1])}catch(_){}}
 {const h=location.hash.slice(1);if(VALID.test(h)&&h!=="onboard"){S.screen=h;if(!S.dong){const m=h.match(/^(?:score|visit|duel)-([A-Za-z0-9]+)/),c=m&&CID[m[1]];S.dong=c?c.dong:"길음동";if(c&&!ls.get("dj2-dong"))ls.set("dj2-dong",c.dong)}}
   // 처음 온 사람: 서열부터 (구 대장 1위·Top 3 → 맞대결 → 내 조건)
   else if(!h&&!ls.get("dj2-dong")){S.screen="start";S.dong="길음동";try{history.replaceState(null,"","#start")}catch(_){}}}

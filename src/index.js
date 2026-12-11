@@ -86,6 +86,22 @@ export default {
         .on('meta[property="og:url"]', set(url.href))
         .transform(new Response(page.body, { status: 200, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } }));
     }
+    // /c/단지 : 단지 공유 링크. 카톡 미리보기에 단지 이름이 보이게
+    const cm = url.pathname.match(/^\/c\/([A-Za-z0-9]+)\/?$/);
+    if (cm) {
+      const page = await env.ASSETS.fetch(new Request(url.origin + "/", request));
+      const N = await names(env), nm = N[cm[1]];
+      if (!nm) return page;
+      const title = `${nm} · 우리 동네 몇 위?`, desc = "학군·교통·단지 점수로 매긴 서울 아파트 순위 · 대장 아파트";
+      const set = (v) => ({ element: (e) => e.setAttribute("content", v) });
+      return new HTMLRewriter()
+        .on("title", { element: (e) => e.setInnerContent(title) })
+        .on('meta[property="og:title"]', set(title))
+        .on('meta[property="og:description"]', set(desc))
+        .on('meta[name="description"]', set(desc))
+        .on('meta[property="og:url"]', set(url.href))
+        .transform(new Response(page.body, { status: 200, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } }));
+    }
     return env.ASSETS.fetch(request);
   },
   // 밤마다 실거래가 조금씩 받아 오기 (wrangler.jsonc 의 triggers.crons)
