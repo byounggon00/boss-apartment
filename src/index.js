@@ -1,5 +1,5 @@
 // 대장 아파트 Worker: /api/* 는 API, /p/:id 는 의견 받기 링크(카톡 미리보기용 제목을 붙여서), 나머지는 public 폴더의 정적 파일
-import { handleApi, pollMeta, dailyOps } from "./api.js";
+import { handleApi, pollMeta, slMeta, dailyOps } from "./api.js";
 import { runSync } from "./sync.js";
 import { runKapt } from "./kapt.js";
 import { runPresale } from "./presale.js";
@@ -48,6 +48,25 @@ export default {
         .on('meta[property="og:description"]', set(desc))
         .on('meta[name="description"]', set(desc))
         .on('meta[property="og:image"]', set(url.origin + "/og-poll.png"))
+        .on('meta[property="og:url"]', set(url.href))
+        .transform(new Response(page.body, { status: 200, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } }));
+    }
+    // /f/:id : 내 조건 순위 공유 짧은 링크. 미리보기에 1위·조건이 보이고, 열면 저장된 조건으로 순위 화면을 열어요
+    const fm = url.pathname.match(/^\/f\/([a-f0-9]{10})\/?$/);
+    if (fm) {
+      const page = await env.ASSETS.fetch(new Request(url.origin + "/", request));
+      const r = await slMeta(env, fm[1]);
+      if (!r) return page;
+      const title = r.t || "내 조건 주거 대장 · 대장 아파트", desc = r.d || "집값 말고 학군·교통·단지로만 매긴 순위예요";
+      const go = `/#${r.k}-${r.c}`.replace(/[^A-Za-z0-9%._#\/-]/g, "");
+      const set = (v) => ({ element: (e) => e.setAttribute("content", v) });
+      return new HTMLRewriter()
+        .on("title", { element: (e) => e.setInnerContent(title) })
+        .on("head", { element: (e) => e.prepend(`<script>if(!location.hash)history.replaceState(null,"","${go}")</script>`, { html: true }) })
+        .on('meta[property="og:title"]', set(title))
+        .on('meta[property="og:description"]', set(desc))
+        .on('meta[name="description"]', set(desc))
+        .on('meta[property="og:image"]', set(url.origin + "/og-fit.png"))
         .on('meta[property="og:url"]', set(url.href))
         .transform(new Response(page.body, { status: 200, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } }));
     }
