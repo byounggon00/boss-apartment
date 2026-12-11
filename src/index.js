@@ -47,7 +47,7 @@ export default {
         .on('meta[property="og:title"]', set(title))
         .on('meta[property="og:description"]', set(desc))
         .on('meta[name="description"]', set(desc))
-        .on('meta[property="og:image"]', set(url.origin + "/og-poll.png"))
+        .on('meta[property="og:image"]', set(url.origin + "/og-poll.png?v=20261211"))
         .on('meta[property="og:url"]', set(url.href))
         .transform(new Response(page.body, { status: 200, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } }));
     }
@@ -76,7 +76,7 @@ export default {
       const N = await names(env);
       const a = N[dm[1]], b = N[dm[2]];
       if (!a || !b) return page;
-      const title = `${a} vs ${b} · 어디가 대장?`, desc = "주민 투표로 정하는 우리 동네 대장 · 탭 한 번이면 끝나요";
+      const title = `${a} vs ${b} · 어디가 대장?`, desc = "탭 한 번으로 투표하고 바로 결과 보기 · 학군·교통·단지 데이터 비교까지";
       const set = (v) => ({ element: (e) => e.setAttribute("content", v) });
       return new HTMLRewriter()
         .on("title", { element: (e) => e.setInnerContent(title) })
