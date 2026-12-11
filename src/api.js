@@ -322,6 +322,43 @@ export async function handleApi({ request, env, params, ctx }) {
     await env.DB.prepare("INSERT OR IGNORE INTO visits (day, vid, at) VALUES (?, ?, ?)").bind(kday(), vid, Date.now()).run();
     return json({ ok: true });
   }
+  // 단지 → 역 도보 길: 카카오맵 도보 경로 API를 단지마다 한 번만 부르고 D1에 저장해 둬요 (지도에 점선으로 그려요)
+  if (route === "walk" && method === "GET") {
+    const cid = String(url.searchParams.get("cid") || ""), P = s => String(url.searchParams.get(s) || "").split(",").map(Number);
+    const a = P("a"), b = P("b"), ok = p => p.length === 2 && p[0] > 37.3 && p[0] < 37.75 && p[1] > 126.7 && p[1] < 127.3;
+    if (!/^[A-Za-z0-9]{1,24}$/.test(cid) || !ok(a) || !ok(b)) return json({ error: "bad" }, 400);
+    const dist = Math.hypot((a[0] - b[0]) * 111000, (a[1] - b[1]) * 88200);
+    if (dist > 3000) return json({ p: null }, 200, { "cache-control": "public, max-age=86400" });
+    const key = [cid, a.map(x => x.toFixed(4)).join(","), b.map(x => x.toFixed(4)).join(",")].join("|");
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS walkr (k TEXT PRIMARY KEY, v TEXT, at INTEGER)").run();
+    const hit = await env.DB.prepare("SELECT v FROM walkr WHERE k = ?").bind(key).first();
+    const CH = { "cache-control": "public, max-age=604800" };
+    if (hit) return json(JSON.parse(hit.v), 200, CH);
+    if (!env.KAKAO_REST_KEY) return json({ p: null }, 200, { "cache-control": "no-store" });
+    // 하루 새로 부르는 횟수 상한 (무료 쿼터 보호)
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS walkn (day TEXT PRIMARY KEY, n INTEGER)").run();
+    const day = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10), cnt = await env.DB.prepare("SELECT n FROM walkn WHERE day = ?").bind(day).first();
+    if (cnt && cnt.n >= 3000) return json({ p: null }, 200, { "cache-control": "no-store" });
+    await env.DB.prepare("INSERT INTO walkn (day, n) VALUES (?, 1) ON CONFLICT(day) DO UPDATE SET n = n + 1").bind(day).run();
+    let out = { p: null };
+    try {
+      const q = `start_x=${a[1]}&start_y=${a[0]}&end_x=${b[1]}&end_y=${b[0]}&route_mode=SHORTEST`;
+      const r = await fetch("https://dapi.kakao.com/v2/routing/walk?" + q, { headers: { authorization: `KakaoAK ${env.KAKAO_REST_KEY}` } });
+      if (!r.ok) return json({ p: null, e: r.status }, 200, { "cache-control": "no-store" });
+      const d = await r.json(), rt = d && d.route;
+      if (d && d.status === "OK" && rt) {
+        const pts = [];
+        for (const lg of rt.legs || []) for (const st of lg.steps || []) for (const xy of ((st.path || {}).points || [])) {
+          const p = [+(+xy[1]).toFixed(6), +(+xy[0]).toFixed(6)], l = pts[pts.length - 1];
+          if (!l || l[0] !== p[0] || l[1] !== p[1]) pts.push(p);
+        }
+        const pr = rt.properties || {};
+        out = { p: pts.length >= 2 ? pts : null, m: Math.round(pr.totalDistance || 0), s: Math.round(pr.totalTime || 0) };
+      }
+    } catch { return json({ p: null }, 200, { "cache-control": "no-store" }); }
+    await env.DB.prepare("INSERT OR REPLACE INTO walkr (k, v, at) VALUES (?, ?, ?)").bind(key, JSON.stringify(out), Date.now()).run();
+    return json(out, 200, CH);
+  }
   // 운영자 메모장: 단지 이름·위치 점검 결과처럼 어느 기기에서나 이어 보는 값 (키 하나에 JSON 한 덩어리)
   if (route === "admin/kv") {
     if (!(await isAdmin(env, request))) return json({ error: "admin only" }, 403);
