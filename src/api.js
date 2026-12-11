@@ -536,7 +536,9 @@ export async function handleApi({ request, env, params, ctx }) {
       if (!p) return json({ error: "bad poll" }, 400);
       const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM polls WHERE uid = ? AND at > ?").bind(s.uid, Date.now() - 864e5).first();
       if (n && n.n >= 20) return json({ error: "daily limit" }, 429);
-      const id = rid(5);
+      // 화면에서 미리 만든 id(10자리 16진수)를 쓰면 공유 창을 바로 띄울 수 있어요 · 겹치면 새로 만들어요
+      let id = typeof d.id === "string" && /^[a-f0-9]{10}$/.test(d.id) ? d.id : rid(5);
+      if (await env.DB.prepare("SELECT 1 FROM polls WHERE id = ?").bind(id).first()) id = rid(5);
       await env.DB.prepare("INSERT INTO polls (id, uid, data, at) VALUES (?, ?, ?, ?)").bind(id, s.uid, JSON.stringify(p), Date.now()).run();
       return json({ id });
     }
