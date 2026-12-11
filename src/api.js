@@ -810,7 +810,9 @@ export async function handleApi({ request, env, params, ctx }) {
   if (route === "tapsum" && method === "GET") {
     const v = await cached(env, "tapsum", 300e3, async () => {
       try {
-        const { results } = await env.DB.prepare("SELECT k, a, COUNT(*) AS n FROM (SELECT k, ip, a, MAX(at) FROM tap WHERE k LIKE 'tq:%' GROUP BY k, COALESCE(ip, vid)) GROUP BY k, a").all();
+        // 주거 점수 보정에는 '주민 표'(로그인 + 이 단지를 내 단지로 등록한 사람)만 써요
+        try { await env.DB.prepare("ALTER TABLE tap ADD COLUMN r INTEGER DEFAULT 0").run(); } catch {}
+        const { results } = await env.DB.prepare("SELECT k, a, COUNT(*) AS n FROM (SELECT k, ip, a, MAX(at) FROM tap WHERE k LIKE 'tq:%' AND r = 1 GROUP BY k, COALESCE(ip, vid)) GROUP BY k, a").all();
         const o = {};
         for (const r of results) { const [, cid, q] = String(r.k).split(":"); if (!cid || !q) continue; ((o[cid] || (o[cid] = {}))[q] || (o[cid][q] = {}))[r.a] = r.n; }
         return JSON.stringify(o);
@@ -835,6 +837,7 @@ export async function handleApi({ request, env, params, ctx }) {
   }
   if (route === "tap") {
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS tap (k TEXT, vid TEXT, a TEXT, at INTEGER, ip TEXT, PRIMARY KEY (k, vid))").run();
+    try { await env.DB.prepare("ALTER TABLE tap ADD COLUMN r INTEGER DEFAULT 0").run(); } catch {}
     const okK = (k) => /^(tq|ch|mr|bg|st):[A-Za-z0-9_|:.-]{3,100}$/.test(k || "");
     const okA = (a) => /^[a-z0-9]{1,4}$/.test(a || "");
     const tally = async (ks, vid) => {
@@ -844,6 +847,8 @@ export async function handleApi({ request, env, params, ctx }) {
       const qs = ks.map(() => "?").join(",");
       const { results } = await env.DB.prepare(`SELECT k, a, COUNT(*) AS n FROM tap WHERE k IN (${qs}) GROUP BY k, a`).bind(...ks).all();
       for (const r of results) { const o = out[r.k]; if (o) { o.v[r.a] = r.n; o.n += r.n; } }
+      const { results: rr } = await env.DB.prepare(`SELECT k, COUNT(*) AS n FROM tap WHERE r = 1 AND k IN (${qs}) GROUP BY k`).bind(...ks).all();
+      for (const r of rr) if (out[r.k]) out[r.k].nr = r.n;
       if (vid) { const { results: m } = await env.DB.prepare(`SELECT k, a FROM tap WHERE vid = ? AND k IN (${qs})`).bind(vid, ...ks).all(); for (const r of m) if (out[r.k]) out[r.k].mine = r.a; }
       return out;
     };
@@ -859,7 +864,13 @@ export async function handleApi({ request, env, params, ctx }) {
       const ipRaw = request.headers.get("cf-connecting-ip") || "";
       const ip = ipRaw ? [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ipRaw + (env.ADMIN_KEY || ""))))].slice(0, 8).map((z) => z.toString(16).padStart(2, "0")).join("") : "";
       if (ip) { const r = await env.DB.prepare("SELECT COUNT(*) AS n FROM tap WHERE ip = ? AND at > ?").bind(ip, Date.now() - 864e5).first(); if (r && r.n >= 300) return json({ error: "limit" }, 429); }
-      await env.DB.prepare("INSERT INTO tap (k, vid, a, at, ip) VALUES (?, ?, ?, ?, ?) ON CONFLICT(k, vid) DO UPDATE SET a = excluded.a, at = excluded.at").bind(k, vid, a, Date.now(), ip).run();
+      // 주민 표: 로그인했고 이 단지를 '내 단지'로 등록한 사람만 (주민 한 줄 투표 tq:만)
+      let res = 0;
+      if (k.startsWith("tq:")) {
+        const cid = k.split(":")[1], u = await session(env, request);
+        if (u) { const row = await env.DB.prepare("SELECT data FROM ratings WHERE uid = ?").bind(u.uid).first(); try { const d = row && JSON.parse(row.data); if (d && d.home && d.home.cid === cid) res = 1; } catch {} }
+      }
+      await env.DB.prepare("INSERT INTO tap (k, vid, a, at, ip, r) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(k, vid) DO UPDATE SET a = excluded.a, at = excluded.at, r = excluded.r").bind(k, vid, a, Date.now(), ip, res).run();
       return json((await tally([k], vid))[k]);
     }
   }
