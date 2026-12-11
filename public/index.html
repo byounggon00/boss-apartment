@@ -14,7 +14,7 @@
 <meta property="og:site_name" content="대장 아파트">
 <meta property="og:title" content="우리 동네 진짜 대장 아파트는? · 대장 아파트">
 <meta property="og:description" content="집값 말고 학군·교통·단지로 매긴 서울 아파트 순위 · 30초 만에 내 조건 대장 찾기">
-<meta property="og:image" content="https://daejang.app/og.png?v=20261211">
+<meta property="og:image" content="https://daejang.app/og.png?v=20261211c">
 <meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
 <meta name="naver-site-verification" content="8d384b884ea17d577265e2d8f3e61bd93b3e9806" />
 <meta property="og:url" content="https://daejang.app/">
@@ -124,7 +124,7 @@ nav.tabs{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:100%;
 nav.tabs button{border:0;background:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:11px;white-space:nowrap}
 nav.tabs button[aria-current=page]{color:var(--or2);font-weight:700}
 .qcard{padding:9px 0 8px;border-top:1px solid var(--line)}
-.qopts{display:flex;flex-wrap:wrap;gap:5px;margin-top:7px}
+.qopts{display:flex;flex-wrap:wrap;gap:7px;margin-top:12px}
 .qcard:first-child{border-top:0}
 .fitp .pill[aria-pressed=false]{background:var(--card);border:1px solid var(--line)}
 /* 앱처럼 화면 고정: 두 번 탭 확대 막기 */
@@ -133,7 +133,7 @@ html,body{touch-action:manipulation;-webkit-text-size-adjust:100%;text-size-adju
 [style*="overflow-x:auto"],[style*="overflow-x: auto"]{scrollbar-width:none;-ms-overflow-style:none}[style*="overflow-x:auto"]::-webkit-scrollbar,[style*="overflow-x: auto"]::-webkit-scrollbar{display:none;height:0}
 /* 입력칸 안내 글자: 앱 전체 같은 느낌 (작고 연하게) */
 input::placeholder,textarea::placeholder{font-size:13px;font-weight:400;color:var(--mute);opacity:.6;letter-spacing:0}#qs::placeholder{font-size:14px}
-.qcard.nx{margin:2px -8px;padding:9px 10px 9px;border-radius:14px;border-top-color:transparent;background:var(--qb);box-shadow:inset 0 0 0 1.5px var(--qa)}.qcard.nx+.qcard{border-top-color:transparent}.qcard.q-n.nx{background:rgba(120,135,170,.10)}
+.qcard.nx{margin:2px -8px;padding:18px 10px 17px;border-radius:14px;border-top-color:transparent;background:var(--qb);box-shadow:inset 0 0 0 1.5px var(--qa)}.qcard.nx+.qcard{border-top-color:transparent}.qcard.q-n.nx{background:rgba(120,135,170,.10)}
 .qcard.nx .qt{border-color:var(--qa);color:var(--ink)}.qcard.nx .qt .qe{color:var(--qa)}.qcard.nx>div:first-child b{font-size:16px!important}
 .qn{flex:none;width:20px;height:20px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;border:1.5px solid var(--line2);font:700 11px "Geist",sans-serif;color:var(--mute)}
 .qcard{--qa:var(--nv);--qb:var(--nv);--qf:var(--onnv)}
@@ -176,11 +176,12 @@ input::placeholder,textarea::placeholder{font-size:13px;font-weight:400;color:va
 .q-n .qt[aria-pressed=true]{background:var(--nv);border-color:var(--nv);color:var(--onnv)}
 .q-n .qt[aria-pressed=true] .qv,.q-n .qt[aria-pressed=true] .qu{color:var(--onnv)}
 /* 질문 화면: 선은 덜고 농도는 낮게 */
-.qcard{border-top:1px solid var(--line)!important;padding:13px 0 12px}.qcard:first-child{border-top-color:transparent!important}.qcard.nx,.qcard.nx+.qcard{border-top-color:transparent!important}
+.qcard{border-top:1px solid var(--line)!important;padding:20px 0 19px}.qcard:first-child{border-top-color:transparent!important}.qcard.nx,.qcard.nx+.qcard{border-top-color:transparent!important}
 .qt{border-color:transparent;background:var(--panel)}
 .qt[aria-pressed=true]{border-color:transparent}
 .q-n .qt[aria-pressed=true]{border-color:transparent}
 .qcard.nx{box-shadow:none;border-radius:12px;background:linear-gradient(90deg,var(--qb),transparent 95%)}
+.qcard.ok{margin:6px -8px;padding:18px 10px 17px;border-radius:12px;border-top-color:transparent!important;background:linear-gradient(90deg,var(--qb),transparent 95%)}.qcard.ok+.qcard{border-top-color:transparent!important}.qcard.q-n.ok{background:linear-gradient(90deg,rgba(120,135,170,.12),transparent 90%)}.qcard.ok:not(.q-n) .qt[aria-pressed=true]{background:var(--card);box-shadow:inset 0 0 0 1.5px var(--qa),0 1px 3px rgba(16,26,48,.08)}
 .qcard.q-n.nx{background:linear-gradient(90deg,rgba(120,135,170,.12),transparent 90%)}
 .qcard.nx .qt{border-color:transparent;color:var(--ink);background:var(--card);box-shadow:0 1px 2px rgba(16,26,48,.06)}
 .qres{margin-top:6px;padding:16px;border-radius:18px;background:var(--card);border:1.5px dashed var(--line2)}
@@ -645,7 +646,7 @@ const IC={down:`<path d="M12 5v14M6 13l6 6 6-6"/>`,
   home:'<path d="M3 11l9-7 9 7v9H3z"/>',bars:'<path d="M5 20V10M12 20V4M19 20v-7"/>',trend:'<path d="M3 17l6-6 4 4 8-8"/>',
   star:'<path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.5 6.7 19.4l1.2-6L3.4 9.3l6-.7z"/>',back:'<path d="M15 5l-7 7 7 7"/>',
   pin:'<path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>',map:'<path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/>',
-  share:'<path d="M12 15V3M7 8l5-5 5 5M5 13v7h14v-7"/>',loc:'<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',cam:'<rect x="3" y="6" width="18" height="14" rx="2"/><circle cx="12" cy="13" r="3.5"/><path d="M8 6l1.5-2h5L16 6"/>',
+  share:'<path d="M12 15V3M7 8l5-5 5 5M5 13v7h14v-7"/>',edit:'<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',loc:'<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',cam:'<rect x="3" y="6" width="18" height="14" rx="2"/><circle cx="12" cy="13" r="3.5"/><path d="M8 6l1.5-2h5L16 6"/>',
   check:'<path d="M5 12l5 5 9-10"/>',bell:'<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 0 0 4 0"/>',brief:'<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18"/>',kid:'<circle cx="12" cy="6" r="3"/><path d="M7 21v-5a5 5 0 0 1 10 0v5"/>',ruler:'<rect x="3" y="8" width="18" height="8" rx="1.5"/><path d="M7 8v3M11 8v4M15 8v3M19 8v4"/>',heart:'<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" stroke-linejoin="round"/>',note:'<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h3"/>',notechk:'<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 12l2.2 2.2L15.5 10"/>',crown:'<path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z" stroke-linejoin="round"/>',won:'<path d="M4 6l3.5 12L12 8l4.5 10L20 6M3 10.5h18M3 14h18"/>',gear:'<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>',search:'<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',bolt:'<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',wrench:'<path d="M14.7 6.3a4 4 0 0 0-5.4 5.2L3 17.8V21h3.2l6.3-6.3a4 4 0 0 0 5.2-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/>',lock:'<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',box:'<path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/>'};
 const ic=(n,s=20,w=2)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" aria-hidden="true">${IC[n]}</svg>`;
 const pgH=(i,t)=>`<h1 style="font-size:21px;font-weight:900;display:flex;align-items:center;gap:8px"><span style="flex:none;width:28px;height:28px;border-radius:8px;background:var(--gf);color:var(--ongf);display:flex;align-items:center;justify-content:center">${ic(i,16,2.3)}</span>${t}</h1>`;
@@ -1859,7 +1860,7 @@ function lrow(c,o={}){
   const main=`${o.n?`<span style="flex:none;width:22px;padding-top:2px;text-align:center;font-weight:800;font-size:13px;color:var(--or2)" class="num">${o.n}</span>`:""}
     <span style="flex:1;min-width:0"><span class="nm" style="display:block">${nmBr(c.name)}</span><span class="xs" style="display:block">${esc(c.gu)} ${esc(c.dong)} · ${c.year}년 · ${c.units.toLocaleString()}세대</span>
       <span class="xs" style="display:block;color:var(--ink2)">${pr}<br>${esc(c.dong)} 주거 ${r.lr?r.lr+"위":"순위 제외"} · 시세 ${prk(r.pr)}</span>
-      ${o.news&&o.news.length?`<span style="display:flex;flex-wrap:wrap;gap:4px;margin-top:6px">${o.news.map(x=>`<span class="num" style="padding:2px 8px;border-radius:999px;font-size:11px;font-weight:800;${NCH[x.k]||NCH.mute}">${esc(x.ch)}</span>`).join("")}</span>`:""}
+      ${o.news&&o.news.length?`<span style="display:block;margin-top:7px;padding:6px 10px;border-radius:9px;background:color-mix(in srgb,var(--up) 7%,var(--card));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--up) 25%,transparent);font-size:13px;line-height:1.5"><b style="color:var(--up);font-size:12px;white-space:nowrap"><i style="display:inline-block;width:6px;height:6px;border-radius:3px;background:var(--up);margin-right:4px;vertical-align:2px"></i>새 소식</b> ${o.news.map(x=>`<b class="num" style="font-weight:700;white-space:nowrap;color:${x.k==="up"?"var(--up)":x.k==="down"?"var(--down)":x.k==="gold"?"var(--or2)":"var(--ink)"}">${esc(x.t)}</b>`).join(`<span style="color:var(--mute)"> · </span>`)}</span>`:""}
       ${memo?`<span style="display:block;margin-top:5px;padding:5px 8px;border-radius:7px;background:var(--accbg);font-size:13px;color:var(--ink);line-height:1.4">${esc(memo)}</span>`:""}</span>`;
   if(!o.edit)return `<button data-go="score-${c.id}" ${o.news&&o.news.some(x=>/^실거래/.test(x.ch))?'data-trjump="1"':""} style="display:flex;gap:8px;align-items:flex-start;width:100%;padding:12px 0;border:0;border-top:1px solid var(--line);background:none;color:inherit;text-align:left">${main}<span class="tot" style="flex:none">${f1(score(c).total)}</span></button>`;
   const k=o.key,b=(a,l,t,dis)=>`<button data-cmv="${k}~${c.id}~${a}" aria-label="${l}" ${dis?"disabled":""} style="width:34px;height:34px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font-weight:800;${dis?"opacity:.3":""}">${t}</button>`;
@@ -1893,8 +1894,8 @@ function myCollection(d){
   return `<section class="grp">${head}${chips}${sug}${fh}${body}</section>`;
 }
 function myLikes(d){const F=likeF(d),ed=!!S.myEdit;S.myf="likes";S.myv="list";const N=me?likeNews():[],G={};N.forEach(x=>(G[x.id]=G[x.id]||[]).push(x));const ids=ed?F.ids:[...F.ids.filter(id=>G[id]),...F.ids.filter(id=>!G[id])],nN=Object.keys(G).length;
-  return `<section class="grp"><div class="gh"><span style="display:flex;align-items:center;gap:8px;min-width:0">${hIc("star","관심 단지")}<span class="xs">${ids.length}곳</span>${nN?`<span style="flex:none;height:20px;padding:0 7px;border-radius:10px;background:var(--up);color:#fff;font-size:11px;font-weight:800;display:inline-flex;align-items:center;white-space:nowrap">새 소식 ${nN}</span>`:""}</span>${nN&&!ed?`<button class="pill" data-act="newsok" style="border-radius:8px;min-height:30px;font-size:12px">모두 확인</button>`:""}</div>
-    ${ids.length?`<div style="display:flex;gap:6px;margin-top:8px">${!ed?`<button class="pill" data-act="fpub" style="border-radius:8px">${ic("share",14)} ${F.pub?"링크 보내기":"보내기"}</button>`:""}<button class="pill" data-act="medit" style="border-radius:8px;${ed?"background:var(--nv);color:var(--onnv);border-color:var(--nv)":""}">${ed?"완료":"순서 · 빼기"}</button>${F.pub&&!ed?`<span class="xs" style="align-self:center;color:var(--ct);font-weight:700">링크로 보내는 중</span>`:""}</div>`+items(ids,(id,i)=>({edit:ed,key:"likes",first:i===0,last:i===ids.length-1,memo:memoOf(d,id),news:ed?null:G[id]}))
+  return `<section class="grp"><div class="gh"><span style="display:flex;align-items:center;gap:8px;min-width:0">${hIc("star","관심 단지")}<span class="xs" style="white-space:nowrap">${ids.length}곳</span>${nN?`<span style="flex:none;height:20px;padding:0 7px;border-radius:10px;background:var(--up);color:#fff;font-size:11px;font-weight:800;display:inline-flex;align-items:center;white-space:nowrap">새 소식 ${nN}</span>`:""}</span><span style="flex:none;display:inline-flex;align-items:center;gap:6px">${ids.length?(ed?`<button class="pill" data-act="medit" style="border-radius:8px;min-height:32px;font-size:13px;background:var(--nv);color:var(--onnv);border-color:var(--nv)">완료</button>`:`<button data-act="fpub" aria-label="${F.pub?"관심 단지 링크 보내기":"관심 단지 보내기"}" style="flex:none;width:34px;height:34px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--ink2);display:inline-flex;align-items:center;justify-content:center;padding:0${F.pub?";color:var(--ct);border-color:var(--ct)":""}">${ic("share",15,2)}</button><button data-act="medit" aria-label="순서 바꾸기·빼기" style="flex:none;width:34px;height:34px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--ink2);display:inline-flex;align-items:center;justify-content:center;padding:0">${ic("edit",15,2)}</button>`):""}</span></div>
+    ${ids.length?(nN&&!ed?`<div style="display:flex;justify-content:flex-end;margin-top:2px"><button data-act="newsok" class="xs" style="border:0;background:none;padding:4px 0;color:var(--ink2);font-weight:700;display:inline-flex;align-items:center;gap:4px">${ic("check",12,2.6)}새 소식 모두 확인</button></div>`:"")+(F.pub&&!ed?`<div class="xs" style="margin-top:4px;color:var(--ct);font-weight:700">링크로 보내는 중</div>`:ed?`<div class="xs" style="margin-top:4px">순서를 바꾸거나 뺄 단지를 고르세요</div>`:"")+items(ids,(id,i)=>({edit:ed,key:"likes",first:i===0,last:i===ids.length-1,memo:memoOf(d,id),news:ed?null:G[id]}))
     :`<button data-go="home" style="display:block;width:100%;margin-top:10px;padding:20px 16px;border-radius:14px;border:1px dashed var(--line2);background:var(--card);color:inherit;text-align:center"><span style="display:block;font-size:15px;font-weight:700">아직 관심 단지가 없어요</span><span class="xs" style="display:block;margin-top:4px">단지 화면에서 ♡ 관심을 누르면 여기 모여요</span><span style="display:block;margin-top:10px;font-size:13px;font-weight:800;color:var(--or2)">단지 둘러보기 ›</span></button>`}${ed?"":likeDuelBtn(ids)}</section>`}
 function colBtn(c){
   const d=mine(),f=inCols(d,c.id),C2=colsOf(d),m=memoOf(d,c.id);if(!m&&!(d.likes&&d.likes[c.id]))return "";// 관심 누른 단지만 메모
@@ -2271,6 +2272,8 @@ function likeNews(){const ids=likeF(mine()).ids,S0=snapGet(),out=[];let dirty=fa
     if(now.fn>o.fn)add(`새 현장 기록 ${now.fn-o.fn}건`,null,"nv",`현장 기록 +${now.fn-o.fn}`);
     if(now.q>o.q)add(`새 현장 질문 ${now.q-o.q}개 · 답하면 +${PT.ans}P`,null,"nv",`현장 질문 ${now.q-o.q}`)}
   if(dirty)snapSet(S0);return out}
+// 단지를 열어 보면 그 단지 새 소식은 읽은 걸로 (상세의 '새로' 표시는 이번에 본 동안 남아요)
+function newsSeenOne(id){try{const c=CID[id];if(!me||!c||!likeF(mine()).ids.includes(id))return;const S0=snapGet();if(!S0[id])return;S0[id]=snapOf(c);snapSet(S0)}catch(e){}}
 function newsSeen(){const S0=snapGet();for(const id of likeF(mine()).ids)S0[id]=snapOf(CID[id]);snapSet(S0)}
 function newsCard(full){const N=likeNews();if(!N.length)return "";
   if(!full)return `<div class="pad" style="margin-top:12px"><button data-go="my" style="display:flex;align-items:center;gap:14px;width:100%;padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:var(--card);color:inherit;text-align:left">
@@ -2456,6 +2459,7 @@ const eulReul=n=>{const ch=n.trim().slice(-1),c=ch.charCodeAt(0);if(c>=0xAC00&&c
 const dKey=(a,b,t)=>(a<b?a+"|"+b:b+"|"+a)+(t?"|"+t:"");
 const dUrl=(a,b,t)=>"duel-"+a+"-"+b+(t?"-"+t:"");
 const tidOf=q=>{let h=2166136261;for(const ch of q){h^=ch.charCodeAt(0);h=Math.imul(h,16777619)}return (h>>>0).toString(36)};
+const dPlace=(a,b)=>a.dong===b.dong?`${a.gu} ${a.dong}`:a.gu===b.gu?`${a.gu} ${a.dong}·${b.dong}`:`${a.gu}·${b.gu}`;
 const dWhere=(a,b)=>a.dong===b.dong?a.dong:a.gu===b.gu?a.gu:RGN;
 // 주제: 만든 사람 문서의 dmade[tid]={q}. 같은 주제는 어느 단지 쌍에도 쓸 수 있어요
 let DUEL={},TOPIC={};
@@ -3587,7 +3591,7 @@ function vDuels(A){
       ${d.tid?`<div class="xs" style="margin-bottom:4px;color:var(--or2);font-weight:700">${esc(dTitle(p,q,d.tid))}</div>`:""}
       <div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center"><div style="min-width:0;display:flex;flex-direction:column;gap:3px">${side(p,va,pa)}${side(q,vb,100-pa)}</div>
       ${my?"":`<span class="pill" style="min-height:32px;font-size:12.5px;background:var(--nv);color:#f2d68a;border-color:var(--nv);font-weight:800">투표</span>`}</div>
-      <div class="xs" style="margin-top:6px;padding-left:14px">${esc(p.dong===q.dong?p.dong:p.gu===q.gu?p.gu:RGN)} · ${d.n}명 투표${d.at?` · ${ago(d.at)}`:""}</div></button>`};
+      <div class="xs" style="margin-top:6px;padding-left:14px">${esc(dPlace(p,q))} · ${d.n}명 투표${d.at?` · ${ago(d.at)}`:""}</div></button>`};
   const tab=(k,l,n)=>`<button data-dsort="${k}" aria-pressed="${ds===k}" style="flex:none;min-height:34px;padding:0 12px;border-radius:999px;border:0;background:${ds===k?"var(--nv)":"var(--panel)"};color:${ds===k?"var(--onnv)":"var(--ink2)"};font-size:13px;font-weight:${ds===k?800:600}">${l}${n!=null?` <span style="opacity:.7">${n}</span>`:""}</button>`;
   return `<div style="height:22px"></div><div class="pad">${pgH("bolt","맞대결")}<div class="s" style="margin-top:6px">둘 중 어디가 대장인지 골라요 · 투표하면 결과가 열려요</div></div>
   ${cur?`<section class="pad" style="margin-top:16px"><div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:8px"><b style="font-size:15px"><span class="hl">투표 기다리는 맞대결</span></b><span class="xs">${qi+1} / ${Q.length}</span></div>
@@ -3613,7 +3617,7 @@ function vDuel(A,arg){
   const [ia,ib,tid0]=arg.split("-"),a=CID[ia],b=CID[ib],t=tid0||"";
   if(!a||!b||ia===ib)return `<div class="top"><button class="back" data-back aria-label="뒤로">${ic("back",18)}</button><div class="brand">대장 맞대결</div></div><div class="pad s" style="margin-top:20px">단지를 찾을 수 없어요.</div>`;
   const x=duelAll(a.id,b.id,t),voted=!!x.my,edit=voted&&S.dEdit===dKey(a.id,b.id,t),sa=score(a),sb=score(b),gs=(s,k)=>s.groups.find(g=>g.k===k).score;tapLoad(["ch:"+a.id,"ch:"+b.id]);
-  const same=a.dong===b.dong,where=same?a.dong:a.gu===b.gu?a.gu:RGN;
+  const same=a.dong===b.dong,where=dPlace(a,b);
   // 평형 기준: 지금 고른 평형을 둘 다 갖고 있으면 그것, 아니면 84→59→대형 중 둘 다 있는 것
   const pbB=[S.band,1,0,2].find(v=>v!=null&&bInfo(a,v)&&bInfo(b,v));const BB=pbB==null?null:pbB;
   const ra=(same?rankDong(a.dong,false,BB):null),gr=same?null:gur(false,BB,a.gu!==b.gu),rka=c=>{if(same){const r=ra.find(r=>r.c.id===c.id),m=msOf(c);return r?`${c.dong} 주거 ${r.lr??"-"}위<br>시세 ${prk(r.pr)}${m?`<br>민심 ${m.lr}위`:""}`:""}const g=gr[c.id];return g?`${a.gu===b.gu?c.gu:RGN} 주거 ${g.lr??"-"}위<br>시세 ${prk(g.pr)}`:""};
@@ -3626,7 +3630,7 @@ function vDuel(A,arg){
   // 학군·교통·단지 줄을 누르면 세부 항목(학교·역·연식…)을 양쪽 나란히 펼쳐요
   const dxBlock=k=>{if(S.dxo!==k)return "";const AX={s:"var(--cs)",t:"var(--ct)",d:"var(--cd)"}[k];const A=sa.groups.find(g=>g.k===k),B=sb.groups.find(g=>g.k===k);if(!A||!B)return "";
     return `<div style="margin:0 0 8px;padding:4px 10px 8px;border-radius:10px;background:color-mix(in srgb,${AX} 7%,var(--panel));border-left:3px solid ${AX}">${A.items.map((it,i)=>{const jt=B.items[i]||{v:"—",p:0},wa=it.p>jt.p,wb=jt.p>it.p;const bl=(v,w)=>`<span style="display:block;color:var(--ink);font-weight:400">${String(v).split(" · ").map(t=>`<span style="display:flex;gap:5px"><span style="flex:none;opacity:.6">•</span><span style="min-width:0">${t}</span></span>`).join("")}</span>`;
-      return `<div style="padding:8px 0;${i?"border-top:1px solid var(--line)":""}"><div class="xs" style="text-align:center;font-weight:800;color:${AX}">${esc(it.l)}</div><div class="num" style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:4px;font-size:14px"><b style="${wa?`color:${AX}`:"color:var(--ink2);font-weight:600"}">${f1(it.p)}점</b><b style="${wb?`color:${AX}`:"color:var(--ink2);font-weight:600"}">${f1(jt.p)}점</b></div><div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:4px;font-size:12.5px;line-height:1.45;word-break:keep-all">${bl(it.v,wa)}${bl(jt.v,wb)}</div></div>`}).join("")}</div>`};
+      return `<div style="padding:8px 0;${i?"border-top:1px solid var(--line)":""}"><div class="xs" style="text-align:center;font-weight:800;color:${AX}">${esc(it.l)}</div><div class="num" style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:4px;font-size:14px"><b style="${wa?"color:var(--or2)":"color:var(--ink2);font-weight:600"}">${f1(it.p)}점</b><b style="${wb?"color:var(--or2)":"color:var(--ink2);font-weight:600"}">${f1(jt.p)}점</b></div><div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:4px;font-size:12.5px;line-height:1.45;word-break:keep-all">${bl(it.v,wa)}${bl(jt.v,wb)}</div></div>`}).join("")}</div>`};
   const wa=rows.filter(r=>r[5]&&win(r,0)).length,wb=rows.filter(r=>r[5]&&win(r,1)).length;
   const side=(c,o)=>{const on=x.my&&x.my.p===c.id;return `<div style="min-width:0;padding:12px;border-radius:14px;border:${on?"2px solid var(--or)":"1px solid var(--line)"};background:${on?"var(--accbg)":"var(--card)"};display:flex;flex-direction:column">
     <div style="border-radius:10px;overflow:hidden;height:150px;position:relative">${apt(150,c.id)}<div class="kmap" data-rv="${c.lat},${c.lng}" data-id="${c.id}" style="position:absolute;inset:0"></div><button class="rvshield" data-act="rvon" aria-label="로드뷰 둘러보기 시작"></button><span class="tagov rvt-off" style="left:6px;bottom:6px;z-index:5;pointer-events:none;font-size:10px;padding:3px 6px">탭해서 둘러보기</span><button class="tagov rvt-on" data-act="rvoff" style="left:6px;bottom:6px;z-index:7;border:0;font-size:10px;padding:3px 6px;font-weight:700">끝</button></div>
@@ -3724,7 +3728,7 @@ function vField(A){const d=mine(),likes=Object.keys(d.likes||{}).filter(k=>CID[k
     <div class="xs" style="margin-top:8px">${FEED_MIN}건이 모이면 ${RGN} 전체 피드가 열려요. 그 전에도 단지 페이지의 '살아보고, 가보니'에서 기록을 바로 볼 수 있어요.</div></div></section>`;
   return `<div style="height:22px"></div><div class="pad">${pgH("notechk","임장")}</div>
   <section class="grp cd" style="margin-top:16px">
-    <button class="btn or" data-go="search" data-isearch="1" style="width:100%;flex-direction:column;gap:2px;min-height:64px;font-size:16px;font-weight:800;border-radius:999px;box-shadow:0 6px 16px rgba(27,42,74,.18)"><span style="display:flex;align-items:center;gap:6px">${ic("search",17,2.4)}보러 갈 단지 고르기</span><span style="font-size:11.5px;font-weight:600;opacity:.85">고르면 현장 체크리스트가 바로 열려요</span></button>
+    <button data-go="search" data-isearch="1" style="display:flex;width:100%;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:66px;border-radius:16px;border:2px dashed color-mix(in srgb,var(--nv) 45%,transparent);background:color-mix(in srgb,var(--nv) 4%,var(--card));color:var(--nv)"><span style="display:flex;align-items:center;gap:6px;font-size:16px;font-weight:800">${ic("plus",17,2.6)}보러 갈 단지 고르기</span><span style="font-size:11.5px;font-weight:600;color:var(--mute)">고르면 현장 체크리스트가 바로 열려요</span></button>
     ${(()=>{if(me||ls.get("dj2-lnud-insp"))return "";const n=Object.values(inspAll()||{}).filter(D=>D&&Object.keys(D.f||{}).length).length;if(n<2)return "";return `<div style="display:flex;align-items:center;gap:10px;margin-top:10px;padding:11px 12px;border-radius:12px;border:1px solid var(--line);background:var(--card)"><span style="flex:none;color:var(--sc);display:flex">${ic("lock",17,2)}</span><span style="flex:1;min-width:0;font-size:13px;line-height:1.45"><b>임장 기록 ${n}개가<br>이 폰에만 있어요</b><span class="xs" style="display:block;margin-top:2px">로그인하면 계정에 보관돼요</span></span><button data-login="kakao" style="flex:none;padding:7px 11px;border-radius:999px;border:0;background:#fee500;color:#191919;font-size:12.5px;font-weight:800">카카오 1초</button><button data-lnud="insp" aria-label="닫기" style="flex:none;border:0;background:none;color:var(--mute);padding:2px 4px">✕</button></div>`})()}
     ${cand.length?`<div style="display:flex;gap:6px;overflow-x:auto;margin-top:10px;padding-bottom:2px;align-items:center"><span class="xs" style="flex:none">관심 단지</span>${cand.map(id=>`<button class="pill" data-go="insp-${id}" style="flex:none;min-height:32px;font-size:13px">${esc(CID[id].name)}</button>`).join("")}</div>`:""}
     <button data-go="search" data-vsearch="1" data-whoset="live" class="xs" style="display:block;margin:10px auto 0;padding:4px;border:0;background:none;color:var(--ink2);font-weight:700">여기 살고 있어요? 거주 기록 쓰기 ›</button></section>
@@ -3743,7 +3747,7 @@ function render(){
   if(!S.dong||scr==="onboard"){app.innerHTML=vOnb();$("tabs").style.display="none";$("ovl").innerHTML=ov==="login"?vLogin():"";return}
   $("tabs").style.display=scr==="start"||scr==="quick"||(scr==="qres"&&!ls.get("dj2-dong"))||scr.startsWith("qs-")?"none":"";{const db_=$("demob");if(db_)db_.style.display=DEMO()?"":"none"}
   let h;
-  if(scr==="top10")h=vTop(A);else if(scr.startsWith("gap"))h=vGap(A,scr.slice(4));else if(scr.startsWith("score"))h=vScore(A,scr.slice(6));else if(scr.startsWith("duel-"))h=vDuel(A,scr.slice(5));
+  if(scr==="top10")h=vTop(A);else if(scr.startsWith("gap"))h=vGap(A,scr.slice(4));else if(scr.startsWith("score")){h=vScore(A,scr.slice(6));newsSeenOne(scr.slice(6))}else if(scr.startsWith("duel-"))h=vDuel(A,scr.slice(5));
   else if(scr==="rate"){if(!S.draft)S.draft=fromMine();h=vRate(A)}else if(scr==="map")h=vMap(A);else if(scr==="quick")h=vQuick();else if(scr==="qres")h=vQuickRes();else if(scr==="syncadm")h=vSyncAdm();else if(scr==="pro")h=vPro();else if(scr==="opsadm")h=vOpsAdm();else if(scr==="start")h=vStart();else if(scr==="proadm")h=vProAdm();else if(scr==="aptrev")h=vAptRev();else if(scr==="lifeadm")h=vLifeAdm();else if(scr==="bldadm")h=vBldAdm();else if(scr==="schadm")h=vSchAdm();else if(scr==="odsadm")h=vOdsAdm();else if(scr==="presales")h=vPresales();else if(scr.startsWith("qs-")){qApply(scr.slice(3));S.qFrom="share";h=vQuickRes()}else if(scr.startsWith("poll-"))h=vPoll(scr.slice(5));else if(scr.startsWith("pre-"))h=vPre(A,scr.slice(4));else if(scr.startsWith("insp-"))h=vInsp(scr.slice(5));else if(scr.startsWith("rep-"))h=vRep(scr.slice(4));else if(scr.startsWith("rpt-"))h=vRpt(scr.slice(4));else if(scr.startsWith("guide-"))h=vGuide(scr.slice(6));else if(scr==="guidew")h=vGuideW();else if(scr.startsWith("fs-")){fsApply(scr.slice(3));S.screen="fit";try{history.replaceState(null,"","#fit")}catch(_){}h=vFit(A)}else if(scr==="fit")h=vFit(A);else if(scr==="duels")h=vDuels(A);else if(scr==="field")h=vField(A);else if(scr==="search")h=vSearch();else if(scr==="method")h=vMethod();else if(scr.startsWith("report-"))h=vReport(scr.slice(7));else if(scr.startsWith("visit-"))h=vVisit(scr.slice(6));else if(scr==="my")h=vMy(A);else if(scr==="pick")h=vPick();else if(scr.startsWith("col-"))h=vPubCol(scr.slice(4));else h=vHome(A);
   const keep={};app.querySelectorAll(".kmap[data-done][data-rv]").forEach(e=>{if(e._rv)keep[e.dataset.id]=e});
   app.innerHTML=h;
@@ -4118,7 +4122,7 @@ document.addEventListener("click",async e=>{
   if(ds.rvpick!==undefined){const el=document.querySelector(`.kmap[data-rvp][data-k="${ds.rvpick}"]`),r=el&&el._rv;if(!r||!r.getPanoId())return toast("아직 불러오는 중이에요");const vp=r.getViewpoint();putView(S.rvpId,{pano:r.getPanoId(),pan:vp.pan,tilt:vp.tilt,zoom:vp.zoom},`${+ds.rvpick+1}번 각도를 대표로 저장했어요`);return}
   if(ds.gpick!==undefined){putView(S.rvpId,{photo:ds.gpick},ds.gpick?"주민 사진을 대표로 올렸어요":"주민 사진을 내렸어요");return}
   if(ds.act==="nextview"){const el=rvEl(ds.id);if(el&&el._next)el._next();return}
-  if(ds.act==="saveview"){const el=rvEl(ds.id);if(!el||!el._rv)return;const r=el._rv,vp=r.getViewpoint();if(r.getPanoId()){const q=r.getPosition();putView(ds.id,{pano:r.getPanoId(),pan:vp.pan,tilt:vp.tilt,zoom:vp.zoom,pla:q.getLat(),pln:q.getLng()},"대표 각도로 저장했어요");VIEWS._pp=VIEWS._pp||{};VIEWS._pp[ds.id]=[q.getLat(),q.getLng()];return}
+  if(ds.act==="saveview"){const el=rvEl(ds.id);if(!el||!el._rv)return;const r=el._rv,vp=r.getViewpoint();if(el.clientWidth/el.clientHeight<1.4)vp.zoom=Math.min(3,vp.zoom+2);if(r.getPanoId()){const q=r.getPosition();putView(ds.id,{pano:r.getPanoId(),pan:vp.pan,tilt:vp.tilt,zoom:vp.zoom,pla:q.getLat(),pln:q.getLng()},"대표 각도로 저장했어요");VIEWS._pp=VIEWS._pp||{};VIEWS._pp[ds.id]=[q.getLat(),q.getLng()];return}
     const body=JSON.stringify({pano:r.getPanoId(),pan:vp.pan,tilt:vp.tilt,zoom:vp.zoom}),put=()=>fetch("/api/views/"+ds.id,{method:"PUT",headers:{"content-type":"application/json","x-admin-key":ls.get("dj2-admin")},body});
     // 키가 틀리면 키 입력창을 띄우고, 맞는 키를 넣으면 이 기기에 저장한 뒤 바로 다시 저장해요 (다음부터는 안 물어요)
     const go=(retry)=>put().then(x=>{if(x.ok){VIEWS[ds.id]=[r.getPanoId(),vp.pan,vp.tilt,vp.zoom];try{ls.set("dj2-views",JSON.stringify(VIEWS))}catch(e){}toast("대표 각도로 저장했어요");return}
@@ -4344,11 +4348,13 @@ function hydrateMaps(){
     k.maps.event.addListener(rv,"init",()=>{first=false;clearTimeout(to);unSky();rv.relayout();
       // 대표 지점이 그대로 열렸는데 좌표가 아직 없으면 (예전에 고른 대표) 운영자 기기에서 좌표를 채워 둬요
       try{const RV=VIEWS&&VIEWS[id];if(RV&&RV[0]&&isAdmin()&&!(VIEWS._pp&&VIEWS._pp[id])&&rv.getPanoId()===RV[0]){const q=rv.getPosition();putViewQuiet(id,{pano:RV[0],pan:RV[1],tilt:RV[2],zoom:RV[3],pla:q.getLat(),pln:q.getLng()})}}catch(e){}try{const p=rv.getPanoId();if(p&&!(VIEWS&&VIEWS[id]&&VIEWS[id][0])){pc[id]=p;const ks=Object.keys(pc);if(ks.length>400)delete pc[ks[0]];ls.set(PK,JSON.stringify(pc))}}catch(e){}
-      if(el._vp){rv.setViewpoint(el._vp);el._vp=null;return}
+      // 좁은 칸(맞대결 카드 등)은 가로로 잘려 확대돼 보여요 → 더 넓게(줌 아웃), 하늘 쪽으로 들린 각도는 낮춰서 문주·단지 전체가 들어오게
+      const nar=(()=>{const w=el.clientWidth,h=el.clientHeight;return w&&h&&w/h<1.4})(),fit=vp=>nar?{pan:vp.pan,tilt:Math.min(vp.tilt||0,3),zoom:Math.max(-3,(vp.zoom||0)-2)}:vp;
+      if(el._vp){rv.setViewpoint(fit(el._vp));el._vp=null;return}
       const q=rv.getPosition(),qa=q.getLat(),qn=q.getLng(),g=okGate(el._gate);let t=[la,ln];
       // 정문(도로명주소 지점)이 보이게: 로드뷰 지점이 정문 바깥 12~120m에 있으면 정문을 바라봐요
       if(g){const dg=geoD(qa,qn,g.la,g.ln),dc=geoD(qa,qn,la,ln),gc=geoD(g.la,g.ln,la,ln);if(dg>=12&&dg<=120&&dc>=gc-10)t=[g.la,g.ln]}
-      rv.setViewpoint({pan:bearing(qa,qn,t[0],t[1]),tilt:0,zoom:-1})});
+      rv.setViewpoint(fit({pan:bearing(qa,qn,t[0],t[1]),tilt:0,zoom:-1}))});
     // 후보 지점: 입구 → 단지 중심 → 둘레 110m 6곳
     el._go=(pt,r,next)=>cl.getNearestPanoId(new k.maps.LatLng(pt[0],pt[1]),r,p=>{if(p&&!el._seen.has(p)){el._seen.add(p);rv.setPanoId(p,pos)}else next&&next()});
     const okGate=g=>g&&geoD(g.la,g.ln,la,ln)<350?g:null;

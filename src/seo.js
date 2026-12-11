@@ -39,7 +39,7 @@ function page(origin, { title, desc, path, body, ld }) {
   const url = origin + path;
   return `<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${E(title)}</title><meta name="description" content="${E(desc)}"><link rel="canonical" href="${E(url)}">
-<meta name="naver-site-verification" content="8d384b884ea17d577265e2d8f3e61bd93b3e9806" /><meta property="og:type" content="website"><meta property="og:site_name" content="대장 아파트"><meta property="og:title" content="${E(title)}"><meta property="og:description" content="${E(desc)}"><meta property="og:url" content="${E(url)}"><meta property="og:image" content="${E(origin)}/og.png">
+<meta name="naver-site-verification" content="8d384b884ea17d577265e2d8f3e61bd93b3e9806" /><meta property="og:type" content="website"><meta property="og:site_name" content="대장 아파트"><meta property="og:title" content="${E(title)}"><meta property="og:description" content="${E(desc)}"><meta property="og:url" content="${E(url)}"><meta property="og:image" content="${E(origin)}/og.png?v=20261211c">
 <link rel="icon" href="/icon-192.png"><link rel="apple-touch-icon" href="/icon-180.png"><meta name="theme-color" content="#1b2a4a">
 ${ld ? `<script type="application/ld+json">${JSON.stringify(ld).replace(/</g, "\\u003c")}</script>` : ""}
 <style>
