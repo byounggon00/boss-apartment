@@ -5,7 +5,7 @@
 import { sendTo } from "./push.js";
 
 const DAY = 864e5;
-const won = (m) => { const e = Math.floor(m / 10000), r = m % 10000; return e ? `${e}억${r ? " " + r.toLocaleString() : ""}` : `${m.toLocaleString()}만`; };
+const won = (m) => { const e = Math.floor(m / 10000), r = m % 10000; return e ? `${e}억${r ? " " + r.toLocaleString() + "만원" : ""}` : `${m.toLocaleString()}만원`; };
 const py = (ar) => (ar >= 100 ? `${Math.round(ar)}㎡` : ar >= 75 ? "84㎡" : ar >= 50 ? "59㎡" : `${Math.round(ar)}㎡`);
 const band = (ar) => (ar < 50 ? 0 : ar < 75 ? 1 : ar < 100 ? 2 : 3);
 const yymmdd = (t) => new Date(t + 9 * 36e5).toISOString().slice(2, 10).replace(/-/g, "");
