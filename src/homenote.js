@@ -33,9 +33,42 @@ async function homeSubs(env) {
 }
 
 // 1) 새 실거래 + 2) 순위 변동 — 매일 오전 한 번 (밤사이 실거래 수집 뒤)
+// 관심 단지 알림 칸: ratings 문서의 watch 배열 (알림 구독한 사람만)
+async function watchSubs(env) {
+  const { results } = await env.DB.prepare("SELECT DISTINCT p.uid, r.data FROM push_sub p JOIN ratings r ON r.uid = p.uid").all();
+  const W = {};
+  for (const r of results || []) {
+    try { const d = JSON.parse(r.data), slots = 3 + (Array.isArray(d.wslot) ? d.wslot.length : 0); if (Array.isArray(d.watch)) for (const cid of d.watch.slice(0, slots)) if (!(d.home && d.home.cid === cid)) (W[cid] = W[cid] || []).push(r.uid); } catch { /* 깨진 문서 */ }
+  }
+  return W;
+}
+// 동네 주민(아파트가 아닌 집): 동네 대장(주거 1위)이 바뀌면 한 번
+async function dongSubs(env) {
+  const D = {};
+  const { results } = await env.DB.prepare("SELECT uid, data FROM ratings").all();
+  for (const r of results || []) {
+    try { const d = JSON.parse(r.data); if (!(d.home && d.home.cid) && d.dhome && typeof d.dhome.dong === "string") (D[d.dhome.dong] = D[d.dhome.dong] || []).push(r.uid); } catch { /* 깨진 문서 */ }
+  }
+  return D;
+}
+async function dongNotify(env, origin) {
+  const D = await dongSubs(env); let sent = 0;
+  if (!Object.keys(D).length) return 0;
+  const { results: S } = await env.DB.prepare("SELECT day, v FROM rksnap ORDER BY day DESC LIMIT 2").all();
+  if (!S || S.length < 2 || (await meta(env, "rkdDay")) === S[0].day) return 0;
+  const A = (JSON.parse(S[0].v) || {})._top, B = (JSON.parse(S[1].v) || {})._top;
+  if (A && B) for (const [dong, uids] of Object.entries(D)) {
+    const a = A[dong], b = B[dong]; if (!a || !b || a === b) continue;
+    const dn = dong.replace(/\(.*\)/, ""), msg = { t: `${dn} 대장이 바뀌었어요`, b: `${await nmOf(env, a)} 1위 · 지난주 ${await nmOf(env, b)}`, u: "/" };
+    for (const uid of uids) if (await once(env, `rkd|${S[0].day}|${uid}`)) sent += await sendTo(env, uid, msg, origin).catch(() => 0) ? 1 : 0;
+  }
+  await setMeta(env, "rkdDay", S[0].day);
+  return sent;
+}
 export async function homeNotify(env, origin) {
   await ensure(env);
-  const H = await homeSubs(env), cids = Object.keys(H), out = { homes: cids.length, trade: 0, rank: 0 };
+  const H = await homeSubs(env), W = await watchSubs(env), cids = [...new Set([...Object.keys(H), ...Object.keys(W)])], out = { homes: Object.keys(H).length, watch: Object.keys(W).length, trade: 0, rank: 0 };
+  try { out.dong = await dongNotify(env, origin); } catch { /* 스냅샷이 없으면 건너뛰어요 */ }
   if (!cids.length) return out;
   const first = !(await meta(env, "trInit")), since = yymmdd(Date.now() - 60 * DAY), yr = yymmdd(Date.now() - 365 * DAY);
   for (const cid of cids) {
@@ -51,7 +84,8 @@ export async function homeNotify(env, origin) {
     const prevMax = Math.max(0, ...T.filter((t) => band(t.ar) === band(top.ar) && !fresh.includes(t)).map((t) => t.amt));
     const hi = prevMax && top.amt > prevMax;
     const msg = { t: hi ? `우리 단지 신고가 ${won(top.amt)} (${py(top.ar)})` : `우리 단지 새 실거래 ${fresh.length}건`, b: hi ? `이전 최고 ${won(prevMax)} · ${top.fl}층` : `${py(top.ar)} ${won(top.amt)} · ${top.fl}층${fresh.length > 1 ? ` 외 ${fresh.length - 1}건` : ""}`, u: "/#score-" + cid };
-    for (const uid of H[cid]) { out.trade += await sendTo(env, uid, msg, origin).catch(() => 0) ? 1 : 0; }
+    for (const uid of H[cid] || []) { out.trade += await sendTo(env, uid, msg, origin).catch(() => 0) ? 1 : 0; }
+    if (W[cid]) { const nm = await nmOf(env, cid), wm = { ...msg, t: msg.t.replace("우리 단지", `관심 단지 ${nm}`) }; for (const uid of W[cid]) out.trade += await sendTo(env, uid, wm, origin).catch(() => 0) ? 1 : 0; }
   }
   if (first) await setMeta(env, "trInit", Date.now());
   // 순위 변동: 가장 최근 스냅샷 두 개 (스냅샷이 새로 생겼을 때만)
@@ -71,7 +105,8 @@ export async function homeNotify(env, origin) {
           msg = { t: up ? `우리 단지 동네 시세 ${a[1]}위로 올랐어요` : `우리 단지 동네 시세 순위 ${b[1]}위 → ${a[1]}위`, b: `지난주 시세 ${b[1]}위 → 이번 주 ${a[1]}위 · 최근 실거래 보기`, u: "/#score-" + cid };
         }
         if (!msg) continue;
-        for (const uid of H[cid]) if (await once(env, `rk|${S[0].day}|${uid}`)) out.rank += await sendTo(env, uid, msg, origin).catch(() => 0) ? 1 : 0;
+        for (const uid of H[cid] || []) if (await once(env, `rk|${S[0].day}|${uid}`)) out.rank += await sendTo(env, uid, msg, origin).catch(() => 0) ? 1 : 0;
+        if (W[cid]) { const nm = await nmOf(env, cid), wm = { ...msg, t: msg.t.replace("우리 단지", `관심 단지 ${nm}`), b: msg.b.replace("주민 평가와 이야기로 순위를 지켜 주세요", "무엇이 바뀌었는지 보기") }; for (const uid of W[cid]) if (await once(env, `rkw|${S[0].day}|${uid}|${cid}`)) out.rank += await sendTo(env, uid, wm, origin).catch(() => 0) ? 1 : 0; }
       }
       await setMeta(env, "rkDay", S[0].day);
     }
@@ -111,7 +146,7 @@ async function duelNotify(env, H, origin) {
     if (best.tot <= last) continue;
     await setMeta(env, mk, best.tot);
     const pc = Math.round(best.mine / best.tot * 100), on = await nmOf(env, best.o);
-    const msg = { t: `우리 단지가 맞대결에서 지고 있어요`, b: `vs ${on} · ${pc}% 대 ${100 - pc}% (${best.tot}표) · 한 표 보태기`, u: `/#duel-${best.a}-${best.b}` };
+    const msg = { t: `우리 단지가 맞대결에서 지고 있어요`, b: `vs ${on} · ${pc}% 대 ${100 - pc}% (${best.tot}표) · 우리 단지 장점 한 줄로 반격하기`, u: `/?w=${cid}#duel-${best.a}-${best.b}` };
     for (const uid of H[cid]) if (await once(env, `dl|${kday()}|${uid}`)) sent += await sendTo(env, uid, msg, origin).catch(() => 0) ? 1 : 0;
   }
   return sent;

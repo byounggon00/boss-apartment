@@ -79,7 +79,15 @@ export default {
       const N = await names(env);
       const a = N[dm[1]], b = N[dm[2]];
       if (!a || !b) return page;
-      const title = `${a} vs ${b} · 어디가 대장?`, desc = "탭 한 번으로 투표하고 바로 결과 보기 · 학군·교통·단지 데이터 비교까지";
+      // 지금 스코어를 미리보기 제목에 (익명 표 + 로그인 표 · 3표 이상일 때만)
+      let title = `${a} vs ${b} · 어디가 대장?`, desc = "탭 한 번으로 투표하고 바로 결과 보기 · 학군·교통·단지 데이터 비교까지";
+      try {
+        const k = dm[1] < dm[2] ? `${dm[1]}|${dm[2]}` : `${dm[2]}|${dm[1]}`, v = { [dm[1]]: 0, [dm[2]]: 0 };
+        try { const { results } = await env.DB.prepare("SELECT p, COUNT(*) AS n FROM dv WHERE k = ? GROUP BY p").bind(k).all(); for (const r of results || []) if (r.p in v) v[r.p] += r.n; } catch { /* 표 없음 */ }
+        try { const { results } = await env.DB.prepare(`SELECT json_extract(data, '$.duel."${k}".p') AS p FROM ratings WHERE data LIKE ?`).bind(`%"${k}"%`).all(); for (const r of results || []) if (r.p in v) v[r.p]++; } catch { /* 없음 */ }
+        const n = v[dm[1]] + v[dm[2]];
+        if (n >= 3) { const pa = Math.round(v[dm[1]] / n * 100); title = `${a} ${pa}% : ${100 - pa}% ${b}`; desc = `지금 ${n}명 투표 중 · 우리 단지에 한 표 보태 주세요`; }
+      } catch { /* 기본 제목 */ }
       const set = (v) => ({ element: (e) => e.setAttribute("content", v) });
       return new HTMLRewriter()
         .on("title", { element: (e) => e.setInnerContent(title) })
@@ -90,7 +98,20 @@ export default {
         .transform(new Response(page.body, { status: 200, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } }));
     }
     // /q : '30초 내 대장 찾기' 초대 링크 (해시 주소는 카톡이 예전 미리보기를 오래 붙잡고 있어서 경로로 보내요)
-    if (/^\/q\/?$/.test(url.pathname)) return env.ASSETS.fetch(new Request(url.origin + "/", request));
+    if (/^\/q\/?$/.test(url.pathname)) {
+      const page = await env.ASSETS.fetch(new Request(url.origin + "/", request));
+      const title = "나한테 맞는 대장 아파트는? · 대장 아파트", desc = "집값 말고 학군·교통·단지로만 · 5가지 고르면 30초 만에 Top 3", img = `${url.origin}/og-q.png?v=20261214a`;
+      const set = (v) => ({ element: (e) => e.setAttribute("content", v) });
+      return new HTMLRewriter()
+        .on("title", { element: (e) => e.setInnerContent(title) })
+        .on('meta[property="og:title"]', set(title))
+        .on('meta[property="og:description"]', set(desc))
+        .on('meta[name="description"]', set(desc))
+        .on('meta[property="og:image"]', set(img))
+        .on('meta[name="twitter:image"]', set(img))
+        .on('meta[property="og:url"]', set(url.href))
+        .transform(new Response(page.body, { status: 200, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } }));
+    }
     // /m/아이디 : 내 대장 결과 공유 링크 → 앱이 그 결과(#fs-·#qs-)로 바로 열려요
     const mm = url.pathname.match(/^\/m\/([a-f0-9]{8})\/?$/);
     if (mm) {

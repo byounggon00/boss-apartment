@@ -978,6 +978,16 @@ export async function handleApi({ request, env, params, ctx }) {
     return new Response(body, { headers: { "content-type": "application/json", "cache-control": "public, max-age=120" } });
   }
 
+  // 이번 주 움직인 맞대결의 익명 표 (접전·이변 카드용) · 5분 캐시
+  if (route === "dvhot" && method === "GET") {
+    try {
+      const wk = Date.now() - 7 * 864e5;
+      const { results } = await env.DB.prepare("SELECT k, p, COUNT(*) AS n FROM dv WHERE k IN (SELECT DISTINCT k FROM dv WHERE at > ? LIMIT 300) AND p IS NOT NULL GROUP BY k, p").bind(wk).all();
+      const o = {};
+      for (const r of results || []) (o[r.k] = o[r.k] || {})[r.p] = r.n;
+      return json(o, 200, { "cache-control": "public, max-age=300" });
+    } catch { return json({}, 200); }
+  }
   if (route === "dv") {
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS dv (k TEXT, vid TEXT, p TEXT, at INTEGER, ip TEXT, PRIMARY KEY (k, vid))").run();
     const okK = (k) => /^[A-Za-z0-9]{4,20}\|[A-Za-z0-9]{4,20}(\|[a-z0-9]{1,8})?$/.test(k || "");
