@@ -2,7 +2,7 @@
 // 개발자 가이드가 PDF라서, 번호를 하나씩 불러 보고 어떤 항목이 나오는지 보여줘요
 const URL0 = "https://www.schoolinfo.go.kr/openApi.do";
 
-export async function schoolProbe(env, from, to, kind, yr, types) {
+export async function schoolProbe(env, from, to, kind, yr, types, brief = false) {
   if (!env.SCHOOLINFO_KEY) return { error: "SCHOOLINFO_KEY 없음" };
   // 번호마다 동시에 불러요 (하나씩 기다리면 서버 제한 시간을 넘어서 화면이 안 열려요) · https가 막히면 http로 한 번 더
   const one = async (t) => {
@@ -14,6 +14,12 @@ export async function schoolProbe(env, from, to, kind, yr, types) {
         const x = await r.text();
         let j = null; try { j = JSON.parse(x); } catch { /* JSON 아님 */ }
         const arr = j && (Array.isArray(j.list) ? j.list : Object.values(j).find((v) => Array.isArray(v)));
+        if (brief) {
+          // 학업성취(교과명)·진로(특목고 등) 항목을 찾기 쉽게 첫 몇 줄의 글자를 훑어요
+          const txt = arr ? JSON.stringify(arr.slice(0, 40)) : "";
+          const hit = ["국어", "수학", "영어", "성취", "과학고", "외국어고", "국제고", "자율형", "특목", "특성화", "진학"].filter((w) => txt.includes(w));
+          return { t, n: arr ? arr.length : 0, hit, keys: arr && arr[0] ? Object.keys(arr[0]).slice(0, 30).join(",") : "", first: hit.length && arr[0] ? JSON.stringify(arr[0]).slice(0, 600) : "" };
+        }
         return { t, via: base.slice(0, 5), status: r.status, top: j ? Object.keys(j).slice(0, 6) : null, n: arr ? arr.length : null,
           keys: arr && arr[0] ? Object.keys(arr[0]).slice(0, 40) : null, first: arr && arr[0] ? JSON.stringify(arr[0]).slice(0, 300) : null,
           head: arr ? null : x.slice(0, 200) };
@@ -22,7 +28,8 @@ export async function schoolProbe(env, from, to, kind, yr, types) {
     return { t, error: last };
   };
   const ts = types && types.length ? types.slice(0, 10) : []; if (!ts.length) for (let t = from; t <= to; t++) ts.push(String(t).padStart(2, "0"));
-  return Promise.all(ts.map(one));
+  const out = await Promise.all(ts.map(one));
+  return brief ? out.filter((x) => x.n || x.error) : out;
 }
 
 // ---- 수집: 구 하나씩(초·중 × 학년별·학급별 학생수(09) · 전출입(10)) ----

@@ -5,6 +5,7 @@ import { runSync, syncStatus, trJson, molitPing, tmapSet, rentJson, silvJson, mo
 import { runKapt, kaptJson, kaptStatus, kaptPing, kaptPick, kaptKeys } from "./kapt.js";
 import { runPresale, presaleJson, presaleStatus, presalePing } from "./presale.js";
 import { runPlans, plansJson, plansStatus } from "./plans.js";
+import { homeNotify, weeklyDigest } from "./homenote.js";
 import { cached, bust } from "./blob.js";
 import { bldRun, bldJson } from "./bld.js";
 import { pushRoute, sendTo } from "./push.js";
@@ -245,10 +246,13 @@ export async function handleApi({ request, env, params, ctx }) {
       try { d = JSON.parse(body); } catch { return json({ error: "bad json" }, 400); }
       if (typeof d !== "object" || Array.isArray(d)) return json({ error: "bad shape" }, 400);
       // 새로 들어온 신고만 골라 따로 세요 → 3건이 되는 순간 운영자에게 알림
-      let newR = [];
+      let newR = [], od = {};
+      try { const old = await env.DB.prepare("SELECT data FROM ratings WHERE uid = ?").bind(s.uid).first(); od = old ? JSON.parse(old.data) || {} : {}; } catch {}
       if (d.rpt && typeof d.rpt === "object") {
-        try { const old = await env.DB.prepare("SELECT data FROM ratings WHERE uid = ?").bind(s.uid).first(); const o = old ? (JSON.parse(old.data).rpt || {}) : {}; newR = Object.keys(d.rpt).filter((k) => !(k in o) && k.length < 120).slice(0, 10); } catch {}
+        const o = od.rpt || {}; newR = Object.keys(d.rpt).filter((k) => !(k in o) && k.length < 120).slice(0, 10);
       }
+      // 커뮤니티 알림: 새 댓글 → 이야기 쓴 사람, 새 답 → 질문한 사람, 새 질문 → 그 단지 주민
+      { const job = commNotify(env, s.uid, od, d, new URL(request.url).origin).catch(() => {}); if (ctx && ctx.waitUntil) ctx.waitUntil(job); }
       await env.DB.prepare(
         "INSERT INTO ratings (uid, data, updated) VALUES (?, ?, ?) ON CONFLICT(uid) DO UPDATE SET data = excluded.data, updated = excluded.updated"
       ).bind(s.uid, JSON.stringify(d), Date.now()).run();
@@ -711,8 +715,10 @@ export async function handleApi({ request, env, params, ctx }) {
   // 운영자 점검: 학교알리미 apiType 번호별로 무엇이 나오는지 (?from=0&to=20&kind=03&yr=2025)
   if (route === "admin/school" && method === "GET") {
     if (!(await isAdmin(env, request))) return json({ error: "admin only" }, 403);
-    const f = Math.max(0, +url.searchParams.get("from") || 0), t = Math.min(f + 9, url.searchParams.get("to") != null ? +url.searchParams.get("to") : f + 9);
-    return json(await schoolProbe(env, f, t, /^0[2-7]$/.test(url.searchParams.get("kind") || "") ? url.searchParams.get("kind") : "03", /^\d{4}$/.test(url.searchParams.get("yr") || "") ? url.searchParams.get("yr") : "2026", (url.searchParams.get("types") || "").split(",").filter((x) => /^\d{1,2}$/.test(x))), 200, { "cache-control": "no-store" });
+    // 찾기 모드: /api/admin/school?find=1&from=1&to=40 → 응답이 있는 번호만, 학업성취·진로 낱말이 보이는지 함께
+    const brief = !!url.searchParams.get("find");
+    const f = Math.max(0, +url.searchParams.get("from") || 0), t = Math.min(f + (brief ? 39 : 9), url.searchParams.get("to") != null ? +url.searchParams.get("to") : f + 9);
+    return json(await schoolProbe(env, f, t, /^0[2-7]$/.test(url.searchParams.get("kind") || "") ? url.searchParams.get("kind") : "03", /^\d{4}$/.test(url.searchParams.get("yr") || "") ? url.searchParams.get("yr") : "2026", (url.searchParams.get("types") || "").split(",").filter((x) => /^\d{1,2}$/.test(x)), brief), 200, { "cache-control": "no-store" });
   }
   // 지하철역 → 업무지구(광화문·강남·여의도) 실제 대중교통 시간 (ODsay) · 키는 도메인 제한(URI) 키라 운영자 브라우저가 불러요
   if (route === "odsay") {
@@ -925,7 +931,7 @@ export async function handleApi({ request, env, params, ctx }) {
       }
       // 우리 단지 응원(ch:)은 주민만
       if (k.startsWith("ch:") && !res) return json({ error: "res" }, 403);
-      const wasT = k.startsWith("mr:") ? await env.DB.prepare("SELECT 1 AS x FROM tap WHERE k = ? AND vid = ?").bind(k, vid).first() : null;
+      const wasT = k.startsWith("mr:") || k.startsWith("st:") ? await env.DB.prepare("SELECT 1 AS x FROM tap WHERE k = ? AND vid = ?").bind(k, vid).first() : null;
       await env.DB.prepare("INSERT INTO tap (k, vid, a, at, ip, r) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(k, vid) DO UPDATE SET a = excluded.a, at = excluded.at, r = excluded.r").bind(k, vid, a, Date.now(), ip, res).run();
       // 내 한마디에 공감이 달리면 쓴 사람에게 알림 (한마디 하나당 3시간에 한 번까지 · 실제로 그 한마디를 쓴 사람만)
       if (k.startsWith("mr:") && !wasT) {
@@ -941,6 +947,19 @@ export async function handleApi({ request, env, params, ctx }) {
           const r2 = await env.DB.prepare("SELECT COUNT(*) AS n FROM tap WHERE k = ? AND a IS NOT NULL").bind(k).first(), cnt = r2 ? r2.n : 1;
           const memo = String(v.m).slice(0, 24);
           await sendTo(env, au, { t: `내 한마디에 공감 ${cnt}개`, b: `"${memo}${String(v.m).length > 24 ? "…" : ""}" · 다른 사람들 반응 보러 가기`, u: "/#duel-" + da + "-" + db + (dt ? "-" + dt : "") }, new URL(request.url).origin);
+        })().catch(() => {});
+        if (ctx && ctx.waitUntil) ctx.waitUntil(job); else await job;
+      }
+      // 내 이야기에 공감이 달리면 쓴 사람에게 (이야기 하나당 3시간에 한 번까지)
+      if (k.startsWith("st:") && !wasT && a) {
+        const job = (async () => {
+          const [, uk, sid] = k.split(":"), au = await uidOfKey(env, uk); if (!au) return;
+          const u = await session(env, request); if (u && u.uid === au) return;
+          const row = await env.DB.prepare("SELECT data FROM ratings WHERE uid = ?").bind(au).first(); let d = {}; try { d = row ? JSON.parse(row.data) : {}; } catch {}
+          const v = d.story && d.story[sid]; if (!v || typeof v.t !== "string") return;
+          if (!(await pushOnce(env, `stl|${k}|${Math.floor(Date.now() / 108e5)}`))) return;
+          const r2 = await env.DB.prepare("SELECT COUNT(*) AS n FROM tap WHERE k = ? AND a IS NOT NULL").bind(k).first();
+          await sendTo(env, au, { t: `내 이야기에 공감 ${r2 ? r2.n : 1}개`, b: `"${snip(v.t)}"`, u: "/#score-" + v.cid }, new URL(request.url).origin);
         })().catch(() => {});
         if (ctx && ctx.waitUntil) ctx.waitUntil(job); else await job;
       }
@@ -999,6 +1018,12 @@ export async function handleApi({ request, env, params, ctx }) {
   // 입주 예정 단지 (청약홈 분양 공고 · 순위에는 안 들어가요)
   if (route === "plans" && method === "GET") {
     return new Response(await cached(env, "plans", 3600e3, plansJson), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=600" } });
+  }
+  // 우리 집 알림 지금 한 번 돌리기 (운영자): /api/admin/homenote?run=1 · 주간 요약은 &digest=1
+  if (route === "admin/homenote" && method === "GET") {
+    if (!(await isAdmin(env, request))) return json({ error: "admin only" }, 403);
+    const o = new URL(request.url).origin;
+    return json(url.searchParams.get("digest") ? await weeklyDigest(env, o) : await homeNotify(env, o), 200, { "cache-control": "no-store" });
   }
   if (route === "admin/plans") {
     if (!(await isAdmin(env, request))) return json({ error: "admin only" }, 403);
@@ -1209,4 +1234,57 @@ export async function handleApi({ request, env, params, ctx }) {
   }
 
   return json({ error: "not found" }, 404);
+}
+
+// ---- 커뮤니티 알림 ----
+const snip = (t, n = 24) => { const x = String(t || "").replace(/\s+/g, " ").trim(); return x.length > n ? x.slice(0, n) + "…" : x; };
+const ukey = (u) => String(u || "").replace(/[^A-Za-z0-9_.-]/g, "").slice(0, 40);
+async function pushOnce(env, key) {
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS push_log (k TEXT PRIMARY KEY, at INTEGER)").run();
+  const r = await env.DB.prepare("INSERT OR IGNORE INTO push_log (k, at) VALUES (?, ?)").bind(key.slice(0, 300), Date.now()).run();
+  return !!(r.meta && r.meta.changes);
+}
+// 이야기 키(st:<uKey>:<sid>)의 uKey → 실제 uid
+async function uidOfKey(env, uk) {
+  if (!uk) return null;
+  const a = await env.DB.prepare("SELECT uid FROM ratings WHERE uid = ?").bind(uk).first();
+  if (a) return a.uid;
+  const { results } = await env.DB.prepare("SELECT uid FROM ratings").all();
+  const f = (results || []).find((r) => ukey(r.uid) === uk);
+  return f ? f.uid : null;
+}
+async function docOf(env, uid) { const r = await env.DB.prepare("SELECT data FROM ratings WHERE uid = ?").bind(uid).first(); try { return r ? JSON.parse(r.data) || {} : {}; } catch { return {}; } }
+export async function commNotify(env, me, od, nd, origin) {
+  const O = (x) => (x && typeof x === "object" ? x : {});
+  // 1) 새 댓글 → 이야기 쓴 사람 (이야기 하나당 3시간에 한 번)
+  const oc = O(od.stc), nc = O(nd.stc);
+  for (const k of Object.keys(nc).filter((k) => !(k in oc)).slice(0, 5)) {
+    const sk = k.split("|")[0], [, uk, sid] = sk.split(":"), au = await uidOfKey(env, uk);
+    if (!au || au === me) continue;
+    const v = O(O((await docOf(env, au)).story)[sid]); if (typeof v.t !== "string") continue;
+    if (!(await pushOnce(env, `stc|${sk}|${Math.floor(Date.now() / 108e5)}`))) continue;
+    await sendTo(env, au, { t: "내 이야기에 댓글이 달렸어요", b: `"${snip(O(nc[k]).t)}"`, u: "/#score-" + v.cid }, origin).catch(() => 0);
+  }
+  // 2) 새 답 → 질문한 사람 (답 하나당 한 번)
+  const oa = O(od.qa), na = O(nd.qa);
+  for (const k of Object.keys(na).filter((k) => !(k in oa)).slice(0, 5)) {
+    const [cid, asker] = k.split("|"); if (!cid || !asker || asker === me) continue;
+    const q = O(O((await docOf(env, asker)).qs)[cid]); if (typeof q.t !== "string") continue;
+    if (!(await pushOnce(env, `qa|${k}|${me}`))) continue;
+    await sendTo(env, asker, { t: "내 질문에 답이 달렸어요", b: `"${snip(O(na[k]).t)}"`, u: "/#score-" + cid }, origin).catch(() => 0);
+  }
+  // 3) 새 질문 → 그 단지에 '우리 집'으로 등록한 주민 (최대 30명 · 질문 하나당 한 번)
+  const oq = O(od.qs), nq = O(nd.qs);
+  for (const cid of Object.keys(nq).filter((c) => O(nq[c]).at && O(oq[c]).at !== O(nq[c]).at).slice(0, 2)) {
+    const q = O(nq[cid]); if (typeof q.t !== "string") continue;
+    if (!(await pushOnce(env, `qs|${cid}|${me}|${q.at}`))) continue;
+    const { results } = await env.DB.prepare("SELECT uid, data FROM ratings WHERE data LIKE ? LIMIT 200").bind(`%"home":{"cid":"${String(cid).replace(/[%_"]/g, "")}"%`).all();
+    let n = 0;
+    for (const r of results || []) {
+      if (r.uid === me || n >= 30) continue;
+      try { const h = JSON.parse(r.data).home; if (!h || h.cid !== cid) continue; } catch { continue; }
+      n++;
+      await sendTo(env, r.uid, { t: "우리 단지에 질문이 왔어요", b: `"${snip(q.t, 30)}" · 답하면 +10P`, u: "/#score-" + cid }, origin).catch(() => 0);
+    }
+  }
 }

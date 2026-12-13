@@ -1,0 +1,149 @@
+// 우리 집 알림 — '우리 집'을 등록하고 알림을 켠 사람에게만
+//  1) 새 실거래: 우리 단지에 새로 신고된 매매 (최근 1년 같은 평형 최고가를 넘으면 '신고가')
+//  2) 순위 변동: 주간 순위 스냅샷(rksnap) 두 개를 비교해 우리 단지 동네 순위가 바뀌면
+//  3) 주간 요약: 일요일 저녁, 이번 주 우리 단지 거래·이야기·질문·맞대결 표
+import { sendTo } from "./push.js";
+
+const DAY = 864e5;
+const won = (m) => { const e = Math.floor(m / 10000), r = m % 10000; return e ? `${e}억${r ? " " + r.toLocaleString() : ""}` : `${m.toLocaleString()}만`; };
+const py = (ar) => (ar >= 100 ? `${Math.round(ar)}㎡` : ar >= 75 ? "84㎡" : ar >= 50 ? "59㎡" : `${Math.round(ar)}㎡`);
+const band = (ar) => (ar < 50 ? 0 : ar < 75 ? 1 : ar < 100 ? 2 : 3);
+const yymmdd = (t) => new Date(t + 9 * 36e5).toISOString().slice(2, 10).replace(/-/g, "");
+
+async function ensure(env) {
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS push_log (k TEXT PRIMARY KEY, at INTEGER)").run();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS hn_meta (k TEXT PRIMARY KEY, v TEXT)").run();
+}
+async function once(env, key) {
+  const r = await env.DB.prepare("INSERT OR IGNORE INTO push_log (k, at) VALUES (?, ?)").bind(key.slice(0, 300), Date.now()).run();
+  return !!(r.meta && r.meta.changes);
+}
+const meta = async (env, k) => { const r = await env.DB.prepare("SELECT v FROM hn_meta WHERE k = ?").bind(k).first(); return r ? r.v : null; };
+const setMeta = (env, k, v) => env.DB.prepare("INSERT INTO hn_meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(k, String(v)).run();
+
+// 알림을 켠 사람 중 '우리 집'이 있는 사람: { cid: [uid, ...] }
+async function homeSubs(env) {
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS push_sub (endpoint TEXT PRIMARY KEY, uid TEXT, p256dh TEXT, auth TEXT, at INTEGER)").run();
+  const { results } = await env.DB.prepare("SELECT DISTINCT p.uid, r.data FROM push_sub p JOIN ratings r ON r.uid = p.uid").all();
+  const H = {};
+  for (const r of results || []) {
+    try { const h = JSON.parse(r.data).home; if (h && h.cid) (H[h.cid] = H[h.cid] || []).push(r.uid); } catch { /* 깨진 문서 */ }
+  }
+  return H;
+}
+
+// 1) 새 실거래 + 2) 순위 변동 — 매일 오전 한 번 (밤사이 실거래 수집 뒤)
+export async function homeNotify(env, origin) {
+  await ensure(env);
+  const H = await homeSubs(env), cids = Object.keys(H), out = { homes: cids.length, trade: 0, rank: 0 };
+  if (!cids.length) return out;
+  const first = !(await meta(env, "trInit")), since = yymmdd(Date.now() - 60 * DAY), yr = yymmdd(Date.now() - 365 * DAY);
+  for (const cid of cids) {
+    const { results } = await env.DB.prepare("SELECT d, ar, fl, amt FROM trades WHERE k = ? AND d >= ? ORDER BY d").bind(cid, yr).all();
+    const T = results || [], fresh = [];
+    for (const t of T) {
+      if (t.d < since) continue;
+      // 처음 켜는 날은 이미 있는 거래를 '본 것'으로만 표시하고 보내지 않아요
+      if (await once(env, `tr|${cid}|${t.d}|${t.ar}|${t.fl}|${t.amt}`) && !first) fresh.push(t);
+    }
+    if (!fresh.length) continue;
+    const top = fresh.reduce((a, b) => (b.amt > a.amt ? b : a));
+    const prevMax = Math.max(0, ...T.filter((t) => band(t.ar) === band(top.ar) && !fresh.includes(t)).map((t) => t.amt));
+    const hi = prevMax && top.amt > prevMax;
+    const msg = { t: hi ? `우리 단지 신고가 ${won(top.amt)} (${py(top.ar)})` : `우리 단지 새 실거래 ${fresh.length}건`, b: hi ? `이전 최고 ${won(prevMax)} · ${top.fl}층` : `${py(top.ar)} ${won(top.amt)} · ${top.fl}층${fresh.length > 1 ? ` 외 ${fresh.length - 1}건` : ""}`, u: "/#score-" + cid };
+    for (const uid of H[cid]) { out.trade += await sendTo(env, uid, msg, origin).catch(() => 0) ? 1 : 0; }
+  }
+  if (first) await setMeta(env, "trInit", Date.now());
+  // 순위 변동: 가장 최근 스냅샷 두 개 (스냅샷이 새로 생겼을 때만)
+  try {
+    const { results: S } = await env.DB.prepare("SELECT day, v FROM rksnap ORDER BY day DESC LIMIT 2").all();
+    if (S && S.length === 2 && (await meta(env, "rkDay")) !== S[0].day) {
+      const A = JSON.parse(S[0].v), B = JSON.parse(S[1].v);
+      for (const cid of cids) {
+        const a = A[cid], b = B[cid]; if (!a || !b) continue;
+        let msg = null;
+        // 주거 순위(드물게 움직여요)가 바뀌면 그걸, 아니면 시세 순위(실거래로 자주 움직여요)
+        if (a[0] && b[0] && a[0] !== b[0]) {
+          const up = a[0] < b[0];
+          msg = { t: up ? `우리 단지 동네 주거 ${a[0]}위로 올랐어요` : `우리 단지 동네 주거 순위 ${b[0]}위 → ${a[0]}위`, b: up ? `지난주 ${b[0]}위 → 이번 주 ${a[0]}위 · 무엇이 바뀌었는지 보기` : "주민 평가와 이야기로 순위를 지켜 주세요", u: "/#score-" + cid };
+        } else if (a[1] && b[1] && a[1] !== b[1]) {
+          const up = a[1] < b[1];
+          msg = { t: up ? `우리 단지 동네 시세 ${a[1]}위로 올랐어요` : `우리 단지 동네 시세 순위 ${b[1]}위 → ${a[1]}위`, b: `지난주 시세 ${b[1]}위 → 이번 주 ${a[1]}위 · 최근 실거래 보기`, u: "/#score-" + cid };
+        }
+        if (!msg) continue;
+        for (const uid of H[cid]) if (await once(env, `rk|${S[0].day}|${uid}`)) out.rank += await sendTo(env, uid, msg, origin).catch(() => 0) ? 1 : 0;
+      }
+      await setMeta(env, "rkDay", S[0].day);
+    }
+  } catch { /* 스냅샷이 없으면 건너뛰어요 */ }
+  // 맞대결: 우리 단지가 지고 있는 맞대결(3표 이상) 중 표가 가장 많은 것 하나 · 그 뒤로 표가 더 늘었을 때만 다시
+  try { out.duel = await duelNotify(env, H, origin); } catch { /* 표가 없으면 건너뛰어요 */ }
+  return out;
+}
+
+const nmOf = async (env, id) => {
+  try { const r = await env.DB.prepare("SELECT json_extract(b, '$.kaptName') n FROM kapt WHERE id = ?").bind(id).first(); if (r && r.n) return String(r.n).replace(/\s*아파트\s*$/, "").trim(); } catch { /* 이름이 없으면 */ }
+  return "옆 단지";
+};
+async function duelNotify(env, H, origin) {
+  const cids = Object.keys(H), V = {}, add = (k, p, n) => { (V[k] = V[k] || {})[p] = (V[k][p] || 0) + n; };
+  for (const cid of cids) {
+    const { results } = await env.DB.prepare("SELECT k, p, COUNT(*) n FROM dv WHERE k LIKE ? AND k NOT LIKE '%|%|%' GROUP BY k, p").bind(`%${cid}%`).all();
+    for (const r of results || []) add(r.k, r.p, r.n);
+  }
+  // 로그인한 사람의 맞대결 표 (문서에 저장)
+  const { results: R } = await env.DB.prepare("SELECT data FROM ratings").all();
+  for (const r of R || []) {
+    let d; try { d = JSON.parse(r.data); } catch { continue; }
+    for (const [k, v] of Object.entries(d.duel || {})) if (v && v.p && k.split("|").length === 2 && cids.some((c) => k.includes(c))) add(k, v.p, 1);
+  }
+  let sent = 0;
+  for (const cid of cids) {
+    let best = null;
+    for (const [k, P] of Object.entries(V)) {
+      const [a, b] = k.split("|"); if (a !== cid && b !== cid) continue;
+      const o = a === cid ? b : a, mine = P[cid] || 0, theirs = P[o] || 0, tot = mine + theirs;
+      if (tot < 3 || mine >= theirs) continue;
+      if (!best || tot > best.tot) best = { k, o, mine, theirs, tot, a, b };
+    }
+    if (!best) continue;
+    const mk = `dl|${cid}|${best.k}`, last = +(await meta(env, mk)) || 0;
+    if (best.tot <= last) continue;
+    await setMeta(env, mk, best.tot);
+    const pc = Math.round(best.mine / best.tot * 100), on = await nmOf(env, best.o);
+    const msg = { t: `우리 단지가 맞대결에서 지고 있어요`, b: `vs ${on} · ${pc}% 대 ${100 - pc}% (${best.tot}표) · 한 표 보태기`, u: `/#duel-${best.a}-${best.b}` };
+    for (const uid of H[cid]) if (await once(env, `dl|${kday()}|${uid}`)) sent += await sendTo(env, uid, msg, origin).catch(() => 0) ? 1 : 0;
+  }
+  return sent;
+}
+const kday = () => new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 10);
+
+// 3) 주간 요약 — 일요일 저녁 한 번 · 이번 주 우리 단지 소식이 하나라도 있을 때만
+export async function weeklyDigest(env, origin) {
+  await ensure(env);
+  const H = await homeSubs(env), cids = Object.keys(H), out = { homes: cids.length, sent: 0 };
+  if (!cids.length) return out;
+  const wk = yymmdd(Date.now() - 7 * DAY), t0 = Date.now() - 7 * DAY, tag = yymmdd(Date.now());
+  // 이번 주 이야기·질문: 모든 문서에서 한 번만 훑어요
+  const ST = {}, QS = {};
+  const { results: R } = await env.DB.prepare("SELECT data FROM ratings WHERE updated >= ?").bind(t0).all();
+  for (const r of R || []) {
+    let d; try { d = JSON.parse(r.data); } catch { continue; }
+    for (const v of Object.values(d.story || {})) if (v && v.cid && +v.at >= t0) ST[v.cid] = (ST[v.cid] || 0) + 1;
+    for (const [cid, q] of Object.entries(d.qs || {})) if (q && +q.at >= t0) QS[cid] = (QS[cid] || 0) + 1;
+  }
+  for (const cid of cids) {
+    const tr = await env.DB.prepare("SELECT COUNT(*) n, MAX(amt) mx FROM trades WHERE k = ? AND d >= ?").bind(cid, wk).first();
+    let dv = 0;
+    try { const x = await env.DB.prepare("SELECT COUNT(*) n FROM dv WHERE k LIKE ? AND at >= ?").bind(`%${cid}%`, t0).first(); dv = x ? x.n : 0; } catch { /* 표가 없으면 0 */ }
+    const parts = [];
+    if (tr && tr.n) parts.push(`새 거래 ${tr.n}건(최고 ${won(tr.mx)})`);
+    if (ST[cid]) parts.push(`새 이야기 ${ST[cid]}개`);
+    if (QS[cid]) parts.push(`새 질문 ${QS[cid]}개`);
+    if (dv) parts.push(`맞대결 표 ${dv}개`);
+    if (!parts.length) continue;
+    const msg = { t: "이번 주 우리 단지 소식", b: parts.join(" · "), u: "/#score-" + cid };
+    for (const uid of H[cid]) if (await once(env, `wk|${tag}|${uid}`)) out.sent += await sendTo(env, uid, msg, origin).catch(() => 0) ? 1 : 0;
+  }
+  return out;
+}
