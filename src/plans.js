@@ -11,6 +11,7 @@ async function ensure(env) {
   if (ready) return;
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS plans (id TEXT PRIMARY KEY, d TEXT, geo TEXT, gAt INTEGER, at INTEGER)").run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS plans_meta (k TEXT PRIMARY KEY, v TEXT)").run();
+  try { await env.DB.prepare("ALTER TABLE plans ADD COLUMN err TEXT").run(); } catch { /* 이미 있어요 */ }
   ready = true;
 }
 
@@ -33,17 +34,35 @@ async function page(env, p, bud) {
   return { rows: j.data.map(up), total: +j.totalCount || +j.matchCount || 0 };
 }
 
-async function geocode(env, addr, bud) {
-  if (!env.KAKAO_REST_KEY || !addr) return null;
+async function kakao(env, kind, q, bud) {
   bud.take();
-  // "서울특별시 성북구 장위동 25-55번지 일원" 처럼 꼬리가 붙어 있어 지번까지만 남겨요
-  const q = String(addr).replace(/\s*(번지|일원|일대|외\s*\d+\s*필지|외).*$/, "").trim();
-  const r = await fetch(`https://dapi.kakao.com/v2/local/search/address.json?query=${encodeURIComponent(q)}`, { headers: { authorization: `KakaoAK ${env.KAKAO_REST_KEY}` } });
-  if (!r.ok) throw new Error("카카오 주소 " + r.status);
-  const doc = ((await r.json()).documents || [])[0];
-  if (!doc) return { none: 1 };
-  const a = doc.address || {}, ra = doc.road_address || {};
-  return { x: +doc.x, y: +doc.y, gu: a.region_2depth_name || ra.region_2depth_name || "", dong: a.region_3depth_name || ra.region_3depth_name || "" };
+  const r = await fetch(`https://dapi.kakao.com/v2/local/search/${kind}.json?query=${encodeURIComponent(q)}`, { headers: { authorization: `KakaoAK ${env.KAKAO_REST_KEY}` } });
+  if (!r.ok) throw new Error(`카카오 ${kind} ${r.status}`);
+  return (await r.json()).documents || [];
+}
+// 주소 → 좌표. 공고 주소는 "서울특별시 성북구 장위동 25-55번지 일원"처럼 꼬리가 붙어 있어 지번까지만 남겨요.
+// 그래도 못 찾으면 단지 이름으로 장소 검색(서울 안 결과만)
+async function geocode(env, addr, name, bud) {
+  if (!env.KAKAO_REST_KEY) return { none: 1, why: "KAKAO_REST_KEY 없음" };
+  const base = String(addr || "").replace(/\(.*?\)/g, " ").replace(/\s+/g, " ").trim();
+  const tries = [...new Set([
+    base.replace(/\s*(번지|일원|일대|외\s*\d+\s*필지|외\s).*$/, "").trim(),
+    base.replace(/^(서울특별시\s+\S+구\s+\S+?(동|가|로|길)\d*\s*[가-힣]*\s*\d+(-\d+)?).*$/, "$1").trim(),
+  ].filter((q) => q.length > 6))];
+  for (const q of tries) {
+    const doc = (await kakao(env, "address", q, bud))[0];
+    if (doc) {
+      const a = doc.address || {}, ra = doc.road_address || {};
+      return { x: +doc.x, y: +doc.y, gu: a.region_2depth_name || ra.region_2depth_name || "", dong: a.region_3depth_name || ra.region_3depth_name || "", by: "addr" };
+    }
+  }
+  if (name) {
+    const gu = (base.match(/서울특별시\s+(\S+구)/) || [])[1] || "";
+    const L = await kakao(env, "keyword", `${gu} ${String(name).replace(/\s+/g, " ")}`.trim(), bud);
+    const doc = L.find((d) => String(d.address_name || "").startsWith("서울") && (!gu || String(d.address_name).includes(gu)));
+    if (doc) { const p = String(doc.address_name).split(/\s+/); return { x: +doc.x, y: +doc.y, gu: p[1] || "", dong: p[2] || "", by: "name" }; }
+  }
+  return { none: 1, why: "주소·이름 모두 못 찾음: " + base.slice(0, 60) };
 }
 
 export async function runPlans(env, budget = 30, force = false) {
@@ -84,11 +103,15 @@ export async function runPlans(env, budget = 30, force = false) {
       out.kept = keep.length;
     }
     const { results } = await env.DB.prepare("SELECT id, d, gAt FROM plans WHERE geo IS NULL").all();
+    out.noGeo = results.length; out.fail = 0;
     for (const r of results) {
-      if (r.gAt && now - r.gAt < 7 * DAY) continue;
-      const g = await geocode(env, pk(JSON.parse(r.d), "HSSPLY_ADRES"), bud);
-      await env.DB.prepare("UPDATE plans SET geo = ?, gAt = ? WHERE id = ?").bind(g && !g.none ? JSON.stringify(g) : null, now, r.id).run();
-      out.geo++;
+      if (!force && r.gAt && now - r.gAt < DAY) continue;
+      const d = JSON.parse(r.d);
+      let g, err = null;
+      try { g = await geocode(env, pk(d, "HSSPLY_ADRES"), pk(d, "HOUSE_NM"), bud); } catch (e) { if (e.budget) throw e; err = String(e.message || e).slice(0, 120); }
+      if (g && g.none) err = g.why;
+      await env.DB.prepare("UPDATE plans SET geo = ?, gAt = ?, err = ? WHERE id = ?").bind(g && !g.none ? JSON.stringify(g) : null, now, err, r.id).run();
+      if (err) { out.fail++; out.lastErr = err; } else out.geo++;
     }
   } catch (e) {
     if (!e.budget) return { ...out, error: String(e.message || e).slice(0, 200) };
@@ -120,5 +143,6 @@ export async function plansStatus(env) {
   await ensure(env);
   const t = await env.DB.prepare("SELECT COUNT(*) n, SUM(CASE WHEN geo IS NOT NULL THEN 1 ELSE 0 END) g FROM plans").first();
   const last = await env.DB.prepare("SELECT v FROM plans_meta WHERE k = 'listAt'").first();
-  return { total: t.n || 0, geo: t.g || 0, listAt: last ? +last.v : null, key: !!env.MOLIT_KEY, kakao: !!env.KAKAO_REST_KEY };
+  const { results } = await env.DB.prepare("SELECT id, err FROM plans WHERE geo IS NULL AND err IS NOT NULL LIMIT 5").all();
+  return { total: t.n || 0, geo: t.g || 0, listAt: last ? +last.v : null, key: !!env.MOLIT_KEY, kakao: !!env.KAKAO_REST_KEY, errs: results };
 }
