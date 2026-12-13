@@ -52,14 +52,19 @@ export async function runPlans(env, budget = 30, force = false) {
   const bud = new Budget(budget), now = Date.now(), out = { list: 0, kept: 0, geo: 0 };
   try {
     const last = await env.DB.prepare("SELECT v FROM plans_meta WHERE k = 'listAt'").first();
+    out.listAt = last ? new Date(+last.v + 9 * 36e5).toISOString().slice(0, 16) : null;
     if (force || !last || now - +last.v > 7 * DAY) {
       const all = [];
       for (let p = 1; p <= 8; p++) {
         const { rows, total } = await page(env, p, bud);
         all.push(...rows);
+        out.total = total;
         if (rows.length < 500 || all.length >= total) break;
       }
       out.list = all.length;
+      // 점검용: 입주 예정 연월이 가장 늦은 것, 기준 연월
+      out.cut = ym(now);
+      out.mvMax = all.map((d) => String(pk(d, "MVN_PREARNGE_YM") || "").replace(/[^0-9]/g, "")).sort().pop() || "";
       // 입주 예정 연월이 이번 달 이후인 공고만, 같은 단지(주택관리번호)는 세대수가 가장 큰 공고 하나로
       const cut = ym(now), best = {};
       for (const d of all) {
