@@ -1076,6 +1076,18 @@ export async function handleApi({ request, env, params, ctx }) {
   }
 
   // 단지 대표 로드뷰 각도 (운영자가 지정)
+  // 짧은 공유 링크: 내 대장 결과(#fs-·#qs-)를 /m/아이디로. 카톡 미리보기에 Top 3가 보이게
+  if (route === "shl" && method === "POST") {
+    let b = {}; try { b = await request.json(); } catch { /* 빈 요청 */ }
+    const h = String(b.h || ""), t = String(b.t || "").slice(0, 80), d = String(b.d || "").slice(0, 160);
+    if (!/^(fs|qs)-[A-Za-z0-9_.~-]{1,1800}$/.test(h)) return json({ error: "bad" }, 400);
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS shl (id TEXT PRIMARY KEY, h TEXT, t TEXT, d TEXT, at INTEGER)").run();
+    const old = await env.DB.prepare("SELECT id FROM shl WHERE h = ? AND t = ? LIMIT 1").bind(h, t).first();
+    if (old) return json({ id: old.id });
+    const id = rid(4);
+    await env.DB.prepare("INSERT INTO shl (id, h, t, d, at) VALUES (?, ?, ?, ?, ?)").bind(id, h, t, d, Date.now()).run();
+    return json({ id });
+  }
   if (route === "gates" && method === "GET") {
     const cid = url.searchParams.get("cid") || "";
     if (!/^[A-Za-z0-9]{4,20}$/.test(cid)) return json([]);
