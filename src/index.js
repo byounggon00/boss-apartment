@@ -3,6 +3,8 @@ import { handleApi, pollMeta, dailyOps } from "./api.js";
 import { runSync } from "./sync.js";
 import { runKapt } from "./kapt.js";
 import { runPresale } from "./presale.js";
+import { runPlans } from "./plans.js";
+import { bust } from "./blob.js";
 const KAPT_CRON = "3-58/5 0-12 * * *"; // 한국 시간 오전 9시~밤 10시 (K-apt 서버가 밤에 자주 멈춰요)
 
 // 단지 id → 이름 (core.js 의 RAW 앞 두 칸). 인스턴스마다 한 번만 읽어요
@@ -114,6 +116,8 @@ export default {
     // 저녁 9시(한국) 운영 요약 알림 — 12:03 UTC 회차에서 하루 한 번
     if (h === 12 && mi < 10) ctx.waitUntil(dailyOps(env).catch(() => {}));
     if ((h === 0 && mi < 5) || (h === 14 && mi < 5)) ctx.waitUntil(runPresale(env));
+    // 입주 예정 단지: 매일 오전 9시 반(한국) 한 번 · 목록은 일주일마다 새로, 좌표는 조금씩
+    else if (h === 0 && mi >= 30 && mi < 35) ctx.waitUntil(runPlans(env).then((r) => (r.list || r.geo) && bust(env, "plans")).catch(() => {}));
     else if (event.cron === KAPT_CRON) ctx.waitUntil(runKapt(env, 10));
     else ctx.waitUntil(runSync(env, 1));
   },

@@ -4,6 +4,7 @@
 import { runSync, syncStatus, trJson, molitPing, tmapSet, rentJson, silvJson, molitPing2 } from "./sync.js";
 import { runKapt, kaptJson, kaptStatus, kaptPing, kaptPick, kaptKeys } from "./kapt.js";
 import { runPresale, presaleJson, presaleStatus, presalePing } from "./presale.js";
+import { runPlans, plansJson, plansStatus } from "./plans.js";
 import { cached, bust } from "./blob.js";
 import { bldRun, bldJson } from "./bld.js";
 import { pushRoute, sendTo } from "./push.js";
@@ -994,6 +995,16 @@ export async function handleApi({ request, env, params, ctx }) {
   // 분양·청약 (청약홈)
   if (route === "presale" && method === "GET") {
     return new Response(await cached(env, "presale", 3600e3, presaleJson), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=600" } });
+  }
+  // 입주 예정 단지 (청약홈 분양 공고 · 순위에는 안 들어가요)
+  if (route === "plans" && method === "GET") {
+    return new Response(await cached(env, "plans", 3600e3, plansJson), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=600" } });
+  }
+  if (route === "admin/plans") {
+    if (!(await isAdmin(env, request))) return json({ error: "admin only" }, 403);
+    // 주소창에서 바로: /api/admin/plans?run=1 (목록 새로 받기는 &force=1)
+    if (method === "GET" && url.searchParams.get("run")) { const r = await runPlans(env, 40, !!url.searchParams.get("force")); await bust(env, "plans"); return json(r, 200, { "cache-control": "no-store" }); }
+    if (method === "GET") return json(await plansStatus(env), 200, { "cache-control": "no-store" });
   }
   // 검색 페이지 데이터: 운영자 앱이 계산한 점수·순위 스냅샷을 올려요
   if (route === "admin/seo" && method === "POST") {
