@@ -1020,6 +1020,14 @@ export async function handleApi({ request, env, params, ctx }) {
     return new Response(await cached(env, "plans", 3600e3, plansJson), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=600" } });
   }
   // 우리 집 알림 지금 한 번 돌리기 (운영자): /api/admin/homenote?run=1 · 주간 요약은 &digest=1
+  // 운영자: 우리 집으로 등록된 단지 (대표 사진 대기열 1단계)
+  if (route === "admin/homecids" && method === "GET") {
+    if (!(await isAdmin(env, request))) return json({ error: "admin only" }, 403);
+    const { results } = await env.DB.prepare("SELECT data FROM ratings WHERE data LIKE '%\"home\"%'").all();
+    const H = {};
+    for (const r of results || []) { try { const h = JSON.parse(r.data).home; if (h && h.cid) H[h.cid] = (H[h.cid] || 0) + 1; } catch { /* 깨진 문서 */ } }
+    return json(Object.keys(H).sort((a, b) => H[b] - H[a]), 200, { "cache-control": "no-store" });
+  }
   if (route === "admin/homenote" && method === "GET") {
     if (!(await isAdmin(env, request))) return json({ error: "admin only" }, 403);
     const o = new URL(request.url).origin;
