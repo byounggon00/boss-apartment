@@ -1048,7 +1048,7 @@ function axisSec(c,sc,A,res,revs){const ks=TQ.map(q=>`tq:${c.id}:${q[0]}`);tapLo
   const last=S.tqLast&&S.tqLast[0]===c.id?QQ.find(q=>q[0]===S.tqLast[1]):null,lt=last?TAPC[`tq:${c.id}:${last[0]}`]||{n:0,v:{}}:null;
   const card=nx?`<div style="margin-top:12px;padding:16px 14px 14px;border-radius:16px;border:1.5px solid ${AXC[nx[5]]};background:var(--card)">
       <div style="display:flex;justify-content:space-between;align-items:center"><span style="padding:2px 9px;border-radius:999px;background:color-mix(in srgb,${AXC[nx[5]]} 12%,var(--card));color:${AXC[nx[5]]};font-size:12px;font-weight:800">${AXN[nx[5]]}</span><span class="xs num">${done+1} / ${QQ.length}</span></div>
-      <b style="display:block;margin-top:10px;font-size:17px;line-height:1.4">${nx[1]}</b>
+      <b style="display:block;margin-top:10px;font-size:17px;line-height:1.4">${nx[1]}${(k=>{const b=(k.charCodeAt(k.length-1)-44032)%28;return b>0&&b<28&&k.charCodeAt(k.length-1)>=44032?"은":"는"})(nx[1])} 어때요?</b>
       <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin-top:12px">${["g","m","b"].map((a,j)=>`<button data-tq="tq:${c.id}:${nx[0]}|${a}" data-tql="${c.id}|${nx[0]}" style="min-height:48px;padding:0 6px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font-size:14px;font-weight:700;word-break:keep-all">${nx[2+j]}</button>`).join("")}</div>
       <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px"><span class="xs">${isResC(c.id)?"주민 표 · 점수에 반영돼요":"누구나 · 로그인 없이"}</span><button data-tqskip="${c.id}|${nx[0]}" class="xs" style="border:0;background:none;padding:4px 0;color:var(--mute);font-weight:700">모르겠어요 ›</button></div></div>`
     :`<div style="margin-top:12px;padding:16px 14px;border-radius:16px;background:var(--panel);text-align:center"><b style="font-size:15px">${done?`${done}개 모두 답했어요`:"지금은 더 물어볼 게 없어요"}</b><div class="xs" style="margin-top:3px">고마워요 · 주민 답이 모이면 결과가 바뀌어요</div></div>`;
@@ -1270,7 +1270,7 @@ function vScore(A,id){
       </div>
     <div class="num" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:14px;padding:10px 0;border:1px solid var(--line);border-radius:14px;background:var(--card)">${[[c.dong,mr.lr,mr.pr],[c.gu,(GUR[c.id]||{}).lr,(GUR[c.id]||{}).pr],[RGN,(SER()[c.id]||{}).lr,(SER()[c.id]||{}).pr]].map(([l,a,b],i)=>`<div style="padding:2px 10px;min-width:0;overflow:hidden;${i?"border-left:1px solid var(--line)":""}"><div class="xs" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(l)} 주거</div><b style="display:block;font-size:${a&&a>=1000?16:18}px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${a?`${a.toLocaleString()}위`:"순위 제외"}</b><div class="xs" style="margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">시세 ${prk(b)}</div></div>`).join("")}</div>
     ${(()=>{const m=msOf(c),R2=rankDong(c.dong),o=mr.lr?(mr.lr>1?R2.find(r=>r.lr===mr.lr-1):R2.find(r=>r.lr===2)):null;
-      return `<div style="display:flex;align-items:center;gap:10px;margin-top:8px;padding:11px 12px;border-radius:14px;border:1px solid var(--accbd);background:var(--accbg)"><span style="flex:1;min-width:0;line-height:1.45">${m?`<b style="font-size:14px">민심 ${esc(c.dong)} ${m.lr}위</b><span class="xs"> · 맞대결 ${m.pc}% · ${m.n.toLocaleString()}표</span>`:`<b style="font-size:14px">민심 순위</b><span class="xs"> · 맞대결 ${MSMIN}표부터 매겨요</span>`}<span class="xs" style="display:block;color:var(--ink2)">${o?(mr.lr>1?`이 순위 동의해요? 바로 위 <b>${o.lr}위 ${esc(o.c.name)}</b>${waGwa(o.c.name)} 붙여 보세요`:`1위 자리, <b>2위 ${esc(o.c.name)}</b>${waGwa(o.c.name)} 붙어도 지킬까요?`):"주거 순위와 별개로, 로그인한 맞대결 표로 매긴 순위예요"}</span></span>${o?`<button data-go="${dUrl(c.id,o.c.id,"")}" class="pill" style="flex:none;min-height:36px;font-size:12.5px;font-weight:800;background:var(--nv);color:var(--onnv);border-color:var(--nv)">${ic("bolt",13,2.4)}맞대결</button>`:""}</div>`})()}
+      return `<div style="display:flex;align-items:center;gap:10px;margin-top:8px;padding:11px 12px;border-radius:14px;border:${m?"1px solid var(--accbd)":"1.5px dashed var(--or)"};background:${m?"var(--accbg)":"var(--card)"}"><span style="flex:1;min-width:0;line-height:1.45">${m?`<b style="font-size:14px">민심 ${esc(c.dong)} ${m.lr}위</b><span class="xs"> · 맞대결 ${m.pc}% · ${m.n.toLocaleString()}표</span>`:`<b style="font-size:14px">민심 순위</b><span class="xs"> · 맞대결 ${MSMIN}표부터 매겨요</span>`}<span class="xs" style="display:block;color:var(--ink2)">${o?(mr.lr>1?`이 순위 동의해요? 바로 위 <b>${o.lr}위 ${esc(o.c.name)}</b>${waGwa(o.c.name)} 붙여 보세요`:`1위 자리, <b>2위 ${esc(o.c.name)}</b>${waGwa(o.c.name)} 붙어도 지킬까요?`):"주거 순위와 별개로, 로그인한 맞대결 표로 매긴 순위예요"}</span></span>${o?`<button data-go="${dUrl(c.id,o.c.id,"")}" class="pill" style="flex:none;min-height:36px;font-size:12.5px;font-weight:800;background:var(--nv);color:var(--onnv);border-color:var(--nv)">${ic("bolt",13,2.4)}맞대결</button>`:""}</div>`})()}
     ${pTree(sc,"","l",true)}
     
   </div>
@@ -1914,7 +1914,7 @@ function vMy(A){
   // 로그인 전이고 이 폰에 남긴 것도 없으면: 빈 칸 대신 로그인 한 장만
   if(!S.logged&&!h&&!likes.length&&!visits.length&&!Object.keys(d.vnote||{}).length)return `<div style="height:22px"></div><div class="pad">${pgH("user","MY")}
     <div style="margin-top:14px;padding:22px 18px 18px;border-radius:18px;border:1.5px solid var(--or);background:var(--card)">
-      <b style="display:block;font-size:20px;line-height:1.4">우리 집 소식,<br>가장 먼저 받아 보세요</b>
+      <b style="display:block;font-size:20px;line-height:1.4">우리 집 소식,<br><span class="hl">가장 먼저</span> 받아 보세요</b>
       ${(()=>{const n=(t,b,ago)=>`<div style="display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:12px;background:var(--panel)"><span style="flex:none;width:26px;height:26px;border-radius:7px;background:var(--nv);color:var(--or);display:flex;align-items:center;justify-content:center">${LOGO(16)}</span><span style="flex:1;min-width:0"><b style="display:block;font-size:13.5px;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${t}</b><span class="xs" style="display:block;color:var(--ink2);white-space:nowrap">${b} · ${ago}</span></span></div>`;
         return `<div style="display:grid;gap:6px;margin-top:14px">${n(`우리 단지 신고가 <span style="color:var(--up)">20억 4,000만원</span>`,"84㎡ · 이전 최고 19억 5,000만원","방금")}${n(`우리 단지 시세 <span style="color:var(--up)">▲2위</span>로 올랐어요`,"지난주 3위 → 2위","오전 10시")}${n(`우리 단지 맞대결 <span style="color:var(--down)">열세 42%</span>`,"한 표 보태 주세요","어제")}</div>`})()}
       <div style="display:grid;gap:8px;margin-top:14px">${[["home","우리 집 순위","동네·구·서울 몇 위"],["bell","우리 집 알림","실거래·순위·맞대결"],["heart","주민 표","내 목소리가 점수에"]].map(([ic_,t,x])=>`<div style="display:flex;gap:10px;align-items:center"><span style="flex:none;width:28px;height:28px;border-radius:8px;background:var(--accbg);color:var(--or2);display:flex;align-items:center;justify-content:center">${ic(ic_,15,2.2)}</span><span style="min-width:0"><b style="font-size:14.5px">${t}</b> <span class="xs">${x}</span></span></div>`).join("")}</div>
@@ -2630,9 +2630,8 @@ function vOnb(){
 function vLogin(){
   return `<div class="ov" data-act="closeov"><div class="in" role="dialog" aria-modal="true" aria-labelledby="lgt">
     <div style="width:36px;height:4px;border-radius:2px;background:var(--line2);margin:0 auto 16px"></div>
-    <h2 id="lgt" style="font-size:22px">카카오로 시작하기</h2><p class="s" style="margin:6px 0 4px;line-height:1.55">닉네임으로 활동해요. 이름·전화번호·이메일은 받지 않아요.</p>
-    <button class="lg" data-login="kakao" style="background:#fee500;color:#191919;font-weight:800">카카오로 1초 로그인</button>
-    <div class="xs" style="margin-top:12px;line-height:1.55">로그인하면 관심 단지·기록·투표가 내 계정에 저장돼요.</div></div></div>`;
+    <h2 id="lgt" style="font-size:22px">카카오로 시작하기</h2><p class="s" style="margin:6px 0 4px;line-height:1.55;white-space:nowrap">닉네임으로 활동 · 연락처는 받지 않아요</p>
+    <button class="lg" data-login="kakao" style="background:#fee500;color:#191919;font-weight:800">카카오로 3초 로그인</button></div></div>`;
 }
 function vShare(){
   const t=shareText();
@@ -4593,8 +4592,8 @@ let ADDR=null;const GATE={};
 function gateOf(id){
   if(GATE[id])return GATE[id];const c=CID[id];
   // 1순위: 카카오맵에 등록된 '○○아파트 정문' 장소 → 없으면 도로명주소 지점
-  return GATE[id]=(c?fetch(`/api/gatept?q=${encodeURIComponent(c.name)}&x=${c.lng}&y=${c.lat}`).then(r=>r.ok?r.json():{}).catch(()=>({})):Promise.resolve({}))
-    .then(p=>p&&p.y?{la:p.y,ln:p.x,poi:1}:addrGate(id))}
+  return GATE[id]=(c?fetch(`/api/gatept?v=2&q=${encodeURIComponent(c.name)}&x=${c.lng}&y=${c.lat}`).then(r=>r.ok?r.json():{}).catch(()=>({})):Promise.resolve({}))
+    .then(p=>p&&p.y?{la:p.y,ln:p.x,poi:1,mall:p.k==="mall"}:addrGate(id))}
 function addrGate(id){return (ADDR?Promise.resolve(ADDR):fetch("/data/addr.json?v=20261204a").then(r=>r.json()).then(j=>ADDR=j))
     .then(A=>A[id]?fetch("/api/geo?q="+encodeURIComponent(A[id])).then(r=>r.ok?r.json():{}):{})
     .then(g=>g&&g.y?{la:g.y,ln:g.x}:null).catch(()=>null);
@@ -4662,8 +4661,8 @@ function hydrateMaps(){
       // 좁은 칸(맞대결 카드 등)은 가로로 잘려 확대돼 보여요 → 더 넓게(줌 아웃), 하늘 쪽으로 들린 각도는 낮춰서 문주·단지 전체가 들어오게
       if(el._vp){rv.setViewpoint(el._vp);el._vp=null;return}
       const q=rv.getPosition(),qa=q.getLat(),qn=q.getLng(),g=okGate(el._gate);let t=[la,ln];
-      // 정문(도로명주소 지점)이 보이게: 로드뷰 지점이 정문 바깥 12~120m에 있으면 정문을 바라봐요
-      if(g){const dg=geoD(qa,qn,g.la,g.ln),dc=geoD(qa,qn,la,ln),gc=geoD(g.la,g.ln,la,ln);if(dg>=12&&dg<=120&&dc>=gc-10)t=[g.la,g.ln]}
+      // 정문이 보이게 (상가는 바라보지 않고 단지 쪽을 봐요): 로드뷰 지점이 정문 바깥 12~120m에 있으면 정문을 바라봐요
+      if(g&&!g.mall){const dg=geoD(qa,qn,g.la,g.ln),dc=geoD(qa,qn,la,ln),gc=geoD(g.la,g.ln,la,ln);if(dg>=12&&dg<=120&&dc>=gc-10)t=[g.la,g.ln]}
       rv.setViewpoint({pan:bearing(qa,qn,t[0],t[1]),tilt:0,zoom:-1})});
     // 후보 지점: 입구 → 단지 중심 → 둘레 110m 6곳
     el._go=(pt,r,next)=>cl.getNearestPanoId(new k.maps.LatLng(pt[0],pt[1]),r,p=>{if(p&&!el._seen.has(p)){el._seen.add(p);rv.setPanoId(p,pos)}else next&&next()});
@@ -4711,7 +4710,7 @@ const RVP={};function rvPicks(id){if(RVP[id])return RVP[id];const c=CID[id];
 function rvPickTile(k,el){const id=el.dataset.rvp,i=+el.dataset.k,c=CID[id];rvPicks(id).then(({out,g})=>{const p=out[i];if(!el.isConnected)return;
   if(!p){el.innerHTML=`<div class="xs" style="display:flex;height:100%;align-items:center;justify-content:center">후보 없음</div>`;const b=el.parentElement.querySelector("button");if(b)b.style.display="none";return}
   const rv=new k.maps.Roadview(el);el._rv=rv;k.maps.event.addListener(rv,"init",()=>{rv.relayout();const q=rv.getPosition(),qa=q.getLat(),qn=q.getLng();let t=[c.lat,c.lng];
-    if(g){const dg=geoD(qa,qn,g.la,g.ln);if(dg>=12&&dg<=120)t=[g.la,g.ln]}rv.setViewpoint({pan:bearing(qa,qn,t[0],t[1]),tilt:0,zoom:-1})});
+    if(g&&!g.mall){const dg=geoD(qa,qn,g.la,g.ln),dc=geoD(qa,qn,c.lat,c.lng),gc=geoD(g.la,g.ln,c.lat,c.lng);if(dg>=12&&dg<=120&&dc>=gc-10)t=[g.la,g.ln]}rv.setViewpoint({pan:bearing(qa,qn,t[0],t[1]),tilt:0,zoom:-1})});
   rv.setPanoId(p,new k.maps.LatLng(c.lat,c.lng))})}
 // 운영자 기기: 화면을 다시 그리지 않고 대표 로드뷰 정보만 조용히 서버에 맞춰 둬요 (좌표 채우기 · 새 사진으로 옮기기)
 function putViewQuiet(id,body){if(!isAdmin())return;fetch("/api/views/"+id,{method:"PUT",headers:{"content-type":"application/json","x-admin-key":ls.get("dj2-admin")||""},body:JSON.stringify(body),credentials:"same-origin"}).then(x=>{if(!x.ok)return;const v=VIEWS[id]||[0,0,0,0];VIEWS[id]=[body.pano,body.pan,body.tilt,body.zoom,...(v[4]?[v[4]]:[])];VIEWS._pp=VIEWS._pp||{};VIEWS._pp[id]=[body.pla,body.pln];try{ls.set("dj2-views",JSON.stringify(VIEWS))}catch(e){}}).catch(()=>{})}
