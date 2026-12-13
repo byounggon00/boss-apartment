@@ -1203,6 +1203,12 @@ export async function handleApi({ request, env, params, ctx }) {
   }
 
   // 소셜 로그인
+  // 로그인 버튼에 보여 줄 수 있는(키가 설정된) 제공자
+  if (route === "auth/providers" && method === "GET") {
+    const o = {};
+    for (const k of Object.keys(PROVIDERS)) o[k] = !!(env[PROVIDERS[k].idKey] && env[PROVIDERS[k].secretKey]);
+    return json(o, 200, { "cache-control": "public, max-age=300" });
+  }
   const m = route.match(/^auth\/(kakao|naver|google)(\/callback)?$/);
   if (m) {
     const name = m[1], P = PROVIDERS[name], cb = !!m[2];
