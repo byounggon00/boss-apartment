@@ -233,13 +233,14 @@ export async function tmapSet(env, key, k) {
 
 // ---- 전월세: 단지별 평형 요약(전세 중간값·건수, 월세 건수)만 앱에 내려줘요 ----
 const md = (a) => { a = [...a].sort((x, y) => x - y); const h = a.length >> 1; return a.length % 2 ? a[h] : Math.round((a[h - 1] + a[h]) / 2); };
-const BWIN = [[53, 60.0001], [76, 85.0001]];
+// 84㎡형은 전용 79~85㎡만 (앱과 같은 기준)
+const BWIN = [[53, 60.0001], [79, 85.0001]];
 function rentSum(rows, mx) {
   // rows: [d, ar, dep, mon, rn(갱신=1)] · 전세는 신규 계약만, 최근 6개월 3건 이상이면 그 중간값
   let y = +mx.slice(0, 2), m = +mx.slice(2, 4) - 6; if (m <= 0) { m += 12; y--; }
   const c6 = String(y).padStart(2, "0") + String(m).padStart(2, "0") + mx.slice(4);
   return [0, 1, 2].map((b) => {
-    const g = rows.filter((r) => (b === 0 ? r[1] >= 40 && r[1] <= 60 : b === 1 ? r[1] > 60 && r[1] <= 85.0001 : r[1] > 85.0001));
+    const g = rows.filter((r) => (b === 0 ? r[1] >= 40 && r[1] <= 60 : b === 1 ? r[1] >= 79 && r[1] <= 85.0001 : r[1] > 85.0001));
     if (!g.length) return 0;
     const js = g.filter((r) => !r[3] && !r[4]), wm = g.filter((r) => r[3] > 0).length;
     let S = BWIN[b] ? js.filter((r) => r[1] >= BWIN[b][0] && r[1] <= BWIN[b][1]) : [];

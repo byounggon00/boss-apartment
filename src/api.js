@@ -1087,6 +1087,23 @@ export async function handleApi({ request, env, params, ctx }) {
 
   // 단지 대표 로드뷰 각도 (운영자가 지정)
   // 짧은 공유 링크: 맞춤 대장 결과(#fs-·#qs-)를 /m/아이디로. 카톡 미리보기에 Top 3가 보이게
+  // 릴스 유입 집계: 기기(무작위 id)마다 같은 이벤트는 한 번만 세요
+  if (route === "ref" && method === "POST") {
+    let b = {}; try { b = await request.json(); } catch { /* 빈 요청 */ }
+    const r = String(b.r || ""), a = String(b.a || ""), ev = String(b.ev || "");
+    if (!/^[A-Za-z0-9_-]{1,24}$/.test(r) || !/^[a-z0-9]{4,16}$/.test(a) || !["visit", "quick", "vote", "login"].includes(ev)) return json({ error: "bad" }, 400);
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS refev (r TEXT, ev TEXT, aid TEXT, at INTEGER, PRIMARY KEY (r, ev, aid))").run();
+    await env.DB.prepare("INSERT OR IGNORE INTO refev (r, ev, aid, at) VALUES (?, ?, ?, ?)").bind(r, ev, a, Date.now()).run();
+    return json({ ok: 1 });
+  }
+  if (route === "admin/refs" && method === "GET") {
+    if (!(await isAdmin(env, request))) return json({ error: "admin only" }, 403);
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS refev (r TEXT, ev TEXT, aid TEXT, at INTEGER, PRIMARY KEY (r, ev, aid))").run();
+    const { results } = await env.DB.prepare("SELECT r, ev, COUNT(*) n, MAX(at) last FROM refev WHERE at > ? GROUP BY r, ev").bind(Date.now() - 90 * 864e5).all();
+    const M = {};
+    for (const x of results || []) { const o = (M[x.r] = M[x.r] || { r: x.r, last: 0 }); o[x.ev] = x.n; o.last = Math.max(o.last, x.last); }
+    return json(Object.values(M).sort((p, q) => q.last - p.last).slice(0, 50), 200, { "cache-control": "no-store" });
+  }
   if (route === "shl" && method === "POST") {
     let b = {}; try { b = await request.json(); } catch { /* 빈 요청 */ }
     const h = String(b.h || ""), t = String(b.t || "").slice(0, 80), d = String(b.d || "").slice(0, 160);
