@@ -97,7 +97,7 @@ export default {
         .on('meta[property="og:url"]', set(url.href))
         .transform(new Response(page.body, { status: 200, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } }));
     }
-    // /q : '30초 내 대장 찾기' 초대 링크 (해시 주소는 카톡이 예전 미리보기를 오래 붙잡고 있어서 경로로 보내요)
+    // /q : '30초 맞춤 대장 찾기' 초대 링크 (해시 주소는 카톡이 예전 미리보기를 오래 붙잡고 있어서 경로로 보내요)
     if (/^\/q\/?$/.test(url.pathname)) {
       const page = await env.ASSETS.fetch(new Request(url.origin + "/", request));
       const title = "나한테 맞는 대장 아파트는? · 대장 아파트", desc = "집값 말고 학군·교통·단지로만 · 5가지 고르면 30초 만에 Top 3", img = `${url.origin}/og-q.png?v=20261214a`;
@@ -112,14 +112,14 @@ export default {
         .on('meta[property="og:url"]', set(url.href))
         .transform(new Response(page.body, { status: 200, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } }));
     }
-    // /m/아이디 : 내 대장 결과 공유 링크 → 앱이 그 결과(#fs-·#qs-)로 바로 열려요
+    // /m/아이디 : 맞춤 대장 결과 공유 링크 → 앱이 그 결과(#fs-·#qs-)로 바로 열려요
     const mm = url.pathname.match(/^\/m\/([a-f0-9]{8})\/?$/);
     if (mm) {
       const page = await env.ASSETS.fetch(new Request(url.origin + "/", request));
       let r = null;
       try { r = await env.DB.prepare("SELECT h, t, d FROM shl WHERE id = ?").bind(mm[1]).first(); } catch { /* 없음 */ }
       if (!r || !/^(fs|qs)-[A-Za-z0-9_.~-]+$/.test(r.h)) return page;
-      const title = r.t || "내 조건 대장 Top 3", desc = r.d || "집값 말고 학군·교통·단지로만 매긴 순위";
+      const title = r.t || "맞춤 대장 Top 3", desc = r.d || "집값 말고 학군·교통·단지로만 매긴 순위";
       const set = (v) => ({ element: (e) => e.setAttribute("content", v) });
       return new HTMLRewriter()
         .on("head", { element: (e) => e.prepend(`<script>history.replaceState(null,"","/#${r.h}")</script>`, { html: true }) })

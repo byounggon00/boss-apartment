@@ -1086,7 +1086,7 @@ export async function handleApi({ request, env, params, ctx }) {
   }
 
   // 단지 대표 로드뷰 각도 (운영자가 지정)
-  // 짧은 공유 링크: 내 대장 결과(#fs-·#qs-)를 /m/아이디로. 카톡 미리보기에 Top 3가 보이게
+  // 짧은 공유 링크: 맞춤 대장 결과(#fs-·#qs-)를 /m/아이디로. 카톡 미리보기에 Top 3가 보이게
   if (route === "shl" && method === "POST") {
     let b = {}; try { b = await request.json(); } catch { /* 빈 요청 */ }
     const h = String(b.h || ""), t = String(b.t || "").slice(0, 80), d = String(b.d || "").slice(0, 160);

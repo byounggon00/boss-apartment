@@ -53,16 +53,30 @@ async function od(env, base, cond, bud, perPage = 100) {
   return j.data.map(up);
 }
 
-async function geocode(env, addr, bud) {
-  if (!env.KAKAO_REST_KEY || !addr) return null;
+// 공고 주소는 "○○동 181, 202번지 일원"처럼 와서 그대로는 못 찾을 때가 많아요 → 첫 지번만 남겨 다시, 그래도 없으면 단지 이름으로
+const addrClean = (s) => String(s || "").replace(/\(.*?\)/g, " ").replace(/\s*(일원|일대|외\s*\d+\s*필지|번지)\s*/g, " ").replace(/(\d+(?:-\d+)?)\s*[,·].*$/, "$1").replace(/\s+/g, " ").trim();
+async function kk(env, path, q, bud) {
   if (bud) bud.take();
-  const r = await fetch(`https://dapi.kakao.com/v2/local/search/address.json?query=${encodeURIComponent(addr)}`, { headers: { authorization: `KakaoAK ${env.KAKAO_REST_KEY}` } });
+  const r = await fetch(`https://dapi.kakao.com/v2/local/search/${path}.json?query=${encodeURIComponent(q)}`, { headers: { authorization: `KakaoAK ${env.KAKAO_REST_KEY}` } });
   if (!r.ok) throw new Error("카카오 주소 " + r.status);
-  const d = await r.json(), doc = d.documents && d.documents[0];
-  if (!doc) return { none: 1 };
-  const a = doc.address || {}, ra = doc.road_address || {};
-  return { x: +doc.x, y: +doc.y, gu: a.region_2depth_name || ra.region_2depth_name || "", dong: a.region_3depth_name || ra.region_3depth_name || "" };
+  const d = await r.json(); return (d.documents || [])[0] || null;
 }
+async function geocode(env, addr, bud, name) {
+  if (!env.KAKAO_REST_KEY || !addr) return null;
+  const tries = [...new Set([addr, addrClean(addr)])];
+  for (const q of tries) {
+    const doc = await kk(env, "address", q, bud);
+    if (doc) { const a = doc.address || {}, ra = doc.road_address || {}; return { x: +doc.x, y: +doc.y, gu: a.region_2depth_name || ra.region_2depth_name || "", dong: a.region_3depth_name || ra.region_3depth_name || "" }; }
+  }
+  const m = String(addr).match(/(\S+구)\s/);
+  if (name && m) {
+    const doc = await kk(env, "keyword", `${m[1]} ${String(name).replace(/\(.*?\)/g, "").trim()}`, bud);
+    if (doc && String(doc.address_name || "").includes(m[1])) { const p = String(doc.address_name).split(" "); return { x: +doc.x, y: +doc.y, gu: p[1] || "", dong: p[2] || "", kw: 1 }; }
+  }
+  return { none: 1 };
+}
+// 주소 찾기 규칙을 고친 날: 이 전에 못 찾은 공고는 다시 시도해요
+const GEOV = Date.parse("2026-12-14T00:00:00Z");
 
 // 공고 목록: 서울, 최근 240일 안에 공고된 것 (지난 공고는 경쟁률·가점 참고용)
 export async function runPresale(env, budget = 38) {
@@ -105,8 +119,8 @@ export async function runPresale(env, budget = 38) {
           await env.DB.prepare("UPDATE presale SET m = ?, mAt = ?, err = NULL WHERE id = ?").bind(JSON.stringify(m), now, s.id).run();
           out.push(s.id + " 주택형");
         }
-        if (!s.geo && !(s.gAt && now - s.gAt < 7 * DAY)) {
-          const g = await geocode(env, pk(d, "HSSPLY_ADRES"), bud);
+        if (!s.geo && !(s.gAt && s.gAt > GEOV && now - s.gAt < 7 * DAY)) {
+          const g = await geocode(env, pk(d, "HSSPLY_ADRES"), bud, pk(d, "HOUSE_NM"));
           await env.DB.prepare("UPDATE presale SET geo = ?, gAt = ? WHERE id = ?").bind(g && !g.none ? JSON.stringify(g) : null, now, s.id).run();
           out.push(s.id + " 좌표");
         }
@@ -156,7 +170,7 @@ export async function presaleJson(env) {
       }
       const gs = s.map((x) => [String(pk(x, "HOUSE_TY") || ""), num(pk(x, "LWET_SCORE")), num(pk(x, "AVRG_SCORE")), num(pk(x, "TOP_SCORE"))]).filter((x) => x[0] && x[1] != null);
       out.push({
-        id: r.id, n: pk(d, "HOUSE_NM") || "", a: pk(d, "HSSPLY_ADRES") || "", gu: g.gu || "", dong: g.dong || "", x: g.x || null, y: g.y || null,
+        id: r.id, n: pk(d, "HOUSE_NM") || "", a: pk(d, "HSSPLY_ADRES") || "", gu: g.gu || (String(pk(d, "HSSPLY_ADRES") || "").match(/(\S+구)\s/) || [])[1] || "", dong: g.dong || (String(pk(d, "HSSPLY_ADRES") || "").match(/구\s+(\S+동)\d*가?\s/) || [])[1] || "", x: g.x || null, y: g.y || null,
         u: num(pk(d, "TOT_SUPLY_HSHLDCO")), mv: mv.length >= 6 ? mv.slice(0, 6) : "", sec: pk(d, "HOUSE_DTL_SECD_NM", "HOUSE_SECD_NM") || "", url: pk(d, "PBLANC_URL", "HMPG_ADRES") || "",
         t: { pb: ymd(pk(d, "RCRIT_PBLANC_DE")), sp: ymd(pk(d, "SPSPLY_RCEPT_BGNDE")), r1: ymd(pkLike(d, "RNK1", "CRSPAREA", "RCPT") || pk(d, "RCEPT_BGNDE", "GNRL_RCEPT_BGNDE", "SUBSCRPT_RCEPT_BGNDE")), an: ymd(pk(d, "PRZWNER_PRESNATN_DE")), cs: ymd(pk(d, "CNTRCT_CNCLS_BGNDE")), ce: ymd(pk(d, "CNTRCT_CNCLS_ENDDE")) },
         ty, sp, cr: Object.entries(cr), gs, k: d.__K === "R" ? "r" : "",
