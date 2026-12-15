@@ -35,7 +35,7 @@ export default {
       catch (e) { return new Response(JSON.stringify({ error: "서버 예외: " + String((e && e.message) || e).slice(0, 300), at: route.join("/") }), { status: 500, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } }); }
     }
     // 검색엔진용 단지·동·구 페이지, 사이트맵
-    if (/^\/(apt|dong|gu)(\/|$)|^\/(sitemap\.xml|robots\.txt)$/.test(url.pathname)) { const r = await seoRoute(env, url); if (r) return r; }
+    if (/^\/(apt|dong|gu|school)(\/|$)|^\/(sitemap\.xml|robots\.txt)$/.test(url.pathname)) { const r = await seoRoute(env, url); if (r) return r; }
     const pm = url.pathname.match(/^\/p\/([a-f0-9]{10})\/?$/);
     if (pm) {
       const page = await env.ASSETS.fetch(new Request(url.origin + "/", request));
