@@ -100,7 +100,7 @@ export default {
     // /q : '30초 맞춤 대장 찾기' 초대 링크 (해시 주소는 카톡이 예전 미리보기를 오래 붙잡고 있어서 경로로 보내요)
     if (/^\/q\/?$/.test(url.pathname)) {
       const page = await env.ASSETS.fetch(new Request(url.origin + "/", request));
-      const title = "나한테 맞는 대장 아파트는? · 대장 아파트", desc = "집값 말고 학군·교통·단지로만 · 5가지 고르면 30초 만에 Top 3", img = `${url.origin}/og-q.png?v=20261214a`;
+      const title = "나한테 맞는 대장 아파트는?", desc = "집값 말고 학군·교통·단지로만 · 5가지 고르면 30초 만에 Top 3", img = `${url.origin}/og-q.png?v=20261214a`;
       const set = (v) => ({ element: (e) => e.setAttribute("content", v) });
       return new HTMLRewriter()
         .on("title", { element: (e) => e.setInnerContent(title) })
