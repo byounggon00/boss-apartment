@@ -4,7 +4,7 @@ import { runSync } from "./sync.js";
 import { runKapt } from "./kapt.js";
 import { runPresale } from "./presale.js";
 import { runPlans } from "./plans.js";
-import { homeNotify, weeklyDigest } from "./homenote.js";
+import { homeNotify, psNotify, weeklyDigest } from "./homenote.js";
 import { bust } from "./blob.js";
 const KAPT_CRON = "3-58/5 0-12 * * *"; // 한국 시간 오전 9시~밤 10시 (K-apt 서버가 밤에 자주 멈춰요)
 
@@ -158,6 +158,7 @@ export default {
     if ((h === 0 && mi < 5) || (h === 14 && mi < 5)) ctx.waitUntil(runPresale(env));
     // 입주 예정 단지: 매일 오전 9시 반(한국) 한 번 · 목록은 일주일마다 새로, 좌표는 조금씩
     // 우리 집 알림: 매일 오전 10시(한국) 새 실거래·순위 변동, 일요일 저녁 7시 주간 요약
+    else if (h === 0 && mi >= 13 && mi < 18) ctx.waitUntil(psNotify(env, "https://" + (env.CANON || "daejang.app")).catch(() => {}));
     else if (h === 1 && mi >= 3 && mi < 8) ctx.waitUntil(homeNotify(env, "https://" + (env.CANON || "daejang.app")).catch(() => {}));
     else if (t.getUTCDay() === 0 && h === 10 && mi >= 3 && mi < 8) ctx.waitUntil(weeklyDigest(env, "https://" + (env.CANON || "daejang.app")).catch(() => {}));
     else if (h === 0 && mi >= 30 && mi < 35) ctx.waitUntil(runPlans(env).then((r) => (r.list || r.geo) && bust(env, "plans")).catch(() => {}));

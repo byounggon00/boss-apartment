@@ -959,7 +959,7 @@ export async function handleApi({ request, env, params, ctx }) {
           const v = d.story && d.story[sid]; if (!v || typeof v.t !== "string") return;
           if (!(await pushOnce(env, `stl|${k}|${Math.floor(Date.now() / 108e5)}`))) return;
           const r2 = await env.DB.prepare("SELECT COUNT(*) AS n FROM tap WHERE k = ? AND a IS NOT NULL").bind(k).first();
-          await sendTo(env, au, { t: `내 이야기에 공감 ${r2 ? r2.n : 1}개`, b: `"${snip(v.t)}"`, u: "/#score-" + v.cid }, new URL(request.url).origin);
+          await sendTo(env, au, { t: `내 이야기에 공감 ${r2 ? r2.n : 1}개`, b: `"${snip(v.t)}"`, u: v.cid ? "/#score-" + v.cid : "/#talk-" + encodeURIComponent(v.g || "") }, new URL(request.url).origin);
         })().catch(() => {});
         if (ctx && ctx.waitUntil) ctx.waitUntil(job); else await job;
       }
@@ -1316,7 +1316,7 @@ export async function commNotify(env, me, od, nd, origin) {
     if (!au || au === me) continue;
     const v = O(O((await docOf(env, au)).story)[sid]); if (typeof v.t !== "string") continue;
     if (!(await pushOnce(env, `stc|${sk}|${Math.floor(Date.now() / 108e5)}`))) continue;
-    await sendTo(env, au, { t: "내 이야기에 댓글이 달렸어요", b: `"${snip(O(nc[k]).t)}"`, u: "/#score-" + v.cid }, origin).catch(() => 0);
+    await sendTo(env, au, { t: "내 이야기에 댓글이 달렸어요", b: `"${snip(O(nc[k]).t)}"`, u: v.cid ? "/#score-" + v.cid : "/#talk-" + encodeURIComponent(v.g || "") }, origin).catch(() => 0);
   }
   // 2) 새 답 → 질문한 사람 (답 하나당 한 번)
   const oa = O(od.qa), na = O(nd.qa);

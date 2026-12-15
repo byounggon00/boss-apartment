@@ -182,3 +182,31 @@ export async function weeklyDigest(env, origin) {
   }
   return out;
 }
+
+// 청약 알림: 종을 누른 공고(ratings 문서 psw)의 특공·1순위 접수, 당첨 발표를 전날과 당일 아침에 한 번씩
+export async function psNotify(env, origin) {
+  await ensure(env);
+  const { presaleJson } = await import("./presale.js");
+  const L = await presaleJson(env).catch(() => []), P = {};
+  for (const p of L) P[p.id] = p;
+  const { results } = await env.DB.prepare("SELECT DISTINCT p.uid, r.data FROM push_sub p JOIN ratings r ON r.uid = p.uid").all();
+  const kst = (o) => new Date(Date.now() + 9 * 36e5 + o * DAY).toISOString().slice(0, 10);
+  const today = kst(0), tmr = kst(1);
+  let sent = 0;
+  for (const r of results || []) {
+    let w = [];
+    try { const d = JSON.parse(r.data); w = Array.isArray(d.psw) ? d.psw.slice(-20) : []; } catch { continue; }
+    for (const id of w) {
+      const p = P[id]; if (!p || !p.t) continue;
+      const ev = [["sp", "특별공급 접수"], ["r1", p.k === "r" ? "접수" : "1순위 접수"], ["an", "당첨자 발표"]];
+      for (const [k, l] of ev) {
+        const dt = String(p.t[k] || "").slice(0, 10); if (!dt) continue;
+        const when = dt === today ? "오늘" : dt === tmr ? "내일" : ""; if (!when) continue;
+        if (!(await once(env, `ps|${id}|${k}|${dt}|${when}|${r.uid}`))) continue;
+        const msg = { t: `${when} ${l} · ${String(p.n).slice(0, 30)}`, b: `${p.gu || ""} ${p.dong || ""} · ${dt.slice(5).replace("-", ".")}`.trim(), u: "/#pre-" + id };
+        sent += (await sendTo(env, r.uid, msg, origin).catch(() => 0)) ? 1 : 0;
+      }
+    }
+  }
+  return sent;
+}

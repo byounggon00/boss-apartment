@@ -101,7 +101,7 @@ export async function pushRoute(env, request, route, method, s, json) {
   if (route === "push/send" && method === "POST") {
     let b; try { b = await request.json(); } catch { return json({ error: "bad json" }, 400); }
     const to = String(b.to || "").slice(0, 80), kind = b.kind, cid = String(b.cid || "").slice(0, 40), name = String(b.name || "").replace(/[<>]/g, "").slice(0, 40);
-    if (!to || to === s.uid || !/^[A-Za-z0-9_-]{2,40}$/.test(cid) || !["ans", "pick", "ask", "cmt"].includes(kind)) return json({ error: "bad" }, 400);
+    if (!to || to === s.uid || !(/^[A-Za-z0-9_-]{2,40}$/.test(cid) || (kind === "cmt" && /^g:[가-힣]{2,6}$/.test(cid))) || !["ans", "pick", "ask", "cmt"].includes(kind)) return json({ error: "bad" }, 400);
     // 보낸 사람 문서에 실제로 그 일이 있는지 확인 (10분 안)
     const own = await env.DB.prepare("SELECT data FROM ratings WHERE uid = ?").bind(s.uid).first();
     let d = {}; try { d = own ? JSON.parse(own.data) : {}; } catch {}
@@ -115,7 +115,7 @@ export async function pushRoute(env, request, route, method, s, json) {
     const ins = await env.DB.prepare("INSERT OR IGNORE INTO push_log (k, at) VALUES (?, ?)").bind(lk, now).run();
     if (!ins.meta || !ins.meta.changes) return json({ ok: true, dup: true });
     const msg = kind === "ans" ? { t: "내 질문에 답이 달렸어요", b: name ? `${name} · 지금 확인해 보세요` : "지금 확인해 보세요", u: "/#score-" + cid }
-      : kind === "cmt" ? { t: "내 이야기에 댓글이 달렸어요", b: name ? `${name} · 지금 확인해 보세요` : "지금 확인해 보세요", u: "/#score-" + cid }
+      : kind === "cmt" ? { t: "내 이야기에 댓글이 달렸어요", b: name ? `${name} · 지금 확인해 보세요` : "지금 확인해 보세요", u: cid.startsWith("g:") ? "/#talk-" + encodeURIComponent(cid.slice(2)) : "/#score-" + cid }
       : kind === "ask" ? { t: "우리 동네에 새 질문이 올라왔어요", b: name ? `${name} · 동네 통의 답을 기다려요` : "동네 통의 답을 기다려요", u: "/#score-" + cid }
       : { t: "내 답이 채택됐어요", b: name ? `${name} · 포인트가 들어왔어요` : "포인트가 들어왔어요", u: "/#score-" + cid };
     const sent = await sendTo(env, to, msg, new URL(request.url).origin);
