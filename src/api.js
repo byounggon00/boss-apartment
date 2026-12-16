@@ -1318,6 +1318,15 @@ export async function commNotify(env, me, od, nd, origin) {
     if (!(await pushOnce(env, `stc|${sk}|${Math.floor(Date.now() / 108e5)}`))) continue;
     await sendTo(env, au, { t: "내 이야기에 댓글이 달렸어요", b: `"${snip(O(nc[k]).t)}"`, u: v.cid ? "/#score-" + v.cid : "/#talk-" + encodeURIComponent(v.g || "") }, origin).catch(() => 0);
   }
+  // 1-2) 맞대결 한마디에 새 답글 → 한마디 쓴 사람 (한마디 하나당 3시간에 한 번)
+  const odc = O(od.dmc), ndc = O(nd.dmc);
+  for (const k of Object.keys(ndc).filter((k) => !(k in odc)).slice(0, 5)) {
+    const pk = k.split("#")[0], m = pk.match(/^mr:([^:]+):([^:]+)$/); if (!m) continue;
+    const au = await uidOfKey(env, m[2]); if (!au || au === me) continue;
+    const [a, b] = m[1].split("|"); if (!a || !b) continue;
+    if (!(await pushOnce(env, `dmc|${pk}|${Math.floor(Date.now() / 108e5)}`))) continue;
+    await sendTo(env, au, { t: "내 한마디에 답글이 달렸어요", b: `"${snip(O(ndc[k]).t)}"`, u: `/#duel-${a}-${b}` }, origin).catch(() => 0);
+  }
   // 2) 새 답 → 질문한 사람 (답 하나당 한 번)
   const oa = O(od.qa), na = O(nd.qa);
   for (const k of Object.keys(na).filter((k) => !(k in oa)).slice(0, 5)) {
