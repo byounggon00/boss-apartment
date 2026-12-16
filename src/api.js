@@ -192,6 +192,39 @@ export async function handleApi({ request, env, params, ctx }) {
   const method = request.method;
 
   // 내 정보
+  // 구별 부동산 뉴스: 네이버 검색 API(공식)로 제목·언론사·날짜·원문 링크만 보여 줘요 (본문은 가져오지 않아요) · 구마다 3시간 캐시
+  if (route === "news" && method === "GET") {
+    const g = String(url.searchParams.get("g") || "");
+    if (!/^[가-힣]{2,4}구$/.test(g)) return json({ error: "g" }, 400);
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS news (g TEXT PRIMARY KEY, data TEXT, at INTEGER)").run();
+    const row = await env.DB.prepare("SELECT data, at FROM news WHERE g = ?").bind(g).first();
+    if (row && Date.now() - row.at < 3 * 3600e3) return json({ L: JSON.parse(row.data || "[]") }, 200, { "cache-control": "public, max-age=600" });
+    // 새 키: NAVER API HUB(네이버 클라우드) · 예전 키: 네이버 개발자센터 (2027-06-30까지)
+    const HUB = !!(env.NAVER_SEARCH_ID && env.NAVER_SEARCH_SECRET), NID = HUB ? env.NAVER_SEARCH_ID : env.NAVER_CLIENT_ID, NSEC = HUB ? env.NAVER_SEARCH_SECRET : env.NAVER_CLIENT_SECRET;
+    if (!NID || !NSEC) return json({ L: row ? JSON.parse(row.data || "[]") : [] });
+    const strip = (t) => String(t || "").replace(/<[^>]+>/g, "").replace(/&quot;/g, '"').replace(/&apos;|&#39;/g, "'").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").trim();
+    const out = [], seen = new Set(); let okN = 0;
+    for (const q of [`${g} 아파트`, `${g} 재개발`, `${g} 분양`]) {
+      try {
+        const qs = `query=${encodeURIComponent(q)}&display=20&sort=date`;
+        const r = HUB ? await fetch(`https://naverapihub.apigw.ntruss.com/search/v1/news?${qs}`, { headers: { "X-NCP-APIGW-API-KEY-ID": NID, "X-NCP-APIGW-API-KEY": NSEC } }) : await fetch(`https://openapi.naver.com/v1/search/news.json?${qs}`, { headers: { "X-Naver-Client-Id": NID, "X-Naver-Client-Secret": NSEC } });
+        if (!r.ok) continue;
+        okN++;
+        const j = await r.json();
+        for (const it of j.items || []) {
+          const ti = strip(it.title); if (!ti.includes(g.slice(0, -1))) continue;
+          const key = ti.replace(/\s/g, "").slice(0, 24); if (seen.has(key)) continue; seen.add(key);
+          const link = String(it.originallink || it.link || ""); if (!/^https?:\/\//.test(link)) continue;
+          let src = ""; try { src = new URL(link).hostname.replace(/^www\./, ""); } catch {}
+          out.push({ t: ti.slice(0, 80), u: link, s: src, at: Date.parse(it.pubDate) || 0 });
+        }
+      } catch {}
+    }
+    if (!okN) return json({ L: row ? JSON.parse(row.data || "[]") : [], err: "naver" });
+    out.sort((a, b) => b.at - a.at); const L = out.filter((x) => Date.now() - x.at < 30 * 864e5).slice(0, 10);
+    await env.DB.prepare("INSERT INTO news (g, data, at) VALUES (?, ?, ?) ON CONFLICT(g) DO UPDATE SET data = excluded.data, at = excluded.at").bind(g, JSON.stringify(L), Date.now()).run();
+    return json({ L }, 200, { "cache-control": "public, max-age=600" });
+  }
   if (route === "me") {
     const s = await session(env, request);
     if (!s) return json({});
@@ -442,8 +475,8 @@ export async function handleApi({ request, env, params, ctx }) {
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS col (id TEXT PRIMARY KEY, uid TEXT, cat TEXT, cid TEXT, ti TEXT, t TEXT, p INTEGER, at INTEGER)").run();
     if (method === "GET") {
       await env.DB.prepare("CREATE TABLE IF NOT EXISTS pro (uid TEXT PRIMARY KEY, st TEXT, name TEXT, cred TEXT, no TEXT, org TEXT, intro TEXT, at INTEGER)").run();
-      // 운영자 글(uid='admin')은 무료라 본문(t)까지 내려가요. 전문가 칼럼은 미리보기만.
-      const { results } = await env.DB.prepare("SELECT c.id, c.uid, c.cat, c.cid, c.ti, CASE WHEN c.uid = 'admin' THEN c.t ELSE NULL END AS t, substr(c.t, 1, 90) AS pv, length(c.t) AS n, c.p, c.at FROM col c LEFT JOIN pro p ON p.uid = c.uid WHERE c.uid = 'admin' OR p.st = 'ok' ORDER BY c.at DESC LIMIT 300").all();
+      // 운영자 글(uid='admin')은 무료라 본문(t)까지 내려가요. 전문가 칼럼도 초기에는 무료 (환경변수 COL_PAID=1 이면 미리보기만)
+      const { results } = await env.DB.prepare("SELECT c.id, c.uid, c.cat, c.cid, c.ti, CASE WHEN c.uid = 'admin' OR ?1 = 1 THEN c.t ELSE NULL END AS t, substr(c.t, 1, 90) AS pv, length(c.t) AS n, c.p, c.at FROM col c LEFT JOIN pro p ON p.uid = c.uid WHERE c.uid = 'admin' OR p.st = 'ok' ORDER BY c.at DESC LIMIT 300").bind(env.COL_PAID === "1" ? 0 : 1).all();
       return json({ L: results || [] }, 200, { "cache-control": "no-store" });
     }
     // 대리 전문가 계정으로 올리기 (운영자만 · 아직 본인 연결 전인 계정만)
