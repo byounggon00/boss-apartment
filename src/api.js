@@ -197,22 +197,23 @@ export async function handleApi({ request, env, params, ctx }) {
     const g = String(url.searchParams.get("g") || "");
     if (!/^[가-힣]{2,4}구$/.test(g)) return json({ error: "g" }, 400);
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS news (g TEXT PRIMARY KEY, data TEXT, at INTEGER)").run();
-    const row = await env.DB.prepare("SELECT data, at FROM news WHERE g = ?").bind(g).first();
+    const NK = g + "|v2", row = await env.DB.prepare("SELECT data, at FROM news WHERE g = ?").bind(NK).first();
     if (row && Date.now() - row.at < 3 * 3600e3) return json({ L: JSON.parse(row.data || "[]") }, 200, { "cache-control": "public, max-age=600" });
     // 새 키: NAVER API HUB(네이버 클라우드) · 예전 키: 네이버 개발자센터 (2027-06-30까지)
     const HUB = !!(env.NAVER_SEARCH_ID && env.NAVER_SEARCH_SECRET), NID = HUB ? env.NAVER_SEARCH_ID : env.NAVER_CLIENT_ID, NSEC = HUB ? env.NAVER_SEARCH_SECRET : env.NAVER_CLIENT_SECRET;
     if (!NID || !NSEC) return json({ L: row ? JSON.parse(row.data || "[]") : [] });
     const strip = (t) => String(t || "").replace(/<[^>]+>/g, "").replace(/&quot;/g, '"').replace(/&apos;|&#39;/g, "'").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").trim();
     const out = [], seen = new Set(); let okN = 0;
-    for (const q of [`${g} 아파트`, `${g} 재개발`, `${g} 분양`]) {
+    const gs = g.slice(0, -1);
+    for (const q of [`${g} 아파트`, `${g} 재개발`, `${g} 재건축`, `${g} 분양`, `${gs} 부동산`]) {
       try {
-        const qs = `query=${encodeURIComponent(q)}&display=20&sort=date`;
+        const qs = `query=${encodeURIComponent(q)}&display=40&sort=date`;
         const r = HUB ? await fetch(`https://naverapihub.apigw.ntruss.com/search/v1/news?${qs}`, { headers: { "X-NCP-APIGW-API-KEY-ID": NID, "X-NCP-APIGW-API-KEY": NSEC } }) : await fetch(`https://openapi.naver.com/v1/search/news.json?${qs}`, { headers: { "X-Naver-Client-Id": NID, "X-Naver-Client-Secret": NSEC } });
         if (!r.ok) continue;
         okN++;
         const j = await r.json();
         for (const it of j.items || []) {
-          const ti = strip(it.title); if (!ti.includes(g.slice(0, -1))) continue;
+          const ti = strip(it.title), de = strip(it.description); if (!ti.includes(gs) && !de.includes(g)) continue;
           const key = ti.replace(/\s/g, "").slice(0, 24); if (seen.has(key)) continue; seen.add(key);
           const link = String(it.originallink || it.link || ""); if (!/^https?:\/\//.test(link)) continue;
           let src = ""; try { src = new URL(link).hostname.replace(/^www\./, ""); } catch {}
@@ -221,8 +222,8 @@ export async function handleApi({ request, env, params, ctx }) {
       } catch {}
     }
     if (!okN) return json({ L: row ? JSON.parse(row.data || "[]") : [], err: "naver" });
-    out.sort((a, b) => b.at - a.at); const L = out.filter((x) => Date.now() - x.at < 30 * 864e5).slice(0, 10);
-    await env.DB.prepare("INSERT INTO news (g, data, at) VALUES (?, ?, ?) ON CONFLICT(g) DO UPDATE SET data = excluded.data, at = excluded.at").bind(g, JSON.stringify(L), Date.now()).run();
+    out.sort((a, b) => b.at - a.at); const L = out.filter((x) => Date.now() - x.at < 30 * 864e5).slice(0, 12);
+    await env.DB.prepare("INSERT INTO news (g, data, at) VALUES (?, ?, ?) ON CONFLICT(g) DO UPDATE SET data = excluded.data, at = excluded.at").bind(NK, JSON.stringify(L), Date.now()).run();
     return json({ L }, 200, { "cache-control": "public, max-age=600" });
   }
   if (route === "me") {

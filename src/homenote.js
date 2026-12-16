@@ -210,3 +210,39 @@ export async function psNotify(env, origin) {
   }
   return sent;
 }
+
+// 역전 알림: 30분마다 맞대결 1등이 바뀌었는지 보고, 역전당한 단지 주민(알림 켠 '우리 집')에게 바로 알려요
+//  · 3표 이상인 맞대결만 · 처음 보는 맞대결은 기록만 · 같은 맞대결은 한 사람에게 3시간에 한 번
+export async function duelFlip(env, origin) {
+  await ensure(env);
+  const H = await homeSubs(env), cids = Object.keys(H);
+  if (!cids.length) return 0;
+  const V = {}, add = (k, p, n) => { (V[k] = V[k] || {})[p] = (V[k][p] || 0) + n; };
+  for (const cid of cids) {
+    const { results } = await env.DB.prepare("SELECT k, p, COUNT(*) n FROM dv WHERE k LIKE ? AND k NOT LIKE '%|%|%' GROUP BY k, p").bind(`%${cid}%`).all();
+    for (const r of results || []) add(r.k, r.p, r.n);
+  }
+  const { results: R } = await env.DB.prepare("SELECT data FROM ratings").all();
+  for (const r of R || []) {
+    let d; try { d = JSON.parse(r.data); } catch { continue; }
+    for (const [k, v] of Object.entries(d.duel || {})) if (v && v.p && k.split("|").length === 2 && cids.some((c) => k.includes(c))) add(k, v.p, 1);
+  }
+  let sent = 0;
+  for (const [k, P] of Object.entries(V)) {
+    const [a, b] = k.split("|"), va = P[a] || 0, vb = P[b] || 0, tot = va + vb;
+    if (tot < 3) continue;
+    const lead = va > vb ? a : vb > va ? b : "";
+    const mk = `lead|${k}`, prev = await meta(env, mk);
+    if (prev === null) { await setMeta(env, mk, lead); continue; }
+    if (!lead || prev === lead) { if (lead && prev !== lead) await setMeta(env, mk, lead); continue; }
+    await setMeta(env, mk, lead);
+    if (!prev) continue; // 동률에서 앞서 나간 건 역전이 아니에요
+    const loser = prev, winner = lead, lv = P[loser] || 0, wv = P[winner] || 0, gap = wv - lv, pc = Math.round(lv / tot * 100);
+    if (!H[loser]) continue;
+    const wn = await nmOf(env, winner);
+    const msg = { t: `우리 단지가 맞대결에서 역전당했어요`, b: `vs ${wn} · ${pc}% 대 ${100 - pc}%${gap <= 3 ? ` · 단 ${gap}표 차` : ""} · 친구에게 한 표 부탁하기`, u: `/?w=${loser}#duel-${a}-${b}` };
+    const slot = Math.floor(Date.now() / (3 * 36e5));
+    for (const uid of H[loser]) if (await once(env, `fl|${k}|${uid}|${slot}`)) sent += await sendTo(env, uid, msg, origin).catch(() => 0) ? 1 : 0;
+  }
+  return sent;
+}

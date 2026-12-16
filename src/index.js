@@ -4,7 +4,7 @@ import { runSync } from "./sync.js";
 import { runKapt } from "./kapt.js";
 import { runPresale } from "./presale.js";
 import { runPlans } from "./plans.js";
-import { homeNotify, psNotify, weeklyDigest } from "./homenote.js";
+import { homeNotify, psNotify, weeklyDigest, duelFlip } from "./homenote.js";
 import { bust } from "./blob.js";
 const KAPT_CRON = "3-58/5 0-12 * * *"; // 한국 시간 오전 9시~밤 10시 (K-apt 서버가 밤에 자주 멈춰요)
 
@@ -86,7 +86,7 @@ export default {
         try { const { results } = await env.DB.prepare("SELECT p, COUNT(*) AS n FROM dv WHERE k = ? GROUP BY p").bind(k).all(); for (const r of results || []) if (r.p in v) v[r.p] += r.n; } catch { /* 표 없음 */ }
         try { const { results } = await env.DB.prepare(`SELECT json_extract(data, '$.duel."${k}".p') AS p FROM ratings WHERE data LIKE ?`).bind(`%"${k}"%`).all(); for (const r of results || []) if (r.p in v) v[r.p]++; } catch { /* 없음 */ }
         const n = v[dm[1]] + v[dm[2]];
-        if (n >= 3) { const pa = Math.round(v[dm[1]] / n * 100); title = `${a} ${pa}% : ${100 - pa}% ${b}`; desc = `지금 ${n}명 투표 중 · 우리 단지에 한 표 보태 주세요`; }
+        if (n >= 3) { const pa = Math.round(v[dm[1]] / n * 100); title = `${a} ${pa}% : ${100 - pa}% ${b}`; const gap = Math.abs(v[dm[1]] - v[dm[2]]); if (gap && gap <= 3) title += ` · ${gap}표 차`; desc = gap === 0 ? `동률이에요 · 한 표면 앞서요 · 지금 ${n}명 투표 중` : gap <= 3 ? `단 ${gap}표 차이 · 지금 ${n}명 투표 중 · 한 표 보태 주세요` : `지금 ${n}명 투표 중 · 우리 단지에 한 표 보태 주세요`; }
       } catch { /* 기본 제목 */ }
       const set = (v) => ({ element: (e) => e.setAttribute("content", v) });
       return new HTMLRewriter()
@@ -155,6 +155,8 @@ export default {
     const t = new Date(event.scheduledTime), h = t.getUTCHours(), mi = t.getUTCMinutes();
     // 저녁 9시(한국) 운영 요약 알림 — 12:03 UTC 회차에서 하루 한 번
     if (h === 12 && mi < 10) ctx.waitUntil(dailyOps(env).catch(() => {}));
+    // 맞대결 역전 알림: 낮 시간(한국 9시~밤 10시) 30분마다
+    if (h <= 13 && mi % 30 < 5) ctx.waitUntil(duelFlip(env, "https://" + (env.CANON || "daejang.app")).catch(() => {}));
     if ((h === 0 && mi < 5) || (h === 14 && mi < 5)) ctx.waitUntil(runPresale(env));
     // 입주 예정 단지: 매일 오전 9시 반(한국) 한 번 · 목록은 일주일마다 새로, 좌표는 조금씩
     // 우리 집 알림: 매일 오전 10시(한국) 새 실거래·순위 변동, 일요일 저녁 7시 주간 요약
