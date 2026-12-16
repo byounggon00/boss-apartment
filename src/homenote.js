@@ -216,8 +216,13 @@ export async function psNotify(env, origin) {
 export async function duelFlip(env, origin) {
   await ensure(env);
   const H = await homeSubs(env), cids = Object.keys(H);
-  if (!cids.length) return 0;
+  // 투표한 사람이 '결과 바뀌면 알림'을 켠 맞대결 (문서 dwatch)
+  const Wt = {};
+  { const { results } = await env.DB.prepare("SELECT DISTINCT p.uid, r.data FROM push_sub p JOIN ratings r ON r.uid = p.uid").all();
+    for (const r of results || []) { try { for (const k of JSON.parse(r.data).dwatch || []) if (typeof k === "string" && k.split("|").length === 2) (Wt[k] = Wt[k] || []).push(r.uid); } catch { /* 깨진 문서 */ } } }
+  if (!cids.length && !Object.keys(Wt).length) return 0;
   const V = {}, add = (k, p, n) => { (V[k] = V[k] || {})[p] = (V[k][p] || 0) + n; };
+  for (const k of Object.keys(Wt)) { if (cids.some((c) => k.includes(c))) continue; const { results } = await env.DB.prepare("SELECT p, COUNT(*) n FROM dv WHERE k = ? GROUP BY p").bind(k).all(); for (const r of results || []) add(k, r.p, r.n); }
   for (const cid of cids) {
     const { results } = await env.DB.prepare("SELECT k, p, COUNT(*) n FROM dv WHERE k LIKE ? AND k NOT LIKE '%|%|%' GROUP BY k, p").bind(`%${cid}%`).all();
     for (const r of results || []) add(r.k, r.p, r.n);
@@ -225,7 +230,7 @@ export async function duelFlip(env, origin) {
   const { results: R } = await env.DB.prepare("SELECT data FROM ratings").all();
   for (const r of R || []) {
     let d; try { d = JSON.parse(r.data); } catch { continue; }
-    for (const [k, v] of Object.entries(d.duel || {})) if (v && v.p && k.split("|").length === 2 && cids.some((c) => k.includes(c))) add(k, v.p, 1);
+    for (const [k, v] of Object.entries(d.duel || {})) if (v && v.p && k.split("|").length === 2 && (cids.some((c) => k.includes(c)) || Wt[k])) add(k, v.p, 1);
   }
   let sent = 0;
   for (const [k, P] of Object.entries(V)) {
@@ -238,8 +243,10 @@ export async function duelFlip(env, origin) {
     await setMeta(env, mk, lead);
     if (!prev) continue; // 동률에서 앞서 나간 건 역전이 아니에요
     const loser = prev, winner = lead, lv = P[loser] || 0, wv = P[winner] || 0, gap = wv - lv, pc = Math.round(lv / tot * 100);
+    const wn = await nmOf(env, winner), slot0 = Math.floor(Date.now() / (3 * 36e5));
+    if (Wt[k]) { const ln = await nmOf(env, loser), wm = { t: `맞대결 결과가 바뀌었어요`, b: `지금 ${wn} ${Math.round(wv / tot * 100)}% : ${Math.round(lv / tot * 100)}% ${ln} · 역전됐어요`, u: `/#duel-${a}-${b}` };
+      for (const uid of Wt[k]) if (!(H[loser] || []).includes(uid) && await once(env, `fl|${k}|${uid}|${slot0}`)) sent += await sendTo(env, uid, wm, origin).catch(() => 0) ? 1 : 0; }
     if (!H[loser]) continue;
-    const wn = await nmOf(env, winner);
     const msg = { t: `우리 단지가 맞대결에서 역전당했어요`, b: `vs ${wn} · ${pc}% 대 ${100 - pc}%${gap <= 3 ? ` · 단 ${gap}표 차` : ""} · 친구에게 한 표 부탁하기`, u: `/?w=${loser}#duel-${a}-${b}` };
     const slot = Math.floor(Date.now() / (3 * 36e5));
     for (const uid of H[loser]) if (await once(env, `fl|${k}|${uid}|${slot}`)) sent += await sendTo(env, uid, msg, origin).catch(() => 0) ? 1 : 0;

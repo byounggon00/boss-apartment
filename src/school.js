@@ -66,15 +66,20 @@ export async function schoolRun(env, sgg) {
     for (const it of got.a) {
       const nm = String(it.SCHUL_NM || "").trim(); if (!nm) continue;
       rows[nm] = { kind: KIND[kind], cls: n(it.COL_SUM), stu: n(it.COL_S_SUM), yr: String(got.yr) };
+      // 학년별 학생 수: 항목 이름이 COL_S1 / COL_S_1 꼴이라 숫자로 학년을 읽어요 (없으면 비워 둬요)
+      const g = [];
+      for (const [k, v] of Object.entries(it)) { const m = /^COL_S_?([1-6])$/.exec(k); if (m && n(v) != null) g[+m[1] - 1] = n(v); }
+      if (g.filter((x) => x > 0).length >= 3) rows[nm].gr = JSON.stringify(Array.from(g, (x) => x || 0));
     }
     for (const it of got.b) {
       const nm = String(it.SCHUL_NM || "").trim(); if (!rows[nm]) continue;
       rows[nm].mvin = n(it.MVIN_SUM); rows[nm].mvt = n(it.MVT_SUM);
       // 초등 5·6학년 전입·전출: 1학년 입학·새 아파트 입주보다 '중학교 배정을 보고 이사 오는' 움직임에 가까워요
+      if (!rows[nm].gr) { const g = []; for (let i = 1; i <= 6; i++) { const v = n(it["STDNT_SUM_2" + i]); if (v != null) g[i - 1] = v; } if (g.filter((x) => x > 0).length >= 3) rows[nm].gr = JSON.stringify(Array.from(g, (x) => x || 0)); }
       if (kind === "02") { rows[nm].gi = (n(it.COL_251) || 0) + (n(it.COL_261) || 0); rows[nm].go = (n(it.COL_252) || 0) + (n(it.COL_262) || 0); rows[nm].gs = (n(it.STDNT_SUM_25) || 0) + (n(it.STDNT_SUM_26) || 0); }
     }
   }
-  for (const c of ["gi", "go", "gs"]) { try { await env.DB.prepare(`ALTER TABLE school ADD COLUMN ${c} INTEGER`).run(); } catch { /* 이미 있어요 */ } }
+  for (const c of ["gi", "go", "gs", "gr"]) { try { await env.DB.prepare(`ALTER TABLE school ADD COLUMN ${c} ${c === "gr" ? "TEXT" : "INTEGER"}`).run(); } catch { /* 이미 있어요 */ } }
   // 사립 초등학교 위치 (학교기본정보 0번): '내 조건'에서 사립초를 생각하는 집의 등하교 거리용
   try {
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS privsch (nm TEXT PRIMARY KEY, sgg TEXT, lat REAL, lng REAL, at INTEGER)").run();
@@ -85,17 +90,17 @@ export async function schoolRun(env, sgg) {
     rows.__priv = P.length;
   } catch (e) { msgs.push("사립초: " + String(e.message || e).slice(0, 60)); }
   const pv = rows.__priv || 0; delete rows.__priv;
-  const now = Date.now(), st = Object.entries(rows).map(([nm, r]) => env.DB.prepare("INSERT OR REPLACE INTO school (nm, kind, sgg, cls, stu, mvin, mvt, yr, at, gi, go, gs) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(nm, r.kind, sgg, r.cls, r.stu, r.mvin ?? null, r.mvt ?? null, r.yr, now, r.gi ?? null, r.go ?? null, r.gs ?? null));
+  const now = Date.now(), st = Object.entries(rows).map(([nm, r]) => env.DB.prepare("INSERT OR REPLACE INTO school (nm, kind, sgg, cls, stu, mvin, mvt, yr, at, gi, go, gs, gr) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(nm, r.kind, sgg, r.cls, r.stu, r.mvin ?? null, r.mvt ?? null, r.yr, now, r.gi ?? null, r.go ?? null, r.gs ?? null, r.gr ?? null));
   for (let i = 0; i < st.length; i += 80) await env.DB.batch(st.slice(i, i + 80));
   return { sgg, n: st.length, priv: pv, msgs, sample: Object.entries(rows)[0] || null };
 }
 
 export async function schoolJson(env) {
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS school (nm TEXT PRIMARY KEY, kind TEXT, sgg TEXT, cls REAL, stu INTEGER, mvin INTEGER, mvt INTEGER, yr TEXT, at INTEGER)").run();
-  for (const c of ["gi", "go", "gs"]) { try { await env.DB.prepare(`ALTER TABLE school ADD COLUMN ${c} INTEGER`).run(); } catch { /* 이미 있어요 */ } }
-  const { results } = await env.DB.prepare("SELECT nm, kind, cls, stu, mvin, mvt, yr, gi, go, gs FROM school").all();
+  for (const c of ["gi", "go", "gs", "gr"]) { try { await env.DB.prepare(`ALTER TABLE school ADD COLUMN ${c} ${c === "gr" ? "TEXT" : "INTEGER"}`).run(); } catch { /* 이미 있어요 */ } }
+  const { results } = await env.DB.prepare("SELECT nm, kind, cls, stu, mvin, mvt, yr, gi, go, gs, gr FROM school").all();
   const o = {};
-  for (const r of results) o[r.nm] = [r.kind, r.cls, r.stu, r.mvin, r.mvt, r.yr, r.gi, r.go, r.gs];
+  for (const r of results) o[r.nm] = [r.kind, r.cls, r.stu, r.mvin, r.mvt, r.yr, r.gi, r.go, r.gs, r.gr ? JSON.parse(r.gr) : null];
   return JSON.stringify(o);
 }
 

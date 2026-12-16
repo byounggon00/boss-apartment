@@ -185,3 +185,14 @@ export async function seoRoute(env, url) {
   if ((m = p.match(/^\/gu\/([^/]+)\/?$/))) { const g = decodeURIComponent(m[1]); return S.byGu[g] ? html(guPage(S, g, origin)) : none(); }
   return null;
 }
+
+// 구별 뉴스용: 그 구의 동 이름(단지 많은 순)과 상위 단지 이름
+export async function guTerms(env, g) {
+  const S = await snap(env); if (!S || !S.byGu[g]) return { dongs: [], apts: [] };
+  const cnt = {}; for (const x of S.byGu[g]) cnt[x.d] = (cnt[x.d] || 0) + 1;
+  const other = new Set(); for (const [gg, L] of Object.entries(S.byGu)) if (gg !== g) for (const x of L) other.add(x.d);
+  // 다른 구에도 같은 이름이 있는 동(예: 신사동)은 구 이름이 같이 나올 때만 쓰게 빼요
+  const dongs = Object.keys(cnt).filter((d) => !other.has(d)).sort((a, b) => cnt[b] - cnt[a]);
+  const apts = S.byGu[g].filter((x) => x.gr).slice(0, 15).map((x) => String(x.n || "").replace(/\s+/g, "")).filter((n) => n.length >= 3);
+  return { dongs, apts };
+}

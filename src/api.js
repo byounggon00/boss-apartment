@@ -9,7 +9,7 @@ import { homeNotify, weeklyDigest } from "./homenote.js";
 import { cached, bust } from "./blob.js";
 import { bldRun, bldJson } from "./bld.js";
 import { pushRoute, sendTo } from "./push.js";
-import { seoSave } from "./seo.js";
+import { seoSave, guTerms } from "./seo.js";
 
 // 다른 회원에게 내려줄 때 빼는 것: '공유 안 함' 임장 기록, 단지 비교 메모(나만 보기), 포인트 사용 내역
 function pubDoc(d) {
@@ -193,34 +193,116 @@ export async function handleApi({ request, env, params, ctx }) {
 
   // 내 정보
   // 구별 부동산 뉴스: 네이버 검색 API(공식)로 제목·언론사·날짜·원문 링크만 보여 줘요 (본문은 가져오지 않아요) · 구마다 3시간 캐시
+  // 학군 정보 창고 · 주민 제보 채널(오픈채팅·밴드·카페): 운영자 승인 후에만 보여요 · 도움됐어요 / 신고 3번이면 숨김
+  if (route.startsWith("chsub") || route === "admin/chsub") {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS chsub (id TEXT PRIMARY KEY, g TEXT, d TEXT, k TEXT, n TEXT, u TEXT, uid TEXT, st INTEGER, up INTEGER, rp INTEGER, at INTEGER)").run();
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS chvote (id TEXT, uid TEXT, t TEXT, PRIMARY KEY (id, uid, t))").run();
+    const ss = await session(env, request), uid = ss && ss.provider !== "guest" ? ss.uid : null;
+    if (route === "admin/chsub") {
+      if (!(await isAdmin(env, request))) return json({ error: "admin only" }, 403);
+      if (method === "GET") { const { results } = await env.DB.prepare("SELECT id, g, d, k, n, u, st, up, rp, at FROM chsub WHERE st = 0 OR rp >= 3 ORDER BY at DESC LIMIT 100").all(); return json({ L: results }, 200, { "cache-control": "no-store" }); }
+      if (method === "POST") { let b = {}; try { b = await request.json(); } catch {} const st = b.st === 1 ? 1 : -1; await env.DB.prepare("UPDATE chsub SET st = ?, rp = CASE WHEN ? = 1 THEN 0 ELSE rp END WHERE id = ?").bind(st, st, String(b.id || "")).run(); return json({ ok: 1 }); }
+    }
+    if (route === "chsub" && method === "GET") {
+      const g = String(url.searchParams.get("g") || ""), d = String(url.searchParams.get("d") || "");
+      const { results } = await env.DB.prepare("SELECT id, k, n, u, up, uid FROM chsub WHERE g = ? AND d = ? AND (st = 1 OR uid = ?) AND rp < 3 ORDER BY st DESC, up DESC, at DESC LIMIT 12").bind(g, d, uid || "-").all();
+      let mv = []; if (uid && results.length) { const r2 = await env.DB.prepare(`SELECT id FROM chvote WHERE uid = ? AND t = 'up' AND id IN (${results.map(() => "?").join(",")})`).bind(uid, ...results.map((x) => x.id)).all(); mv = r2.results.map((x) => x.id); }
+      const st = uid ? (await env.DB.prepare(`SELECT id, st FROM chsub WHERE uid = ? AND g = ? AND d = ?`).bind(uid, g, d).all()).results : [];
+      return json({ L: results.map((x) => ({ id: x.id, k: x.k, n: x.n, u: x.u, up: x.up || 0, mine: x.uid === uid, voted: mv.includes(x.id), pend: x.uid === uid && !(st.find((y) => y.id === x.id) || {}).st })) }, 200, { "cache-control": "no-store" });
+    }
+    if (!uid) return json({ error: "login" }, 401);
+    let b = {}; try { b = await request.json(); } catch {}
+    if (route === "chsub" && method === "POST") {
+      const g = String(b.g || ""), d = String(b.d || ""), n = String(b.n || "").replace(/\s+/g, " ").trim().slice(0, 30), u = String(b.u || "").trim(), k = ["open", "band", "cafe"].includes(b.k) ? b.k : "open";
+      if (!/^[가-힣]{2,4}구$/.test(g) || !/^[가-힣0-9·]{2,8}동$/.test(d) || n.length < 2) return json({ error: "bad" }, 400);
+      if (!/^https:\/\/(open\.kakao\.com\/o\/|(m\.)?band\.us\/|cafe\.naver\.com\/)[A-Za-z0-9_\-\/?=&.]{2,120}$/.test(u)) return json({ error: "url" }, 400);
+      const day = await env.DB.prepare("SELECT COUNT(*) AS n FROM chsub WHERE uid = ? AND at > ?").bind(uid, Date.now() - 864e5).first();
+      if (day && day.n >= 5) return json({ error: "limit" }, 429);
+      if (await env.DB.prepare("SELECT id FROM chsub WHERE u = ? AND g = ? AND d = ?").bind(u, g, d).first()) return json({ error: "dup" }, 409);
+      const id = rid(10); await env.DB.prepare("INSERT INTO chsub (id, g, d, k, n, u, uid, st, up, rp, at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?)").bind(id, g, d, k, n, u, uid, Date.now()).run();
+      return json({ ok: 1, id });
+    }
+    if ((route === "chsub/up" || route === "chsub/rp") && method === "POST") {
+      const id = String(b.id || ""), t = route === "chsub/up" ? "up" : "rp", col = t === "up" ? "up" : "rp";
+      const had = await env.DB.prepare("SELECT id FROM chvote WHERE id = ? AND uid = ? AND t = ?").bind(id, uid, t).first();
+      if (had && t === "up") { await env.DB.prepare("DELETE FROM chvote WHERE id = ? AND uid = ? AND t = ?").bind(id, uid, t).run(); await env.DB.prepare(`UPDATE chsub SET ${col} = MAX(0, ${col} - 1) WHERE id = ?`).bind(id).run(); }
+      else if (!had) { await env.DB.prepare("INSERT INTO chvote (id, uid, t) VALUES (?, ?, ?)").bind(id, uid, t).run(); await env.DB.prepare(`UPDATE chsub SET ${col} = ${col} + 1 WHERE id = ?`).bind(id).run(); }
+      const r = await env.DB.prepare("SELECT up FROM chsub WHERE id = ?").bind(id).first();
+      return json({ ok: 1, up: r ? r.up : 0, on: t === "up" ? !had : true });
+    }
+    if (route === "chsub/del" && method === "POST") { await env.DB.prepare("DELETE FROM chsub WHERE id = ? AND uid = ?").bind(String(b.id || ""), uid).run(); return json({ ok: 1 }); }
+    return json({ error: "method" }, 405);
+  }
+  // 학군 정보 창고: 그 동네 학원·학교 이야기가 많이 올라오는 네이버 카페와 최근 블로그 후기 (네이버 검색 API 결과만, 6시간 저장)
+  if (route === "chan" && method === "GET") {
+    const g = String(url.searchParams.get("g") || ""), d = String(url.searchParams.get("d") || ""), dbg = url.searchParams.get("dbg") === "1";
+    if (!/^[가-힣]{2,4}구$/.test(g) || !/^[가-힣0-9·]{2,8}동$/.test(d)) return json({ error: "g/d" }, 400);
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS chan (k TEXT PRIMARY KEY, data TEXT, at INTEGER)").run();
+    const CK = g + "|" + d + "|v1", row = await env.DB.prepare("SELECT data, at FROM chan WHERE k = ?").bind(CK).first();
+    if (!dbg && row && Date.now() - row.at < (row.data && row.data.length > 30 ? 6 * 3600e3 : 30 * 60e3)) return json(JSON.parse(row.data), 200, { "cache-control": "public, max-age=900" });
+    const HUB = !!(env.NAVER_SEARCH_ID && env.NAVER_SEARCH_SECRET), NID = HUB ? env.NAVER_SEARCH_ID : env.NAVER_CLIENT_ID, NSEC = HUB ? env.NAVER_SEARCH_SECRET : env.NAVER_CLIENT_SECRET;
+    if (!NID || !NSEC) return json({ cafes: [], blogs: [] });
+    const strip = (t) => String(t || "").replace(/<[^>]+>/g, "").replace(/&quot;/g, '"').replace(/&apos;|&#39;/g, "'").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").trim();
+    const call = async (kind, q) => { const qs = `query=${encodeURIComponent(q)}&display=50&sort=${kind === "blog" ? "date" : "sim"}`; const r = HUB ? await fetch(`https://naverapihub.apigw.ntruss.com/search/v1/${kind}?${qs}`, { headers: { "X-NCP-APIGW-API-KEY-ID": NID, "X-NCP-APIGW-API-KEY": NSEC } }) : await fetch(`https://openapi.naver.com/v1/search/${kind === "cafearticle" ? "cafearticle" : "blog"}.json?${qs}`, { headers: { "X-Naver-Client-Id": NID, "X-Naver-Client-Secret": NSEC } }); if (!r.ok) return { st: r.status, items: null }; const j = await r.json(); return { st: 200, items: j.items || [] }; };
+    const ds = d.replace(/\d*동$/, ""), near = (t) => { const z = t.replace(/\s/g, ""); return z.includes(d) || (ds.length >= 2 && z.includes(ds)) || z.includes(g); };
+    const edu = /학원|학교|초등|중학|학군|배정|입학|교육|과외|수학|영어|논술|돌봄|방과후/;
+    const D = [], C = new Map(), B = [], seen = new Set(); let ok = 0;
+    for (const q of [`${d} 학원`, `${d} 초등학교`, `${d} 중학교 배정`, `${ds} 학군`]) {
+      try { const r = await call("cafearticle", q); if (dbg) D.push({ k: "cafe", q, st: r.st, n: r.items ? r.items.length : 0 }); if (!r.items) continue; ok++;
+        for (const it of r.items) { const t = strip(it.title), ds2 = strip(it.description); if (!near(t + ds2) || !edu.test(t + ds2)) continue; const u = String(it.cafeurl || ""); if (!/^https?:\/\/cafe\.naver\.com\//.test(u)) continue;
+          const o = C.get(u) || { n: strip(it.cafename).slice(0, 30), u, k: 0, ex: [] }; o.k++; const link = String(it.link || ""); if (o.ex.length < 2 && /^https?:\/\//.test(link) && !o.ex.some((e) => e.t === t)) o.ex.push({ t: t.slice(0, 60), u: link }); C.set(u, o); } } catch {}
+    }
+    for (const q of [`${d} 학원 후기`, `${d} 초등학교`, `${ds} 학군`]) {
+      try { const r = await call("blog", q); if (dbg) D.push({ k: "blog", q, st: r.st, n: r.items ? r.items.length : 0 }); if (!r.items) continue; ok++;
+        for (const it of r.items) { const t = strip(it.title); if (!near(t) || !edu.test(t)) continue; const key = t.replace(/\s/g, "").slice(0, 20); if (seen.has(key)) continue; seen.add(key); const link = String(it.link || ""); if (!/^https?:\/\//.test(link)) continue;
+          B.push({ t: t.slice(0, 70), u: link, b: strip(it.bloggername).slice(0, 20), dt: String(it.postdate || "") }); } } catch {}
+    }
+    if (dbg) return json({ hub: HUB, ok, D, cafes: C.size, blogs: B.length }, 200, { "cache-control": "no-store" });
+    if (!ok) return json({ cafes: [], blogs: [], err: "naver" });
+    const cafes = [...C.values()].filter((o) => o.k >= 2).sort((a, b) => b.k - a.k).slice(0, 4);
+    const y1 = new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10).replace(/-/g, "");
+    const blogs = B.filter((x) => !x.dt || x.dt >= y1).sort((a, b) => (b.dt || "").localeCompare(a.dt || "")).slice(0, 5);
+    const out = { cafes, blogs, at: Date.now() };
+    await env.DB.prepare("INSERT INTO chan (k, data, at) VALUES (?, ?, ?) ON CONFLICT(k) DO UPDATE SET data = excluded.data, at = excluded.at").bind(CK, JSON.stringify(out), Date.now()).run();
+    return json(out, 200, { "cache-control": "public, max-age=900" });
+  }
   if (route === "news" && method === "GET") {
     const g = String(url.searchParams.get("g") || "");
     if (!/^[가-힣]{2,4}구$/.test(g)) return json({ error: "g" }, 400);
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS news (g TEXT PRIMARY KEY, data TEXT, at INTEGER)").run();
-    const NK = g + "|v2", row = await env.DB.prepare("SELECT data, at FROM news WHERE g = ?").bind(NK).first();
-    if (row && Date.now() - row.at < 3 * 3600e3) return json({ L: JSON.parse(row.data || "[]") }, 200, { "cache-control": "public, max-age=600" });
+    const NK = g + "|v4", row = await env.DB.prepare("SELECT data, at FROM news WHERE g = ?").bind(NK).first(), dbg = url.searchParams.get("dbg") === "1";
+    // 빈 결과는 20분만 기억해요 (기사가 없던 때의 빈 목록이 3시간 동안 남지 않게)
+    if (!dbg && row && Date.now() - row.at < (row.data && row.data !== "[]" ? 3 * 3600e3 : 20 * 60e3)) return json({ L: JSON.parse(row.data || "[]") }, 200, { "cache-control": "public, max-age=600" });
     // 새 키: NAVER API HUB(네이버 클라우드) · 예전 키: 네이버 개발자센터 (2027-06-30까지)
     const HUB = !!(env.NAVER_SEARCH_ID && env.NAVER_SEARCH_SECRET), NID = HUB ? env.NAVER_SEARCH_ID : env.NAVER_CLIENT_ID, NSEC = HUB ? env.NAVER_SEARCH_SECRET : env.NAVER_CLIENT_SECRET;
     if (!NID || !NSEC) return json({ L: row ? JSON.parse(row.data || "[]") : [] });
     const strip = (t) => String(t || "").replace(/<[^>]+>/g, "").replace(/&quot;/g, '"').replace(/&apos;|&#39;/g, "'").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").trim();
-    const out = [], seen = new Set(); let okN = 0;
+    const out = [], seen = new Set(), D = []; let okN = 0;
     const gs = g.slice(0, -1);
-    for (const q of [`${g} 아파트`, `${g} 재개발`, `${g} 재건축`, `${g} 분양`, `${gs} 부동산`]) {
+    // 그 구의 동 이름·대표 단지 이름이 제목에 들어간 기사만 (범용 시세 기사는 빼요)
+    let T = { dongs: [], apts: [] }; try { T = await guTerms(env, g); } catch {}
+    const dongs = T.dongs.map((d) => d.replace(/\(.*?\)/g, "")).filter((d) => d.length >= 2), dongShort = dongs.map((d) => d.replace(/\d*동$/, "")).filter((d) => d.length >= 2);
+    const hit = (t) => { const z = t.replace(/\s/g, ""); return z.includes(g) || (gs.length >= 2 && !["강서", "중"].includes(gs) && new RegExp(gs + "(?![가-힣]{0,1}(시|군))").test(z) && /아파트|재건축|재개발|분양|청약|단지|정비|역세권|학군|집값|전세|매매/.test(z)) || z.includes(gs + "구") || z.includes(gs + "뉴타운") || dongs.some((d) => z.includes(d)) || dongShort.some((d) => new RegExp(d + "(\\d*동|역|뉴타운|\\d*구역)").test(z)) || T.apts.some((n) => z.includes(n)); };
+    const cat = (t) => /재개발|재건축|정비|구역|모아타운|신속통합|조합/.test(t) ? "재개발" : /청약|분양|공급|입주|사전청약/.test(t) ? "분양" : /학교|학군|초등|중학|고교|학원|교육/.test(t) ? "학군" : /역|철도|GTX|지하철|노선|교통|도로|버스|트램|경전철/.test(t) ? "교통" : /개발|착공|준공|복합|공원|병원|상권/.test(t) ? "개발" : "";
+    const Q = [`${g} 재개발`, `${g} 재건축`, `${g} 청약 분양`, `${g} 학교 학군`, `${g} 교통 역`, `${g} 개발`, ...dongs.slice(0, 5).map((d) => `${d} 아파트`)];
+    for (const q of Q) {
       try {
-        const qs = `query=${encodeURIComponent(q)}&display=40&sort=date`;
+        const qs = `query=${encodeURIComponent(q)}&display=30&sort=date`;
         const r = HUB ? await fetch(`https://naverapihub.apigw.ntruss.com/search/v1/news?${qs}`, { headers: { "X-NCP-APIGW-API-KEY-ID": NID, "X-NCP-APIGW-API-KEY": NSEC } }) : await fetch(`https://openapi.naver.com/v1/search/news.json?${qs}`, { headers: { "X-Naver-Client-Id": NID, "X-Naver-Client-Secret": NSEC } });
-        if (!r.ok) continue;
+        if (!r.ok) { if (dbg) D.push({ q, status: r.status, body: (await r.text()).slice(0, 160) }); continue; }
         okN++;
         const j = await r.json();
+        if (dbg) D.push({ q, items: (j.items || []).length, hits: (j.items || []).filter((it) => hit(strip(it.title))).length });
         for (const it of j.items || []) {
-          const ti = strip(it.title), de = strip(it.description); if (!ti.includes(gs) && !de.includes(g)) continue;
+          const ti = strip(it.title); if (!hit(ti)) continue;
           const key = ti.replace(/\s/g, "").slice(0, 24); if (seen.has(key)) continue; seen.add(key);
           const link = String(it.originallink || it.link || ""); if (!/^https?:\/\//.test(link)) continue;
           let src = ""; try { src = new URL(link).hostname.replace(/^www\./, ""); } catch {}
-          out.push({ t: ti.slice(0, 80), u: link, s: src, at: Date.parse(it.pubDate) || 0 });
+          out.push({ t: ti.slice(0, 80), u: link, s: src, at: Date.parse(it.pubDate) || 0, c: cat(ti) });
         }
       } catch {}
     }
+    if (dbg) return json({ hub: HUB, okN, dongs: dongs.slice(0, 8), D }, 200, { "cache-control": "no-store" });
     if (!okN) return json({ L: row ? JSON.parse(row.data || "[]") : [], err: "naver" });
     out.sort((a, b) => b.at - a.at); const L = out.filter((x) => Date.now() - x.at < 30 * 864e5).slice(0, 12);
     await env.DB.prepare("INSERT INTO news (g, data, at) VALUES (?, ?, ?) ON CONFLICT(g) DO UPDATE SET data = excluded.data, at = excluded.at").bind(NK, JSON.stringify(L), Date.now()).run();
