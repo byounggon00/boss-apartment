@@ -270,7 +270,7 @@ export async function handleApi({ request, env, params, ctx }) {
     const g = String(url.searchParams.get("g") || "");
     if (!/^[가-힣]{2,4}구$/.test(g)) return json({ error: "g" }, 400);
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS news (g TEXT PRIMARY KEY, data TEXT, at INTEGER)").run();
-    const NK = g + "|v4", row = await env.DB.prepare("SELECT data, at FROM news WHERE g = ?").bind(NK).first(), dbg = url.searchParams.get("dbg") === "1";
+    const NK = g + "|v5", row = await env.DB.prepare("SELECT data, at FROM news WHERE g = ?").bind(NK).first(), dbg = url.searchParams.get("dbg") === "1";
     // 빈 결과는 20분만 기억해요 (기사가 없던 때의 빈 목록이 3시간 동안 남지 않게)
     if (!dbg && row && Date.now() - row.at < (row.data && row.data !== "[]" ? 3 * 3600e3 : 20 * 60e3)) return json({ L: JSON.parse(row.data || "[]") }, 200, { "cache-control": "public, max-age=600" });
     // 새 키: NAVER API HUB(네이버 클라우드) · 예전 키: 네이버 개발자센터 (2027-06-30까지)
@@ -283,7 +283,7 @@ export async function handleApi({ request, env, params, ctx }) {
     let T = { dongs: [], apts: [] }; try { T = await guTerms(env, g); } catch {}
     const dongs = T.dongs.map((d) => d.replace(/\(.*?\)/g, "")).filter((d) => d.length >= 2), dongShort = dongs.map((d) => d.replace(/\d*동$/, "")).filter((d) => d.length >= 2);
     const hit = (t) => { const z = t.replace(/\s/g, ""); return z.includes(g) || (gs.length >= 2 && !["강서", "중"].includes(gs) && new RegExp(gs + "(?![가-힣]{0,1}(시|군))").test(z) && /아파트|재건축|재개발|분양|청약|단지|정비|역세권|학군|집값|전세|매매/.test(z)) || z.includes(gs + "구") || z.includes(gs + "뉴타운") || dongs.some((d) => z.includes(d)) || dongShort.some((d) => new RegExp(d + "(\\d*동|역|뉴타운|\\d*구역)").test(z)) || T.apts.some((n) => z.includes(n)); };
-    const cat = (t) => /재개발|재건축|정비|구역|모아타운|신속통합|조합/.test(t) ? "재개발" : /청약|분양|공급|입주|사전청약/.test(t) ? "분양" : /학교|학군|초등|중학|고교|학원|교육/.test(t) ? "학군" : /역|철도|GTX|지하철|노선|교통|도로|버스|트램|경전철/.test(t) ? "교통" : /개발|착공|준공|복합|공원|병원|상권/.test(t) ? "개발" : "";
+    const cat = (t) => /학교|학군|초등|중학|고교|학원|교육|통학|입학/.test(t) ? "학군" : /역|철도|GTX|지하철|노선|교통|도로|버스|트램|경전철/.test(t) ? "교통" : "단지";
     const Q = [`${g} 재개발`, `${g} 재건축`, `${g} 청약 분양`, `${g} 학교 학군`, `${g} 교통 역`, `${g} 개발`, ...dongs.slice(0, 5).map((d) => `${d} 아파트`)];
     for (const q of Q) {
       try {
@@ -304,7 +304,7 @@ export async function handleApi({ request, env, params, ctx }) {
     }
     if (dbg) return json({ hub: HUB, okN, dongs: dongs.slice(0, 8), D }, 200, { "cache-control": "no-store" });
     if (!okN) return json({ L: row ? JSON.parse(row.data || "[]") : [], err: "naver" });
-    out.sort((a, b) => b.at - a.at); const L = out.filter((x) => Date.now() - x.at < 30 * 864e5).slice(0, 12);
+    const wk = Date.now() - 7 * 864e5, rk = (x) => x.c === "학군" ? (x.at >= wk ? 0 : 2) : x.c === "교통" ? 1 : 2; out.sort((a, b) => b.at - a.at); const L = out.filter((x) => Date.now() - x.at < 30 * 864e5).slice(0, 20).sort((a, b) => rk(a) - rk(b) || b.at - a.at);
     await env.DB.prepare("INSERT INTO news (g, data, at) VALUES (?, ?, ?) ON CONFLICT(g) DO UPDATE SET data = excluded.data, at = excluded.at").bind(NK, JSON.stringify(L), Date.now()).run();
     return json({ L }, 200, { "cache-control": "public, max-age=600" });
   }
