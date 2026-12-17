@@ -2309,7 +2309,7 @@ function scoreCmp(a,b){const A=score(a),B=score(b),row=(l,x,y,mx,col)=>`<div sty
 const lockHint=t=>`<div class="xs" style="display:flex;align-items:center;justify-content:center;gap:5px;margin-top:10px;color:var(--or2);font-weight:700">${ic("lock",13,2.4)}${t}</div>`;
 // 오늘의 맞대결: 지금 보는 동네(없으면 구)의 비슷한 두 단지를 날마다 바꿔 보여줘요 · 홈에서 바로 탭 한 번 투표
 // 더 투표하기: 우리 동네 → 관심 단지 → 같은 구 → 테마(학군·교통·단지 대장전) → 서울 구 대장전 순으로 이어서 붙여요
-function moreQ(){const out=[],seen=new Set(Object.keys(DUEL)),ok=c=>c&&!c.plan&&c.units>=300,add=(a,b,lab,pr)=>{if(!ok(a)||!ok(b)||a.id===b.id)return;const k=dKey(a.id,b.id,"");if(seen.has(k))return;seen.add(k);out.push({a:a.id,b:b.id,tid:"",n:0,v:{},my:null,lab,gen:1,pr})};
+function moreQ(){const out=[],seen=new Set([...Object.keys(DUEL),...Object.keys(anvMap())]),ok=c=>c&&!c.plan&&c.units>=300,add=(a,b,lab,pr)=>{if(!ok(a)||!ok(b)||a.id===b.id)return;const k=dKey(a.id,b.id,"");if(seen.has(k))return;seen.add(k);out.push({a:a.id,b:b.id,tid:"",n:0,v:{},my:null,lab,gen:1,pr})};
   const dg=S.dong||"",gu=tGu(),byS=L=>L.slice().sort((x,y)=>score(y).total-score(x).total);
   for(const [a,b] of ddPairs())add(a,b,"",a.dong===dg||b.dong===dg?0:2);
   const H=myHome(),LK=Object.keys(mine().likes||{}).map(id=>CID[id]).filter(Boolean);for(const c of [H,...LK]){if(!ok(c))continue;const o=rivalOf(c,true);if(o)add(c,o,"관심 단지",1)}
@@ -4838,7 +4838,11 @@ function msRing(n,pd){const r=11,C2=2*Math.PI*r,a=n/MSMIN,b=Math.min(1-a,pd/MSMI
   return `<svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="${r}" fill="none" stroke="var(--track2)" stroke-width="3"/>${arc(a,0)}${b>0?`<circle cx="14" cy="14" r="${r}" fill="none" stroke="var(--or)" stroke-width="3" stroke-dasharray="${b*C2} ${C2}" stroke-dashoffset="${-a*C2}" opacity=".35" transform="rotate(-90 14 14)"/>`:""}<text x="14" y="17.5" text-anchor="middle" font-size="9" font-weight="700" font-family="Geist,sans-serif" fill="var(--ink2)">${n}</text></svg>`}
 // 맞대결 탭 맨 위: 이번 주 최대 접전 · 이변 (실제 표만 · 6표 이상)
 let DVHOT=null,DVHOTOK=false;function dvhotLoad(){if(DVHOT!==null)return;DVHOT={};fetch("/api/dvhot").then(r=>r.ok?r.json():{}).then(j=>{DVHOT=j||{};DVHOTOK=true;render()}).catch(()=>{DVHOTOK=true;render()})}
-function dSeenSave(){if(S.screen!=="duels")return;try{const o=JSON.parse(ls.get("dj2-dseen")||"{}");for(const d of Object.values(DUEL))if(d.my){const k=dKey(d.a,d.b,d.tid||"");o[k]=(d.v[d.a]||0)+(d.v[d.b]||0)}ls.set("dj2-dseen",JSON.stringify(o))}catch(e){}}
+// 내가 던진 표 전부: 로그인 표 + 이 기기 표(로그인 전) · 득표는 둘을 합쳐서
+function anvMap(){try{return JSON.parse(ls.get("dj2-anv")||"{}")}catch(e){return {}}}
+function myVotes(){const A=anvMap(),O=[],seen=new Set();const push=(k,at)=>{if(seen.has(k))return;const P=k.split("|"),a=P[0],b=P[1],t=P[2]||"";if(!CID[a]||!CID[b])return;const y=duelAll(a,b,t);if(!y.my||!y.my.p)return;seen.add(k);O.push({a,b,tid:t,v:y.v,n:y.n,my:y.my,at:at||0})};
+  for(const d of Object.values(DUEL))if(d.my)push(dKey(d.a,d.b,d.tid||""),d.my.at||d.at);const K=Object.keys(A).slice(-40);K.forEach((k,i)=>push(k,i+1));return O}
+function dSeenSave(){if(S.screen!=="duels")return;try{const o=JSON.parse(ls.get("dj2-dseen")||"{}");for(const d of myVotes()){const k=dKey(d.a,d.b,d.tid||"");o[k]=(d.v[d.a]||0)+(d.v[d.b]||0)}ls.set("dj2-dseen",JSON.stringify(o))}catch(e){}}
 function hotSec(){dvhotLoad();
   const V={};for(const [k,v] of Object.entries(DVHOT)){const [a,b,t]=k.split("|");if(t||!CID[a]||!CID[b])continue;V[k]={a,b,v:{[a]:v[a]||0,[b]:v[b]||0}}}
   for(const d of Object.values(DUEL)){if(d.tid)continue;const k=dKey(d.a,d.b,"");const o=V[k]||(V[k]={a:d.a,b:d.b,v:{[d.a]:0,[d.b]:0}});o.v[d.a]+=d.v[d.a]||0;o.v[d.b]+=d.v[d.b]||0}
@@ -4867,8 +4871,8 @@ function vDuels(A){
   // 투표 기다리는 맞대결: 우리 동네·구·서울 1·2위 → 사람들이 많이 붙은 순
   const Q=[...P.filter(p=>!duelOf(p.a.id,p.b.id).my).map(p=>({a:p.a,b:p.b,t:""})),...all.filter(d=>!d.my&&!P.some(p=>dKey(p.a.id,p.b.id,"")===dKey(d.a,d.b,d.tid||""))).sort((p,q)=>q.n-p.n).map(d=>({a:CID[d.a],b:CID[d.b],t:d.tid||""}))].filter(x=>x.a&&x.b);
   const qi=Q.length?((S.dhi||0)%Q.length+Q.length)%Q.length:0,cur=Q[qi];
-  const GQ=moreQ(),todoN=all.filter(d=>!d.my).length+GQ.length,mineN=all.filter(d=>d.my).length,ds="todo",DSN=(()=>{try{return JSON.parse(ls.get("dj2-dseen")||"{}")}catch(e){return {}}})();
-  const LS=ds==="new"?[...all].sort((p,q)=>born(q)-born(p)||q.n-p.n):ds==="mine"?all.filter(d=>d.my).sort((p,q)=>q.at-p.at):ds==="todo"?(()=>{const dg=S.dong||"",gu=tGu(),prOf=d=>{if(d.gen)return d.pr;const a=CID[d.a],b=CID[d.b];if(!a||!b)return 9;return a.dong===dg||b.dong===dg?0:a.gu===gu||b.gu===gu?2:5};return [...all.filter(d=>!d.my),...GQ].map(d=>[prOf(d),d]).sort((x,y)=>x[0]-y[0]||y[1].n-x[1].n||born(y[1])-born(x[1])).map(x=>x[1])})():[...all].sort((p,q)=>q.n-p.n||q.at-p.at);
+  const GQ=moreQ(),todoN=(AV0=>all.filter(d=>!d.my&&!AV0[dKey(d.a,d.b,d.tid||"")]).length)(anvMap())+GQ.length,mineN=all.filter(d=>d.my).length,ds="todo",DSN=(()=>{try{return JSON.parse(ls.get("dj2-dseen")||"{}")}catch(e){return {}}})();
+  const LS=ds==="new"?[...all].sort((p,q)=>born(q)-born(p)||q.n-p.n):ds==="mine"?all.filter(d=>d.my).sort((p,q)=>q.at-p.at):ds==="todo"?(()=>{const dg=S.dong||"",gu=tGu(),prOf=d=>{if(d.gen)return d.pr;const a=CID[d.a],b=CID[d.b];if(!a||!b)return 9;return a.dong===dg||b.dong===dg?0:a.gu===gu||b.gu===gu?2:5};const AV=anvMap();return [...all.filter(d=>!d.my&&!AV[dKey(d.a,d.b,d.tid||"")]),...GQ].map(d=>[prOf(d),d]).sort((x,y)=>x[0]-y[0]||y[1].n-x[1].n||born(y[1])-born(x[1])).map(x=>x[1])})():[...all].sort((p,q)=>q.n-p.n||q.at-p.at);
   const lim=S.dmore||3,hot=LS.slice(0,lim);
   const dk=S.dk||{a:null,b:null},pick=k=>{const c=dk[k]&&CID[dk[k]];return c?`<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:46px;padding:0 12px;border-radius:12px;border:1.5px solid var(--or);background:var(--accbg)"><b style="font-size:16px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c.name)}</b>${XB(`data-dkclear="${k}"`,"지우기")}</div>`
     :`<input data-dk="${k}" placeholder="${k==="a"?"첫 번째 단지":"두 번째 단지"} 이름" autocomplete="off" style="width:100%;min-height:46px;padding:0 12px;border-radius:12px;border:1px solid var(--line);background:var(--input);color:var(--ink);font-size:17px"><div id="dsug-${k}" class="dsug" style="display:flex;flex-direction:column"></div>`};
@@ -4897,10 +4901,10 @@ function vDuels(A){
   ${dailyDuel()||(cur?`<section class="pad" style="margin-top:16px"><div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:8px"><b style="font-size:17px">투표 기다리는 맞대결</b><span class="xs">${qi+1} / ${Q.length}</span></div>
     ${duelCard(cur.a,cur.b,cur.t)}
     ${Q.length>1?`<div style="display:flex;justify-content:flex-end;gap:6px;margin-top:8px">${qi>0?`<button data-act="dhprev" class="pill" style="min-height:32px;font-size:12.5px">‹ 이전</button>`:""}<button data-act="dhnext" class="pill" style="min-height:32px;font-size:12.5px">다른 맞대결 ›</button></div>`:""}</section>`
-  :doneCard())}
+  :myVotes().length?"":doneCard())}
   
   ${hotSec()}
-  ${(()=>{const sk=d=>{const k=dKey(d.a,d.b,d.tid||""),t=(d.v[d.a]||0)+(d.v[d.b]||0),mv=d.v[d.my.p]||0,lose=t>=2&&mv*2<t,close=t>=4&&Math.abs(mv/t-.5)<=.1,inc=DSN[k]!=null?t-DSN[k]:0;return (lose?3:0)+(close?2:0)+(inc>0?1:0)},M=all.filter(d=>d.my).sort((p,q)=>sk(q)-sk(p)||(q.at||0)-(p.at||0)),ml=S.dmineAll?M.length:3;
+  ${(()=>{const sk=d=>{const k=dKey(d.a,d.b,d.tid||""),t=(d.v[d.a]||0)+(d.v[d.b]||0),mv=d.v[d.my.p]||0,lose=t>=2&&mv*2<t,close=t>=4&&Math.abs(mv/t-.5)<=.1,inc=DSN[k]!=null?t-DSN[k]:0;return (lose?3:0)+(close?2:0)+(inc>0?1:0)},M=myVotes().sort((p,q)=>sk(q)-sk(p)||(q.at||0)-(p.at||0)),ml=S.dmineAll?M.length:3;
     return M.length?`<section class="grp cd" id="ddminesec" style="margin-top:18px;scroll-margin-top:12px"><div class="gh"><h2 style="font-size:18px">내 투표 현황</h2><span class="xs">${M.length}개</span></div><div style="display:flex;flex-direction:column;gap:8px;margin-top:10px">${M.slice(0,ml).map(mrow).join("")}</div>${M.length>3?`<button class="btn" data-act="dmineall" style="margin-top:6px;width:100%;justify-content:center;min-height:42px;font-size:14px;border-color:var(--line)">${S.dmineAll?"접기 ▴":`전체 ${M.length}개 ›`}</button>`:""}</section>`:""})()}
   <section class="grp cd" id="ddmoresec" style="margin-top:18px;scroll-margin-top:12px"><div class="gh"><h2 style="font-size:18px">더 투표하기</h2><span class="xs">${todoN}개 남음</span></div>
     ${(()=>{const T=LS;return T.length?T.slice(0,lim).map(li).join("")+(T.length>lim?`<button class="btn" data-act="dmore" style="margin-top:6px;width:100%;justify-content:center;min-height:42px;font-size:14px;border-color:var(--line)">더 보기 (${T.length-lim}개)</button>`:""):`<div class="s" style="padding:14px 0;border-top:1px solid var(--line)">다 투표했어요</div>`})()}</section>
