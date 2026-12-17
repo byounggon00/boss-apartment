@@ -6,6 +6,7 @@ import { runPresale } from "./presale.js";
 import { runPlans } from "./plans.js";
 import { homeNotify, psNotify, weeklyDigest, duelFlip } from "./homenote.js";
 import { bust } from "./blob.js";
+import { runAca } from "./aca.js";
 const KAPT_CRON = "3-58/5 0-12 * * *"; // 한국 시간 오전 9시~밤 10시 (K-apt 서버가 밤에 자주 멈춰요)
 
 // 단지 id → 이름 (core.js 의 RAW 앞 두 칸). 인스턴스마다 한 번만 읽어요
@@ -155,6 +156,8 @@ export default {
     const t = new Date(event.scheduledTime), h = t.getUTCHours(), mi = t.getUTCMinutes();
     // 저녁 9시(한국) 운영 요약 알림 — 12:03 UTC 회차에서 하루 한 번
     if (h === 12 && mi < 10) ctx.waitUntil(dailyOps(env).catch(() => {}));
+    // 학원(나이스): 한 달에 한 번 목록, 주소 좌표는 크론마다 조금씩 — 다 끝나면 아무 일도 안 해요
+    ctx.waitUntil(runAca(env).catch(() => {}));
     // 맞대결 역전 알림: 낮 시간(한국 9시~밤 10시) 30분마다
     if (h <= 13 && mi % 30 < 5) ctx.waitUntil(duelFlip(env, "https://" + (env.CANON || "daejang.app")).catch(() => {}));
     if ((h === 0 && mi < 5) || (h === 14 && mi < 5)) ctx.waitUntil(runPresale(env));

@@ -1149,7 +1149,11 @@ function asgBars(L){const M={};L.forEach(x=>M[x.s]=(M[x.s]||0)+1);const T=L.leng
 const ASGMIN=3;
 // 학원: 걸어서 10분 안 과목별 학원 수 [수학, 영어, 국어·논술, 과학, 예체능] · 학원 위치 데이터가 들어오면 채워요
 const ACADW={},ACN=["수학","영어","국어·논술","과학","예체능"];
-function acadWalk(c){if(ACADW[c.id])return ACADW[c.id];if(!DEMO()||c.acad==null)return null;const R=sdR(c.id+"ac"),k=Math.max(4,Math.round(acadK(c)/9));return [.32,.3,.12,.08,.18].map(w=>Math.max(0,Math.round(k*w*(.7+R()*.6))))}
+// 나이스 학원교습소정보(서울) 좌표를 구 단위로 받아서 단지에서 700m(걸어서 10분) 안을 세요 (구 경계 너머 학원은 빠질 수 있어요)
+const ACAG={},ACSB=["m","e","k","s","a"];
+function acaLoad(g){if(ACAG[g]||!g)return;ACAG[g]={L:null};fetch("/api/aca?g="+encodeURIComponent(g)).then(r=>r.ok?r.json():null).then(j=>{ACAG[g]={L:(j&&j.L)||[],ready:!!(j&&j.ready),ym:j&&j.ym};if(ACAG[g].L.length){const y=scrollY;render();scrollTo(0,y)}}).catch(()=>{ACAG[g]={L:[]}})}
+function acadWalk(c){if(ACADW[c.id])return ACADW[c.id];const G=ACAG[c.gu];if(!G)acaLoad(c.gu);else if(G.L&&G.L.length&&c.lat){const o=[0,0,0,0,0];let t=0;for(const [la,ln,sb] of G.L){if(kmOf(c.lat,c.lng,la,ln)>.7)continue;t++;const i=ACSB.indexOf(sb);if(i>=0)o[i]++}o.real=1;o.tot=t;return ACADW[c.id]=o}
+  if(!DEMO()||c.acad==null)return null;const R=sdR(c.id+"ac"),k=Math.max(4,Math.round(acadK(c)/9));return [.32,.3,.12,.08,.18].map(w=>Math.max(0,Math.round(k*w*(.7+R()*.6))))}
 function gradeOf(n,k){const x=schInfo(n);if(x&&Array.isArray(x[9])&&x[9].filter(v=>v>0).length>=3)return {g:x[9].slice(0,k==="m"?3:6),cls:x[1]};
   if(!DEMO()||!n)return x&&x[1]?{g:null,cls:x[1]}:null;const R=sdR(n+"gr"),b=k==="m"?160+R()*120:70+R()*60,t=R()*.24-.12;return {g:Array.from({length:k==="m"?3:6},(_,i)=>Math.round(b*(1+t*((k==="m"?1:2.5)-i)/2.5)*(.94+R()*.12))),cls:x&&x[1]||Math.round(20+R()*6)}}
 const KIDST=[["pre","입학 전"],["e","초등"],["m","중학생"]];
@@ -1219,17 +1223,21 @@ let CHADM=null;function vChAdm(){if(!CHADM){CHADM=[];fetch("/api/admin/chsub",{h
 let CHAN={};function chanOf(g,d){const k=g+"|"+d;if(!(k in CHAN)){CHAN[k]=null;fetch(`/api/chan?g=${encodeURIComponent(g)}&d=${encodeURIComponent(d)}`).then(r=>r.ok?r.json():null).then(j=>{CHAN[k]=j&&!j.error?j:{cafes:[],blogs:[]};if(document.getElementById("schsec")){const y=scrollY;render();scrollTo(0,y)}}).catch(()=>{CHAN[k]={cafes:[],blogs:[]}})}return CHAN[k]}
 // 학교 가는 길 (틀): 아이 단계마다 꼭 알아야 할 세 가지만 · 공공데이터가 들어오면 '준비 중'이 실제 값으로 바뀌어요
 //  ① 배정 학교 = 학구도(초등 통학구역 · 중학교 학교군·중학구)  ② 걸어서 10분 학원 = 학원교습소정보(과목별)  ③ 또래 = 학교알리미 학년별 학생 수
-const ASGZ={};// 학구도 계산 결과: {cid:{e:"○○초",m:"○○중"|null,mg:["○○중",…](학교군 후보),z:"○○중학구"}}
-function schCore(c){const st=kidSt()||"e",mk=st==="m"?"m":"e",Z=ASGZ[c.id]||{},O={},op=S.schOpen&&S.schOpen[0]===c.id?S.schOpen[1]:"";
+const ASGZ={};let ASGL=0;
+// 학구도 데이터(data/asg.js)는 '학교 가는 길'을 처음 그릴 때 받아요
+function asgLoad(){if(ASGL)return;ASGL=1;const s=document.createElement("script");s.src="/data/asg.js?v=20260920";s.onload=()=>{try{const D=window.ASGD;if(!D)return;for(const [cid,r] of Object.entries(D.Z)){const [e,g,top,e2,f]=r,all=g&&D.G[g]?D.G[g]:[],ord=[...top,...all.filter(i=>!top.includes(i))];ASGZ[cid]={e:e>=0?D.S[e]:"",e2:(e2||[]).map(i=>D.S[i]),mg:ord.map(i=>D.S[i]),g:g||"",bm:!!((f||0)&1),be:!!((f||0)&2),src:D.d}}const y=scrollY;render();scrollTo(0,y)}catch(e){}};document.head.appendChild(s)}// 학구도 계산 결과: {cid:{e:"○○초",m:"○○중"|null,mg:["○○중",…](학교군 후보),z:"○○중학구"}}
+function schCore(c){asgLoad();const st=kidSt()||"e",mk=st==="m"?"m":"e",Z=ASGZ[c.id]||{},O={},op=S.schOpen&&S.schOpen[0]===c.id?S.schOpen[1]:"";
   const D=Object.fromEntries(schSteps(c).map(x=>[x.k,x]));
   const tag=(t,k)=>`<span style="flex:none;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:800;white-space:nowrap;${k==="ok"?"background:color-mix(in srgb,var(--ct) 12%,var(--card));color:var(--ct)":k==="crowd"?"background:var(--accbg);color:var(--or2)":"background:var(--panel);color:var(--mute)"}">${t}</span>`;
   // ① 배정 학교
-  if(mk==="e"){const nm=Z.e||c.elemName;O.a={ic:"qcap",col:"var(--cs)",l:"배정 초등학교",v:`${esc(snm(nm))}`,s:`걸어서 ${c.elemAsg||c.elem}분`,t:Z.e?tag("학구도","ok"):tag("가까운 학교 기준"),d:"walk"}}
+  if(mk==="e"){const nm=Z.e||c.elemName;O.a={ic:"qcap",col:"var(--cs)",l:"배정 초등학교",v:`${esc(snm(nm))}`,s:Z.e2&&Z.e2.length?`공동 통학구역 · ${Z.e2.map(x=>esc(snm(x))).join("·")}도 가능`:Z.be?"통학구역 경계 · 동마다 다를 수 있어요":Z.e&&Z.e!==c.elemName?"학구도 기준 배정 학교":`걸어서 ${c.elemAsg||c.elem}분`,t:Z.e?tag("학구도","ok"):tag("가까운 학교 기준"),d:"walk"}}
   else{const fx=Z.m||MIDFIX[c.id],L=asgAll(c.id,"m"),cand=Z.mg||[c.midName,...midNear(c)].filter(Boolean).slice(0,4);
-    if(fx)O.a={ic:"qcap",col:"var(--cs)",l:"배정 중학교",v:esc(snm(fx)),s:Z.z?esc(Z.z):"모든 동 같은 학교",t:Z.m?tag("학구도","ok"):tag("운영자 확인","ok"),d:"asg"};
-    else O.a={ic:"qcap",col:"var(--cs)",l:"배정 중학교 후보",v:cand.map(x=>esc(snm(x))).slice(0,3).join(" · "),s:L.length>=ASGMIN?`주민 ${L.length}명 결과 있음`:"학교군 안에서 지원·추첨",t:L.length>=ASGMIN?tag(`주민 ${L.length}명`,"crowd"):tag("학구도 준비 중"),d:"asg"}}
+    const top=(()=>{if(L.length<ASGMIN)return null;const M={};L.forEach(x=>M[x.s]=(M[x.s]||0)+1);const [s0,n0]=Object.entries(M).sort((a,b)=>b[1]-a[1])[0];return [s0,n0]})();
+    if(fx)O.a={ic:"qcap",col:"var(--cs)",l:"배정 중학교",v:esc(snm(fx)),s:Z.z?esc(Z.z):Z.g&&!(Z.mg||[]).some(x=>snm(x)===snm(fx))?"실제 배정은 옆 학교군이에요":"실제 배정 결과 기준",t:Z.m?tag("학구도","ok"):tag("운영자 확인","ok"),d:"asg"};
+    else if(top)O.a={ic:"qcap",col:"var(--cs)",l:"배정 중학교",v:esc(top[0]),s:`주민 ${L.length}명 중 ${top[1]}명이 이 학교로 배정`,t:tag(`주민 ${L.length}명`,"crowd"),d:"asg"};
+    else O.a={ic:"qcap",col:"var(--cs)",l:Z.g?"중학교 학교군":"배정 중학교 후보",v:cand.map(x=>esc(snm(x))).slice(0,3).join(" · "),s:Z.bm?"학교군 경계 근처 · 옆 학교군 배정도 있어요":Z.g?`${esc(Z.g.replace(/학교군$/," 학교군"))} ${Z.mg.length}곳 중 추첨`:"학교군 안에서 추첨",t:Z.g?tag("학구도 학교군","ok"):tag("학구도 준비 중"),d:"asg"}}
   // ② 걸어서 10분 학원 (과목별)
-  {const A=acadWalk(c);O.b={ic:"note",col:"var(--cd)",l:"걸어서 10분 학원",v:A?ACN.slice(0,3).map((n,i)=>`${n} <b class="num">${A[i]}</b>`).join(" · "):`${esc(c.dong)} 전체 ${c.acad!=null?c.acad.toLocaleString()+"곳":"—"}`,s:A?`예체능 ${A[4]} · 과학 ${A[3]}`:"과목별 도보권은 준비 중이에요",t:A?tag(DEMO()&&!ACADW[c.id]?"샘플":"학원 공공데이터","ok"):tag("준비 중"),d:"acad"}}
+  {const A=acadWalk(c);O.b={ic:"note",col:"var(--cd)",l:"걸어서 10분 학원",v:A?ACN.slice(0,3).map((n,i)=>`${n} <b class="num">${A[i]}</b>`).join(" · "):`${esc(c.dong)} 전체 ${c.acad!=null?c.acad.toLocaleString()+"곳":"—"}`,s:A?`예체능 ${A[4]} · 과학 ${A[3]}`:"과목별 도보권은 준비 중이에요",t:A?tag(A.real?"나이스 학원 정보":"샘플","ok"):tag("준비 중"),d:"acad"}}
   // ③ 또래 (학년별 학생 수)
   {const sn=mk==="m"?(Z.m||MIDFIX[c.id]||c.midName):c.elemName,G=gradeOf(sn,mk),real=G&&G.g&&Array.isArray((schInfo(sn)||[])[9]);if(!G)O.c={ic:"kid",col:"var(--ct)",l:mk==="m"?"중학교 학생 수":"또래 친구",v:esc(snm(sn))+" 학년별 학생 수",s:"학교알리미 공시를 받으면 보여요",t:tag("준비 중"),d:""};else{const g=G.g;O.c={ic:"kid",col:"var(--ct)",l:mk==="m"?"중학교 학생 수":"또래 친구",v:g?`1학년 <b class="num">${g[0]}</b>명`:`학급당 <b class="num">${Math.round(G.cls)}</b>명`,s:g?`학급당 ${Math.round(G.cls)}명 · ${g[0]>g[g.length-1]*1.08?"저학년이 더 많아요":g[g.length-1]>g[0]*1.08?"고학년이 더 많아요":"학년별로 고른 편"}`:"학년별 학생 수는 준비 중이에요",t:g?tag(real?"학교알리미":"샘플","ok"):tag("준비 중"),d:"kids"}}}
   const row=(k,x,i)=>{const on=op===k,body=D[x.d]&&D[x.d].body;return `<div style="${i?"border-top:1px solid var(--line)":""}"><button data-schk="${c.id}|${k}" style="display:flex;align-items:center;gap:12px;width:100%;padding:14px 0;border:0;background:none;color:inherit;text-align:left">
@@ -1243,9 +1251,9 @@ function schCore(c){const st=kidSt()||"e",mk=st==="m"?"m":"e",Z=ASGZ[c.id]||{},O
   return `<div style="margin-top:12px;padding:0 14px;border:1px solid var(--line);border-radius:14px;background:var(--card)">${K.map((k,i)=>row(k,O[k],i)).join("")}</div>
     <div style="display:flex;gap:8px;margin-top:10px">${D.info?`<button data-schk="${c.id}|info" class="btn" style="flex:1;justify-content:center;min-height:38px;font-size:13.5px;border-color:var(--line)">학원·학교 정보 채널 ${op==="info"?"▴":"▾"}</button>`:""}<button data-asgopen="${c.id}" class="btn" style="flex:1;justify-content:center;min-height:38px;font-size:13.5px;border-color:var(--line)">배정 결과 남기기</button></div>
     ${op==="info"&&D.info?`<div style="margin-top:4px">${D.info.body}</div>`:""}
-    <div class="xs" style="margin-top:10px">출처 · 학구도 · 학원교습소정보 · 학교알리미</div>`}
+    <div class="xs" style="margin-top:10px">출처 · 학구도(2026.9) · 나이스 학원 · 학교알리미<br>최종 배정은 관할 교육지원청에서 정해요</div>`}
 function schoolSec(c){if(c.plan||!c.elemName)return "";const L=schSteps(c),st=kidSt();if(!L.length)return "";
-  if(S.schExp!==c.id){const pv=[st==="m"?`중학교 ${snm((ASGZ[c.id]||{}).m||MIDFIX[c.id]||c.midName)}`:`${snm(c.elemName)} ${c.elemAsg}분`];const as=L.find(x=>x.k==="asg");if(as&&/%$/.test(as.pv))pv.push(as.pv);
+  if(S.schExp!==c.id){const Zp=ASGZ[c.id]||{},pv=[st==="m"?(Zp.m||MIDFIX[c.id]?`중학교 ${snm(Zp.m||MIDFIX[c.id])}`:Zp.g?`중학교 학교군 ${Zp.mg.length}곳`:`중학교 ${snm(c.midName)}`):`${snm(Zp.e||c.elemName)} ${c.elemAsg}분`];const as=L.find(x=>x.k==="asg");if(as&&/%$/.test(as.pv))pv.push(as.pv);
     return `<section class="grp cd" id="schsec" style="scroll-margin-top:12px;padding-top:4px;padding-bottom:4px"><button data-schexp="${c.id}" style="display:flex;align-items:center;gap:10px;width:100%;padding:12px 0;border:0;background:none;color:inherit;text-align:left"><span style="flex:1;min-width:0"><b style="display:block;font-size:17px">학교 가는 길</b><span class="xs" style="display:block;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(pv.join(" · "))}</span></span><span style="flex:none;color:var(--mute);font-size:13px;font-weight:700">펼치기 ▾</span></button></section>`}
   const op=S.schOpen&&S.schOpen[0]===c.id?S.schOpen[1]:L[0].k,oi=Math.max(0,L.findIndex(x=>x.k===op));
   const rows=L.map((x,i)=>{const on=i===oi,nx=L[i+1];
@@ -3445,6 +3453,7 @@ const OPT=[
   ["plans","입주 예정 단지","청약홈 공고 → 위치 찾기 · 매일 오전 자동",[["상태","/api/admin/plans"],["목록 새로 받기","/api/admin/plans?run=1&force=1"],["위치 채우기","/api/admin/plans?run=1"]]],
   ["home","우리 집 알림","실거래·시세 순위·맞대결(매일 10시) · 주간 요약(일 19시)",[["실거래·순위 지금","/api/admin/homenote?run=1"],["주간 요약 지금","/api/admin/homenote?run=1&digest=1"]]],
   ["pre","분양·청약","청약홈 공고 · 하루 두 번 자동",[["상태","/api/admin/presale"],["지금 수집","/api/admin/presale?run=1"]]],
+  ["aca","학원 (나이스)","매달 자동 · 주소 좌표는 5분마다 조금씩",[["상태","/api/admin/aca"],["지금 조금 더","/api/admin/aca?run=1"]]],
   ["sch","학교알리미 항목 찾기","학업성취·진학 항목 번호 찾기",[["1~40번","/api/admin/school?find=1&from=1&to=40"],["41~80번","/api/admin/school?find=1&from=41&to=80"]]]];
 function optRun(k,u){S.opt=S.opt||{};S.opt[k]={ld:1,u};render();fetch(u,{headers:AH(),credentials:"same-origin",cache:"no-store"}).then(r=>r.json()).then(j=>{S.opt[k]={j,u,at:Date.now()};render()}).catch(e=>{S.opt[k]={err:String(e).slice(0,80),u};render()})}
 function optSum(j){if(Array.isArray(j)){const H=j.filter(x=>x&&(x.hit&&x.hit.length));return H.length?H.map(x=>`<div style="margin-top:4px"><b>${esc(String(x.t))}번</b> · ${esc(x.hit.join(","))} · ${x.n}줄<div class="xs" style="word-break:break-all">${esc(String(x.keys||"").slice(0,160))}</div></div>`).join(""):`응답 ${j.length}개 · 찾는 낱말 없음`}

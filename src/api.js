@@ -32,6 +32,7 @@ function pubDoc(d) {
   return o;
 }
 import { schoolProbe, schoolRun, schoolJson, privJson } from "./school.js";
+import { runAca, acaStatus, acaJson } from "./aca.js";
 
 // ---------- 운영: 방문 집계·운영 현황·운영자 알림 ----------
 const kday = (t = Date.now()) => new Date(t + 9 * 36e5).toISOString().slice(0, 10);
@@ -846,6 +847,17 @@ export async function handleApi({ request, env, params, ctx }) {
     }
   }
   // 운영자 점검: 학교알리미 apiType 번호별로 무엇이 나오는지 (?from=0&to=20&kind=03&yr=2025)
+  // 학원 좌표 (구 단위) · 관리자: 진행 상황 보기 / 조금 더 받기
+  if (route === "aca" && method === "GET") {
+    const g = String(url.searchParams.get("g") || "");
+    if (!/^[가-힣]{1,4}구$/.test(g)) return json({ error: "g" }, 400);
+    return new Response(await cached(env, "aca|" + g, 6 * 3600e3, () => acaJson(env, g)), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=3600" } });
+  }
+  if (route === "admin/aca") {
+    if (!(await isAdmin(env, request))) return json({ error: "admin only" }, 403);
+    if (method === "POST" || url.searchParams.get("run") === "1") { try { const r = await runAca(env, { pages: 3, geo: 40 }); const st = await acaStatus(env); return json({ ...r, n: st.n, withXY: st.withXY, addrLeft: st.addrLeft }); } catch (e) { return json({ error: String(e && e.message || e) }, 500); } }
+    return json(await acaStatus(env), 200, { "cache-control": "no-store" });
+  }
   if (route === "admin/school" && method === "GET") {
     if (!(await isAdmin(env, request))) return json({ error: "admin only" }, 403);
     // 찾기 모드: /api/admin/school?find=1&from=1&to=40 → 응답이 있는 번호만, 학업성취·진로 낱말이 보이는지 함께
