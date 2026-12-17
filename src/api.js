@@ -273,6 +273,12 @@ export async function handleApi({ request, env, params, ctx }) {
     const NK = g + "|v5", row = await env.DB.prepare("SELECT data, at FROM news WHERE g = ?").bind(NK).first(), dbg = url.searchParams.get("dbg") === "1";
     // 빈 결과는 20분만 기억해요 (기사가 없던 때의 빈 목록이 3시간 동안 남지 않게)
     if (!dbg && row && Date.now() - row.at < (row.data && row.data !== "[]" ? 3 * 3600e3 : 20 * 60e3)) return json({ L: JSON.parse(row.data || "[]") }, 200, { "cache-control": "public, max-age=600" });
+    // 오래된 목록이 있으면 바로 돌려주고, 새 기사는 뒤에서 받아 둬요 (사용자가 기다리지 않게)
+    if (!dbg && row && row.data && row.data !== "[]" && !url.searchParams.get("bg") && ctx && ctx.waitUntil) {
+      const u2 = new URL(request.url); u2.searchParams.set("bg", "1");
+      ctx.waitUntil(fetch(u2.toString()).catch(() => {}));
+      return json({ L: JSON.parse(row.data) }, 200, { "cache-control": "public, max-age=120" });
+    }
     // 새 키: NAVER API HUB(네이버 클라우드) · 예전 키: 네이버 개발자센터 (2027-06-30까지)
     const HUB = !!(env.NAVER_SEARCH_ID && env.NAVER_SEARCH_SECRET), NID = HUB ? env.NAVER_SEARCH_ID : env.NAVER_CLIENT_ID, NSEC = HUB ? env.NAVER_SEARCH_SECRET : env.NAVER_CLIENT_SECRET;
     if (!NID || !NSEC) return json({ L: row ? JSON.parse(row.data || "[]") : [] });
@@ -285,10 +291,12 @@ export async function handleApi({ request, env, params, ctx }) {
     const hit = (t) => { const z = t.replace(/\s/g, ""); return z.includes(g) || (gs.length >= 2 && !["강서", "중"].includes(gs) && new RegExp(gs + "(?![가-힣]{0,1}(시|군))").test(z) && /아파트|재건축|재개발|분양|청약|단지|정비|역세권|학군|집값|전세|매매/.test(z)) || z.includes(gs + "구") || z.includes(gs + "뉴타운") || dongs.some((d) => z.includes(d)) || dongShort.some((d) => new RegExp(d + "(\\d*동|역|뉴타운|\\d*구역)").test(z)) || T.apts.some((n) => z.includes(n)); };
     const cat = (t) => /학교|학군|초등|중학|고교|학원|교육|통학|입학/.test(t) ? "학군" : /역|철도|GTX|지하철|노선|교통|도로|버스|트램|경전철/.test(t) ? "교통" : "단지";
     const Q = [`${g} 재개발`, `${g} 재건축`, `${g} 청약 분양`, `${g} 학교 학군`, `${g} 교통 역`, `${g} 개발`, ...dongs.slice(0, 5).map((d) => `${d} 아파트`)];
-    for (const q of Q) {
+    // 검색어 여러 개를 한꺼번에 보내요 (하나씩 기다리면 몇 초씩 걸려요)
+    const one = async (q) => { try { const qs = `query=${encodeURIComponent(q)}&display=30&sort=date`; return [q, HUB ? await fetch(`https://naverapihub.apigw.ntruss.com/search/v1/news?${qs}`, { headers: { "X-NCP-APIGW-API-KEY-ID": NID, "X-NCP-APIGW-API-KEY": NSEC } }) : await fetch(`https://openapi.naver.com/v1/search/news.json?${qs}`, { headers: { "X-Naver-Client-Id": NID, "X-Naver-Client-Secret": NSEC } })]; } catch { return [q, null]; } };
+    const RS = []; for (let i = 0; i < Q.length; i += 6) RS.push(...(await Promise.all(Q.slice(i, i + 6).map(one))));
+    for (const [q, r] of RS) {
       try {
-        const qs = `query=${encodeURIComponent(q)}&display=30&sort=date`;
-        const r = HUB ? await fetch(`https://naverapihub.apigw.ntruss.com/search/v1/news?${qs}`, { headers: { "X-NCP-APIGW-API-KEY-ID": NID, "X-NCP-APIGW-API-KEY": NSEC } }) : await fetch(`https://openapi.naver.com/v1/search/news.json?${qs}`, { headers: { "X-Naver-Client-Id": NID, "X-Naver-Client-Secret": NSEC } });
+        if (!r) continue;
         if (!r.ok) { if (dbg) D.push({ q, status: r.status, body: (await r.text()).slice(0, 160) }); continue; }
         okN++;
         const j = await r.json();
@@ -393,16 +401,19 @@ export async function handleApi({ request, env, params, ctx }) {
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS pro (uid TEXT PRIMARY KEY, st TEXT, name TEXT, cred TEXT, no TEXT, org TEXT, intro TEXT, at INTEGER)").run();
     try { await env.DB.prepare("ALTER TABLE pro ADD COLUMN ct TEXT").run(); } catch {}
     try { await env.DB.prepare("ALTER TABLE pro ADD COLUMN lk TEXT").run(); } catch {}
+    // 신청 연락처(휴대폰·이메일)는 운영자만 봐요 · 경력·활동 지역은 공개 프로필
+    for (const c of ["ph", "em", "ar", "yr"]) { try { await env.DB.prepare(`ALTER TABLE pro ADD COLUMN ${c} TEXT`).run(); } catch {} }
+    const YRS = ["1~3년", "3~5년", "5~10년", "10년 이상"];
     const CREDS = ["세무사", "변호사", "법무사", "공인중개사", "감정평가사", "공인회계사", "대출상담사", "건축사"];
     const clip = (v, n) => String(v || "").replace(/[<>]/g, "").trim().slice(0, n);
     if (route === "pro" && method === "GET") {
-      const { results } = await env.DB.prepare("SELECT uid, name, cred, org, intro, ct, at FROM pro WHERE st = 'ok' ORDER BY at DESC LIMIT 500").all();
+      const { results } = await env.DB.prepare("SELECT uid, name, cred, org, intro, ct, ar, yr, at FROM pro WHERE st = 'ok' ORDER BY at DESC LIMIT 500").all();
       return json({ L: results || [] }, 200, { "cache-control": "public, max-age=60" });
     }
     if (route === "pro/me" && method === "GET") {
       const s = await session(env, request);
       if (!s) return json({}, 200, { "cache-control": "no-store" });
-      const r = await env.DB.prepare("SELECT st, name, cred, org, intro, ct, at FROM pro WHERE uid = ?").bind(s.uid).first();
+      const r = await env.DB.prepare("SELECT st, name, cred, org, intro, ct, ph, em, ar, yr, at FROM pro WHERE uid = ?").bind(s.uid).first();
       return json(r || {}, 200, { "cache-control": "no-store" });
     }
     if (route === "pro/apply" && method === "POST") {
@@ -412,11 +423,14 @@ export async function handleApi({ request, env, params, ctx }) {
       const name = clip(b.name, 20), cred = CREDS.includes(b.cred) ? b.cred : "", no = clip(b.no, 30), org = clip(b.org, 40), intro = clip(b.intro, 80);
       // 상담 문의: https 링크(사무소 홈페이지·카카오 채널) 또는 사무소 전화번호만
       const ctRaw = clip(b.ct, 200), ct = /^https:\/\/[^\s"'<>]{4,190}$/.test(ctRaw) ? ctRaw : /^0\d{1,2}-?\d{3,4}-?\d{4}$/.test(ctRaw) ? ctRaw.replace(/-/g, "") : "";
-      if (name.length < 2 || !cred || no.length < 3 || org.length < 2) return json({ error: "fields" }, 400);
+      const phRaw = clip(b.ph, 20).replace(/[^0-9]/g, ""), ph = /^01\d{8,9}$/.test(phRaw) ? phRaw : "";
+      const emRaw = clip(b.em, 80), em = /^[^\s@<>"']+@[^\s@<>"']+\.[a-z]{2,}$/i.test(emRaw) ? emRaw : "";
+      const ar = clip(b.ar, 30), yr = YRS.includes(b.yr) ? b.yr : "";
+      if (name.length < 2 || !cred || no.length < 3 || org.length < 2 || !ph) return json({ error: "fields" }, 400);
       const old = await env.DB.prepare("SELECT st FROM pro WHERE uid = ?").bind(s.uid).first();
       // 이미 승인된 사람이 정보를 바꾸면 다시 확인받아요
-      await env.DB.prepare("INSERT INTO pro (uid, st, name, cred, no, org, intro, ct, at) VALUES (?, 'wait', ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(uid) DO UPDATE SET st='wait', name=excluded.name, cred=excluded.cred, no=excluded.no, org=excluded.org, intro=excluded.intro, ct=excluded.ct, at=excluded.at")
-        .bind(s.uid, name, cred, no, org, intro, ct, Date.now()).run();
+      await env.DB.prepare("INSERT INTO pro (uid, st, name, cred, no, org, intro, ct, ph, em, ar, yr, at) VALUES (?, 'wait', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(uid) DO UPDATE SET st='wait', name=excluded.name, cred=excluded.cred, no=excluded.no, org=excluded.org, intro=excluded.intro, ct=excluded.ct, ph=excluded.ph, em=excluded.em, ar=excluded.ar, yr=excluded.yr, at=excluded.at")
+        .bind(s.uid, name, cred, no, org, intro, ct, ph, em, ar, yr, Date.now()).run();
       const job = adminPush(env, { t: "전문가 신청이 들어왔어요", b: `${cred} ${name} · ${org} — 자격 명부에서 확인해 주세요`, u: "/#proadm" }, "proapp|" + s.uid + "|" + kday());
       if (ctx && ctx.waitUntil) ctx.waitUntil(job); else await job;
       return json({ ok: true, was: old ? old.st : null });
@@ -450,7 +464,7 @@ export async function handleApi({ request, env, params, ctx }) {
     if (route === "admin/pro") {
       if (!(await isAdmin(env, request))) return json({ error: "admin only" }, 403);
       if (method === "GET") {
-        const { results } = await env.DB.prepare("SELECT uid, st, name, cred, no, org, intro, ct, lk, at FROM pro ORDER BY CASE st WHEN 'wait' THEN 0 WHEN 'ok' THEN 1 ELSE 2 END, at DESC LIMIT 500").all();
+        const { results } = await env.DB.prepare("SELECT uid, st, name, cred, no, org, intro, ct, ph, em, ar, yr, lk, at FROM pro ORDER BY CASE st WHEN 'wait' THEN 0 WHEN 'ok' THEN 1 ELSE 2 END, at DESC LIMIT 500").all();
         return json({ L: results || [] }, 200, { "cache-control": "no-store" });
       }
       if (method === "POST") {
@@ -556,10 +570,13 @@ export async function handleApi({ request, env, params, ctx }) {
   // 인증 전문가 칼럼: 서버가 승인된 전문가인지 확인하고 저장해요 · 목록에는 본문 대신 앞부분만
   if (route === "col") {
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS col (id TEXT PRIMARY KEY, uid TEXT, cat TEXT, cid TEXT, ti TEXT, t TEXT, p INTEGER, at INTEGER)").run();
+    // 칼럼 사진: 이미 올린 사진(iph) id만 최대 4장 붙여요
+    try { await env.DB.prepare("ALTER TABLE col ADD COLUMN im TEXT").run(); } catch {}
+    const imOf = (v) => JSON.stringify((Array.isArray(v) ? v : []).filter((x) => /^[a-f0-9]{20}$/.test(String(x))).slice(0, 4));
     if (method === "GET") {
       await env.DB.prepare("CREATE TABLE IF NOT EXISTS pro (uid TEXT PRIMARY KEY, st TEXT, name TEXT, cred TEXT, no TEXT, org TEXT, intro TEXT, at INTEGER)").run();
       // 운영자 글(uid='admin')은 무료라 본문(t)까지 내려가요. 전문가 칼럼도 초기에는 무료 (환경변수 COL_PAID=1 이면 미리보기만)
-      const { results } = await env.DB.prepare("SELECT c.id, c.uid, c.cat, c.cid, c.ti, CASE WHEN c.uid = 'admin' OR ?1 = 1 THEN c.t ELSE NULL END AS t, substr(c.t, 1, 90) AS pv, length(c.t) AS n, c.p, c.at FROM col c LEFT JOIN pro p ON p.uid = c.uid WHERE c.uid = 'admin' OR p.st = 'ok' ORDER BY c.at DESC LIMIT 300").bind(env.COL_PAID === "1" ? 0 : 1).all();
+      const { results } = await env.DB.prepare("SELECT c.id, c.uid, c.cat, c.cid, c.ti, CASE WHEN c.uid = 'admin' OR ?1 = 1 THEN c.t ELSE NULL END AS t, substr(c.t, 1, 90) AS pv, length(c.t) AS n, c.p, c.at, c.im FROM col c LEFT JOIN pro p ON p.uid = c.uid WHERE c.uid = 'admin' OR p.st = 'ok' ORDER BY c.at DESC LIMIT 300").bind(env.COL_PAID === "1" ? 0 : 1).all();
       return json({ L: results || [] }, 200, { "cache-control": "no-store" });
     }
     // 대리 전문가 계정으로 올리기 (운영자만 · 아직 본인 연결 전인 계정만)
@@ -577,7 +594,7 @@ export async function handleApi({ request, env, params, ctx }) {
       const cid = /^[A-Za-z0-9]{4,20}$/.test(b.cid || "") ? b.cid : "";
       if (ti.length < 5 || t.length < 300 || !cat) return json({ error: "fields" }, 400);
       const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
-      await env.DB.prepare("INSERT INTO col (id, uid, cat, cid, ti, t, p, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(id, as, cat, cid, ti, t, p, Date.now()).run();
+      await env.DB.prepare("INSERT INTO col (id, uid, cat, cid, ti, t, p, at, im) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(id, as, cat, cid, ti, t, p, Date.now(), imOf(b.im)).run();
       return json({ ok: true, id });
     }
     // 운영자 글: 임장 페이지 '임장 전에 읽어볼 글' (무료, 운영자 표시)
@@ -608,7 +625,7 @@ export async function handleApi({ request, env, params, ctx }) {
       const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM col WHERE uid = ? AND at > ?").bind(s.uid, Date.now() - 864e5).first();
       if (n && n.n >= 5) return json({ error: "daily limit" }, 429);
       const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
-      await env.DB.prepare("INSERT INTO col (id, uid, cat, cid, ti, t, p, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(id, s.uid, cat, cid, ti, t, p, Date.now()).run();
+      await env.DB.prepare("INSERT INTO col (id, uid, cat, cid, ti, t, p, at, im) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(id, s.uid, cat, cid, ti, t, p, Date.now(), imOf(b.im)).run();
       return json({ ok: true, id });
     }
     if (method === "DELETE") {

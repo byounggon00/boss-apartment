@@ -213,16 +213,21 @@ export async function psNotify(env, origin) {
 
 // 역전 알림: 30분마다 맞대결 1등이 바뀌었는지 보고, 역전당한 단지 주민(알림 켠 '우리 집')에게 바로 알려요
 //  · 3표 이상인 맞대결만 · 처음 보는 맞대결은 기록만 · 같은 맞대결은 한 사람에게 3시간에 한 번
+const josa = (w) => { const c = String(w || "").charCodeAt(String(w || "").length - 1); return c >= 44032 && c <= 55203 && (c - 44032) % 28 ? "이" : "가"; };
 export async function duelFlip(env, origin) {
   await ensure(env);
   const H = await homeSubs(env), cids = Object.keys(H);
   // 투표한 사람이 '결과 바뀌면 알림'을 켠 맞대결 (문서 dwatch)
-  const Wt = {};
+  const Wt = {}, Wa = {};
   { const { results } = await env.DB.prepare("SELECT DISTINCT p.uid, r.data FROM push_sub p JOIN ratings r ON r.uid = p.uid").all();
-    for (const r of results || []) { try { for (const k of JSON.parse(r.data).dwatch || []) if (typeof k === "string" && k.split("|").length === 2) (Wt[k] = Wt[k] || []).push(r.uid); } catch { /* 깨진 문서 */ } } }
-  if (!cids.length && !Object.keys(Wt).length) return 0;
+    for (const r of results || []) { try { const d0 = JSON.parse(r.data); for (const k of d0.dwatch || []) if (typeof k === "string" && k.split("|").length === 2) (Wt[k] = Wt[k] || []).push(r.uid);
+      // 알림을 켠 사람이 최근 30일 안에 투표한 맞대결은 따로 켜지 않아도 결과가 바뀌면 알려요 (하루 한 번까지)
+      for (const [k, v] of Object.entries(d0.duel || {})) if (v && v.p && k.split("|").length === 2 && (+v.at || 0) > Date.now() - 30 * 864e5) (Wa[k] = Wa[k] || []).push([r.uid, v.p]);
+    } catch { /* 깨진 문서 */ } } }
+  { const ks = Object.keys(Wa); if (ks.length > 300) { ks.sort((x, y) => Wa[y].length - Wa[x].length); for (const k of ks.slice(300)) delete Wa[k]; } }
+  if (!cids.length && !Object.keys(Wt).length && !Object.keys(Wa).length) return 0;
   const V = {}, add = (k, p, n) => { (V[k] = V[k] || {})[p] = (V[k][p] || 0) + n; };
-  for (const k of Object.keys(Wt)) { if (cids.some((c) => k.includes(c))) continue; const { results } = await env.DB.prepare("SELECT p, COUNT(*) n FROM dv WHERE k = ? GROUP BY p").bind(k).all(); for (const r of results || []) add(k, r.p, r.n); }
+  for (const k of new Set([...Object.keys(Wt), ...Object.keys(Wa)])) { if (cids.some((c) => k.includes(c))) continue; const { results } = await env.DB.prepare("SELECT p, COUNT(*) n FROM dv WHERE k = ? GROUP BY p").bind(k).all(); for (const r of results || []) add(k, r.p, r.n); }
   for (const cid of cids) {
     const { results } = await env.DB.prepare("SELECT k, p, COUNT(*) n FROM dv WHERE k LIKE ? AND k NOT LIKE '%|%|%' GROUP BY k, p").bind(`%${cid}%`).all();
     for (const r of results || []) add(r.k, r.p, r.n);
@@ -230,7 +235,7 @@ export async function duelFlip(env, origin) {
   const { results: R } = await env.DB.prepare("SELECT data FROM ratings").all();
   for (const r of R || []) {
     let d; try { d = JSON.parse(r.data); } catch { continue; }
-    for (const [k, v] of Object.entries(d.duel || {})) if (v && v.p && k.split("|").length === 2 && (cids.some((c) => k.includes(c)) || Wt[k])) add(k, v.p, 1);
+    for (const [k, v] of Object.entries(d.duel || {})) if (v && v.p && k.split("|").length === 2 && (cids.some((c) => k.includes(c)) || Wt[k] || Wa[k])) add(k, v.p, 1);
   }
   let sent = 0;
   for (const [k, P] of Object.entries(V)) {
@@ -246,6 +251,10 @@ export async function duelFlip(env, origin) {
     const wn = await nmOf(env, winner), slot0 = Math.floor(Date.now() / (3 * 36e5));
     if (Wt[k]) { const ln = await nmOf(env, loser), wm = { t: `맞대결 결과가 바뀌었어요`, b: `지금 ${wn} ${Math.round(wv / tot * 100)}% : ${Math.round(lv / tot * 100)}% ${ln} · 역전됐어요`, u: `/#duel-${a}-${b}` };
       for (const uid of Wt[k]) if (!(H[loser] || []).includes(uid) && await once(env, `fl|${k}|${uid}|${slot0}`)) sent += await sendTo(env, uid, wm, origin).catch(() => 0) ? 1 : 0; }
+    if (Wa[k]) { const ln = await nmOf(env, loser), day = Math.floor((Date.now() + 9 * 36e5) / 864e5), wpc = Math.round(wv / tot * 100);
+      for (const [uid, pick] of Wa[k]) { if ((Wt[k] || []).includes(uid) || (H[loser] || []).includes(uid)) continue; if (!(await once(env, `fa|${uid}|${day}`))) continue;
+        const am = pick === winner ? { t: `내가 고른 ${wn}${josa(wn)} 역전했어요`, b: `vs ${ln} · ${wpc}% 대 ${100 - wpc}%`, u: `/#duel-${a}-${b}` } : { t: `내가 고른 ${ln}${josa(ln)} 역전당했어요`, b: `vs ${wn} · ${100 - wpc}% 대 ${wpc}%${gap <= 3 ? ` · 단 ${gap}표 차` : ""} · 친구에게 한 표 부탁하기`, u: `/?w=${loser}#duel-${a}-${b}` };
+        sent += await sendTo(env, uid, am, origin).catch(() => 0) ? 1 : 0; } }
     if (!H[loser]) continue;
     const msg = { t: `우리 단지가 맞대결에서 역전당했어요`, b: `vs ${wn} · ${pc}% 대 ${100 - pc}%${gap <= 3 ? ` · 단 ${gap}표 차` : ""} · 친구에게 한 표 부탁하기`, u: `/?w=${loser}#duel-${a}-${b}` };
     const slot = Math.floor(Date.now() / (3 * 36e5));
