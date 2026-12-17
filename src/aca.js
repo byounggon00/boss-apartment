@@ -1,3 +1,4 @@
+import { bust } from "./blob.js";
 // 학원·교습소: 나이스(NEIS) 교육정보 개방포털 '학원교습소정보'(서울)를 한 달에 한 번 받아서
 // 도로명 주소를 카카오로 좌표로 바꿔 둬요. 앱은 구 단위로 좌표만 받아 단지에서 걸어서 10분(700m) 안 학원 수를 세요.
 //  · 한 번에 조금씩: 크론마다 목록 1쪽(1,000곳) + 주소 좌표 25개 (워커 한 번 호출의 외부 요청 수 제한 때문에)
@@ -71,7 +72,7 @@ export async function runAca(env, opt = {}) {
   }
   // 좌표가 없는 건물 주소를 조금씩
   if (env.KAKAO_REST_KEY) {
-    const { results } = await env.DB.prepare("SELECT DISTINCT a.addr FROM aca a LEFT JOIN acageo g ON g.addr = a.addr WHERE g.addr IS NULL LIMIT ?").bind(opt.geo || GEO_N).all();
+    const { results } = await env.DB.prepare("SELECT a.addr, MIN(a.gu) AS gu FROM aca a LEFT JOIN acageo g ON g.addr = a.addr WHERE g.addr IS NULL GROUP BY a.addr ORDER BY gu LIMIT ?").bind(opt.geo || GEO_N).all();
     let ok = 0;
     for (const { addr } of results || []) {
       let lat = null, lng = null;
@@ -84,6 +85,12 @@ export async function runAca(env, opt = {}) {
       await env.DB.prepare("INSERT INTO acageo (addr, lat, lng, at) VALUES (?, ?, ?, ?) ON CONFLICT(addr) DO UPDATE SET lat = excluded.lat, lng = excluded.lng, at = excluded.at").bind(addr, lat, lng, Date.now()).run();
     }
     out.geo = ok; out.geoTried = (results || []).length;
+    // 좌표가 새로 생긴 구는 다음 요청에서 학원 목록을 새로 만들어요
+    if ((results || []).length) {
+      const ph = results.map(() => "?").join(",");
+      const { results: gs } = await env.DB.prepare(`SELECT DISTINCT gu FROM aca WHERE addr IN (${ph})`).bind(...results.map((r) => r.addr)).all();
+      for (const { gu } of gs || []) if (gu) await bust(env, "aca|" + gu);
+    }
   }
   return out;
 }
@@ -100,5 +107,7 @@ export async function acaJson(env, gu) {
   await ensure(env);
   const { results } = await env.DB.prepare("SELECT g.lat, g.lng, a.sb FROM aca a JOIN acageo g ON g.addr = a.addr WHERE a.gu = ? AND g.lat IS NOT NULL").bind(gu).all();
   const st = await acaStatus(env);
-  return JSON.stringify({ L: (results || []).map((r) => [Math.round(r.lat * 1e4) / 1e4, Math.round(r.lng * 1e4) / 1e4, r.sb]), ready: !!st.done && st.addrLeft === 0, ym: st.ym });
+  // 이 구 주소가 모두 좌표로 바뀌었을 때만 도보권 숫자를 보여 줘요 (중간 숫자는 실제보다 적어서)
+  const left = await env.DB.prepare("SELECT COUNT(*) AS n FROM aca a LEFT JOIN acageo g ON g.addr = a.addr WHERE a.gu = ? AND g.addr IS NULL").bind(gu).first();
+  return JSON.stringify({ gready: !!(left && left.n === 0) && (results || []).length > 0, L: (results || []).map((r) => [Math.round(r.lat * 1e4) / 1e4, Math.round(r.lng * 1e4) / 1e4, r.sb]), ready: !!st.done && st.addrLeft === 0, ym: st.ym });
 }
