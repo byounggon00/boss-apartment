@@ -162,10 +162,10 @@ export default {
     if (h <= 13 && mi % 30 < 5) ctx.waitUntil(duelFlip(env, "https://" + (env.CANON || "daejang.app")).catch(() => {}));
     if ((h === 0 && mi < 5) || (h === 14 && mi < 5)) ctx.waitUntil(runPresale(env));
     // 입주 예정 단지: 매일 오전 9시 반(한국) 한 번 · 목록은 일주일마다 새로, 좌표는 조금씩
-    // 우리 집 알림: 매일 오전 10시(한국) 새 실거래·순위 변동, 일요일 저녁 7시 주간 요약
+    // 우리 집 알림: 매일 오전 10시(한국) 새 실거래·순위 변동 · 주간 동네 요약은 월요일 오전 9시(한국)
     else if (h === 0 && mi >= 13 && mi < 18) ctx.waitUntil(psNotify(env, "https://" + (env.CANON || "daejang.app")).catch(() => {}));
     else if (h === 1 && mi >= 3 && mi < 8) ctx.waitUntil(homeNotify(env, "https://" + (env.CANON || "daejang.app")).catch(() => {}));
-    else if (t.getUTCDay() === 0 && h === 10 && mi >= 3 && mi < 8) ctx.waitUntil(weeklyDigest(env, "https://" + (env.CANON || "daejang.app")).catch(() => {}));
+    else if (t.getUTCDay() === 1 && h === 0 && mi >= 8 && mi < 13) ctx.waitUntil(weeklyDigest(env, "https://" + (env.CANON || "daejang.app")).catch(() => {}));
     else if (h === 0 && mi >= 30 && mi < 35) ctx.waitUntil(runPlans(env).then((r) => (r.list || r.geo) && bust(env, "plans")).catch(() => {}));
     else if (event.cron === KAPT_CRON) ctx.waitUntil(runKapt(env, 10));
     else ctx.waitUntil(runSync(env, 1));

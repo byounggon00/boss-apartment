@@ -1,7 +1,7 @@
 // 우리 집 알림 — '우리 집'을 등록하고 알림을 켠 사람에게만
 //  1) 새 실거래: 우리 단지에 새로 신고된 매매 (최근 1년 같은 평형 최고가를 넘으면 '신고가')
 //  2) 순위 변동: 주간 순위 스냅샷(rksnap) 두 개를 비교해 우리 단지 동네 순위가 바뀌면
-//  3) 주간 요약: 일요일 저녁, 이번 주 우리 단지 거래·이야기·질문·맞대결 표
+//  3) 주간 동네 요약: 월요일 아침, 지난주 우리 동네 거래·대장·맞대결 인기 (알림 켠 사람 모두)
 import { sendTo } from "./push.js";
 
 const DAY = 864e5;
@@ -153,35 +153,55 @@ async function duelNotify(env, H, origin) {
 }
 const kday = () => new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 10);
 
-// 3) 주간 요약 — 일요일 저녁 한 번 · 이번 주 우리 단지 소식이 하나라도 있을 때만
+// 3) 주간 동네 요약 — 월요일 아침 한 번 · 알림을 켠 사람 모두 (MY에서 끈 사람 wkOff 빼고)
+//  기준 동네: 우리 집 단지의 동 → 동네 주민(dhome) → 관심 단지 첫 번째의 동
+//  알림 한 줄 우선순위: 우리 단지 새 거래 → 동네 대장 변화 → 맞대결 인기 1위 변화 → 동네 새 거래
+//  바뀐 게 없으면 보내지 않아요 (빈 요약은 알림을 끄게 만들어요)
 export async function weeklyDigest(env, origin) {
   await ensure(env);
-  const H = await homeSubs(env), cids = Object.keys(H), out = { homes: cids.length, sent: 0 };
-  if (!cids.length) return out;
-  const wk = yymmdd(Date.now() - 7 * DAY), t0 = Date.now() - 7 * DAY, tag = yymmdd(Date.now());
-  // 이번 주 이야기·질문: 모든 문서에서 한 번만 훑어요
-  const ST = {}, QS = {};
-  const { results: R } = await env.DB.prepare("SELECT data FROM ratings WHERE updated >= ?").bind(t0).all();
-  for (const r of R || []) {
+  const out = { users: 0, sent: 0, dongs: 0 };
+  const { results: S } = await env.DB.prepare("SELECT day, v FROM rksnap ORDER BY day DESC LIMIT 2").all().catch(() => ({ results: [] }));
+  const s0 = S && S[0] ? JSON.parse(S[0].v) || {} : {}, s1 = S && S[1] ? JSON.parse(S[1].v) || {} : {};
+  const DG = s0._dg || {}, BY = {};
+  for (const [cid, dg] of Object.entries(DG)) (BY[dg] = BY[dg] || []).push(cid);
+  const wk = yymmdd(Date.now() - 7 * DAY), tag = yymmdd(Date.now());
+  const { results: U } = await env.DB.prepare("SELECT DISTINCT p.uid, r.data FROM push_sub p JOIN ratings r ON r.uid = p.uid").all();
+  const DC = {};
+  const dongInfo = async (dong) => {
+    if (DC[dong]) return DC[dong];
+    const ks = BY[dong] || [], o = { n: 0, mx: 0, mk: "" };
+    if (ks.length) {
+      const r = await env.DB.prepare("SELECT COUNT(*) n, MAX(amt) mx FROM trades WHERE d >= ? AND (dl IS NULL OR dl = 0) AND k IN (SELECT value FROM json_each(?))").bind(wk, JSON.stringify(ks)).first();
+      o.n = (r && r.n) || 0; o.mx = (r && r.mx) || 0;
+      if (o.mx) { const m = await env.DB.prepare("SELECT k FROM trades WHERE d >= ? AND amt = ? AND k IN (SELECT value FROM json_each(?)) LIMIT 1").bind(wk, o.mx, JSON.stringify(ks)).first(); o.mk = m ? m.k : ""; }
+    }
+    const t0 = (s0._top || {})[dong], t1 = (s1._top || {})[dong], v0 = (s0._vox || {})[dong], v1 = (s1._vox || {})[dong];
+    o.top = t0 && t1 && t0 !== t1 ? t0 : ""; o.vox = v0 && v1 && v0 !== v1 ? v0 : "";
+    out.dongs++;
+    return (DC[dong] = o);
+  };
+  for (const r of U || []) {
     let d; try { d = JSON.parse(r.data); } catch { continue; }
-    for (const v of Object.values(d.story || {})) if (v && v.cid && +v.at >= t0) ST[v.cid] = (ST[v.cid] || 0) + 1;
-    for (const [cid, q] of Object.entries(d.qs || {})) if (q && +q.at >= t0) QS[cid] = (QS[cid] || 0) + 1;
-  }
-  for (const cid of cids) {
-    const tr = await env.DB.prepare("SELECT COUNT(*) n, MAX(amt) mx FROM trades WHERE k = ? AND d >= ?").bind(cid, wk).first();
-    let dv = 0;
-    try { const x = await env.DB.prepare("SELECT COUNT(*) n FROM dv WHERE k LIKE ? AND at >= ?").bind(`%${cid}%`, t0).first(); dv = x ? x.n : 0; } catch { /* 표가 없으면 0 */ }
+    if (d.wkOff) continue;
+    const hc = d.home && d.home.cid, dong = (hc && DG[hc]) || (d.dhome && typeof d.dhome.dong === "string" && d.dhome.dong) || (Array.isArray(d.watch) && DG[d.watch[0]]) || "";
+    if (!dong && !hc) continue;
+    out.users++;
     const parts = [];
-    if (tr && tr.n) parts.push(`새 거래 ${tr.n}건(최고 ${won(tr.mx)})`);
-    if (ST[cid]) parts.push(`새 이야기 ${ST[cid]}개`);
-    if (QS[cid]) parts.push(`새 질문 ${QS[cid]}개`);
-    if (dv) parts.push(`맞대결 표 ${dv}개`);
+    if (hc) { const h = await env.DB.prepare("SELECT COUNT(*) n, MAX(amt) mx FROM trades WHERE k = ? AND d >= ? AND (dl IS NULL OR dl = 0)").bind(hc, wk).first(); if (h && h.n) parts.push(`${await nmOf(env, hc)} 새 거래 ${h.n}건 · 최고 ${won(h.mx)}`); }
+    const dn = String(dong).replace(/\(.*\)/, "");
+    if (dong) {
+      const I = await dongInfo(dong);
+      if (I.top) parts.push(`${dn} 대장이 ${await nmOf(env, I.top)}${josa2(await nmOf(env, I.top))} 바뀌었어요`);
+      if (I.vox) parts.push(`맞대결 인기 1위 ${await nmOf(env, I.vox)}`);
+      if (I.n && !(hc && parts.length && parts[0].includes("새 거래"))) parts.push(`새 거래 ${I.n}건${I.mk ? ` · 최고 ${await nmOf(env, I.mk)} ${won(I.mx)}` : ""}`);
+    }
     if (!parts.length) continue;
-    const msg = { t: "이번 주 우리 단지 소식", b: parts.join(" · "), u: "/#score-" + cid };
-    for (const uid of H[cid]) if (await once(env, `wk|${tag}|${uid}`)) out.sent += await sendTo(env, uid, msg, origin).catch(() => 0) ? 1 : 0;
+    const msg = { t: `지난주 ${dn || "우리 단지"} 소식`, b: parts.slice(0, 2).join(" · "), u: "/#weekly" };
+    if (await once(env, `wk|${tag}|${r.uid}`)) out.sent += (await sendTo(env, r.uid, msg, origin).catch(() => 0)) ? 1 : 0;
   }
   return out;
 }
+const josa2 = (w) => { const c = String(w || "").charCodeAt(String(w || "").length - 1) - 44032; return c >= 0 && c <= 11171 && c % 28 ? (c % 28 === 8 ? "로" : "으로") : "로"; };
 
 // 청약 알림: 종을 누른 공고(ratings 문서 psw)의 특공·1순위 접수, 당첨 발표를 전날과 당일 아침에 한 번씩
 export async function psNotify(env, origin) {

@@ -1039,6 +1039,122 @@ export async function handleApi({ request, env, params, ctx }) {
       return json(await count(ks));
     }
   }
+  // 뉴스 클릭 수: 사람들이 많이 눌러 본 기사 (한 사람 한 번만 · 주소·제목만 저장)
+  if (route === "nclick") {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS nclick (u TEXT, vid TEXT, g TEXT, t TEXT, s TEXT, at INTEGER, PRIMARY KEY (u, vid))").run();
+    if (method === "POST") {
+      let b = {}; try { b = await request.json(); } catch {}
+      const u = String(b.u || "").slice(0, 500), g = String(b.g || ""), vid = String(b.vid || "").slice(0, 24);
+      if (!/^https?:\/\//.test(u) || !/^[가-힣]{2,4}구$/.test(g) || !/^[A-Za-z0-9_-]{6,24}$/.test(vid)) return json({ ok: 0 }, 400);
+      await env.DB.prepare("INSERT OR IGNORE INTO nclick (u, vid, g, t, s, at) VALUES (?, ?, ?, ?, ?, ?)").bind(u, vid, g, String(b.t || "").slice(0, 200), String(b.s || "").slice(0, 60), Date.now()).run();
+      if (Math.random() < 0.02) await env.DB.prepare("DELETE FROM nclick WHERE at < ?").bind(Date.now() - 60 * 864e5).run();
+      return json({ ok: 1 });
+    }
+    if (method === "GET") {
+      const g = String(url.searchParams.get("g") || ""); if (!/^[가-힣]{2,4}구$/.test(g)) return json({ error: "g" }, 400);
+      const days = Math.min(30, Math.max(1, +url.searchParams.get("d") || 7));
+      const { results } = await env.DB.prepare("SELECT u, MAX(t) t, MAX(s) s, COUNT(*) n FROM nclick WHERE g = ? AND at >= ? GROUP BY u HAVING n >= 2 ORDER BY n DESC LIMIT 5").bind(g, Date.now() - days * 864e5).all();
+      return json({ L: results || [] }, 200, { "cache-control": "public, max-age=600" });
+    }
+    return json({ error: "method" }, 405);
+  }
+  // 주민 체크: 단지마다 장점 문항에 그래요/아니에요 (기기마다 한 번 · 바꾸면 덮어써요)
+  if (route === "lchk") {
+    const QS = ["kid", "quiet", "park", "light", "mgmt", "neigh", "shop", "pet"];
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS lchk (cid TEXT, q TEXT, vid TEXT, v INTEGER, at INTEGER, ip TEXT, PRIMARY KEY (cid, q, vid))").run();
+    if (method === "POST") {
+      let b = {}; try { b = await request.json(); } catch {}
+      const c = String(b.c || ""), q = String(b.q || ""), vid = String(b.vid || ""), v = b.v === 1 ? 1 : b.v === 0 ? 0 : null;
+      if (!/^[A-Za-z0-9_-]{2,30}$/.test(c) || !QS.includes(q) || !/^[a-z0-9]{8,24}$/.test(vid)) return json({ ok: 0 }, 400);
+      if (v == null) await env.DB.prepare("DELETE FROM lchk WHERE cid = ? AND q = ? AND vid = ?").bind(c, q, vid).run();
+      else await env.DB.prepare("INSERT OR REPLACE INTO lchk (cid, q, vid, v, at, ip) VALUES (?, ?, ?, ?, ?, ?)").bind(c, q, vid, v, Date.now(), request.headers.get("cf-connecting-ip") || "").run();
+      return json({ ok: 1 });
+    }
+    if (method === "GET") {
+      // 동네 분위기: 동네 문항만 여러 단지 답을 합쳐요 · 한 기기는 문항마다 가장 최근 답 하나만
+      const cs = String(url.searchParams.get("cs") || "").split(",").filter(x => /^[A-Za-z0-9_-]{2,30}$/.test(x)).slice(0, 90);
+      if (cs.length) {
+        const DQ = ["kid", "light", "shop", "pet"];
+        const { results } = await env.DB.prepare(`SELECT cid, q, vid, v, at FROM lchk WHERE q IN ('kid','light','shop','pet') AND cid IN (${cs.map(() => "?").join(",")}) LIMIT 30000`).bind(...cs).all();
+        const last = {}; for (const r of results || []) { const k = r.vid + "|" + r.q; if (!last[k] || r.at > last[k].at) last[k] = r; }
+        const S = {}, K = new Set(), U = new Set();
+        for (const r of Object.values(last)) { if (!DQ.includes(r.q)) continue; const x = S[r.q] || (S[r.q] = [0, 0]); x[0] += r.v; x[1]++; K.add(r.cid); U.add(r.vid); }
+        return json({ S, k: K.size, u: U.size }, 200, { "cache-control": "public, max-age=300" });
+      }
+      const c = String(url.searchParams.get("c") || ""), vid = String(url.searchParams.get("vid") || "");
+      if (!/^[A-Za-z0-9_-]{2,30}$/.test(c)) return json({ error: "c" }, 400);
+      const { results } = await env.DB.prepare("SELECT q, SUM(v) y, COUNT(*) n FROM lchk WHERE cid = ? GROUP BY q").bind(c).all();
+      const S = {}; for (const r of results || []) S[r.q] = [r.y || 0, r.n];
+      const M = {};
+      if (/^[a-z0-9]{8,24}$/.test(vid)) { const m = await env.DB.prepare("SELECT q, v FROM lchk WHERE cid = ? AND vid = ?").bind(c, vid).all(); for (const r of m.results || []) M[r.q] = r.v; }
+      return json({ S, M }, 200, { "cache-control": "no-store" });
+    }
+    return json({ error: "method" }, 405);
+  }
+  // 동네 대항전: 이번 주(월요일 시작) 동네별 퀴즈 정답 수 · 기기마다 하루 300개까지만 더해요
+  if (route === "qzteam") {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS qzteam (wk TEXT, dong TEXT, gu TEXT, vid TEXT, day TEXT, n INTEGER, at INTEGER, PRIMARY KEY (wk, dong, vid, day))").run();
+    const k = new Date(Date.now() + 9 * 36e5), day = k.toISOString().slice(0, 10), wk = new Date(k.getTime() - ((k.getUTCDay() + 6) % 7) * 864e5).toISOString().slice(0, 10);
+    if (method === "POST") {
+      let b = {}; try { b = await request.json(); } catch {}
+      const d = String(b.d || "").slice(0, 30), g = String(b.g || ""), vid = String(b.vid || ""), n = Math.floor(+b.n || 0);
+      if (!d || !/^[가-힣]{2,4}구$/.test(g) || !/^[a-z0-9]{8,24}$/.test(vid) || n < 1 || n > 60) return json({ ok: 0 }, 400);
+      await env.DB.prepare("INSERT INTO qzteam (wk, dong, gu, vid, day, n, at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (wk, dong, vid, day) DO UPDATE SET n = MIN(300, n + excluded.n), at = excluded.at").bind(wk, d, g, vid, day, n, Date.now()).run();
+      if (Math.random() < 0.02) await env.DB.prepare("DELETE FROM qzteam WHERE at < ?").bind(Date.now() - 70 * 864e5).run();
+      return json({ ok: 1 });
+    }
+    if (method === "GET") {
+      const g = String(url.searchParams.get("g") || ""); if (!/^[가-힣]{2,4}구$/.test(g)) return json({ error: "g" }, 400);
+      const { results } = await env.DB.prepare("SELECT dong d, SUM(n) n, COUNT(DISTINCT vid) p FROM qzteam WHERE wk = ? AND gu = ? GROUP BY dong ORDER BY n DESC").bind(wk, g).all();
+      return json({ wk, L: results || [] }, 200, { "cache-control": "public, max-age=60" });
+    }
+    return json({ error: "method" }, 405);
+  }
+  // 퀴즈 참여 기록: 날짜·이벤트별 횟수와 기기 수만 (개인 정보 없음) · 보기는 운영자만
+  if (route === "qev") {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS qev (day TEXT, e TEXT, vid TEXT, n INTEGER, PRIMARY KEY (day, e, vid))").run();
+    const day = new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 10);
+    if (method === "POST") {
+      let b = {}; try { b = await request.json(); } catch {}
+      const vid = String(b.vid || ""), E = b.E && typeof b.E === "object" ? b.E : {};
+      if (!/^[a-z0-9]{8,24}$/.test(vid)) return json({ ok: 0 }, 400);
+      const OK = ["open", "q", "ok", "d5", "d5done", "share", "team", "map", "h2h", "more", "lrn", "learnopen"];
+      const st = [];
+      for (const [e, v] of Object.entries(E)) { const n = Math.min(500, Math.floor(+v || 0)); if (OK.includes(e) && n > 0) st.push(env.DB.prepare("INSERT INTO qev (day, e, vid, n) VALUES (?, ?, ?, ?) ON CONFLICT (day, e, vid) DO UPDATE SET n = MIN(5000, n + excluded.n)").bind(day, e, vid, n)); }
+      if (st.length) await env.DB.batch(st.slice(0, 10));
+      return json({ ok: 1 });
+    }
+    if (method === "GET") {
+      if (!(await isAdmin(env, request))) return json({ error: "admin" }, 403);
+      const days = Math.min(60, Math.max(1, +url.searchParams.get("d") || 14));
+      const since = new Date(Date.now() + 9 * 36e5 - days * 864e5).toISOString().slice(0, 10);
+      const { results } = await env.DB.prepare("SELECT day, e, COUNT(*) u, SUM(n) n FROM qev WHERE day >= ? GROUP BY day, e ORDER BY day DESC").bind(since).all();
+      // 다음 날 재방문: 어제 퀴즈를 연 기기 중 오늘도 연 비율
+      const { results: R2 } = await env.DB.prepare("SELECT a.day, COUNT(*) u, SUM(CASE WHEN b.vid IS NOT NULL THEN 1 ELSE 0 END) back FROM qev a LEFT JOIN qev b ON b.vid = a.vid AND b.e = 'open' AND b.day = date(a.day, '+1 day') WHERE a.e = 'open' AND a.day >= ? GROUP BY a.day ORDER BY a.day DESC").bind(since).all();
+      return json({ L: results || [], D1: R2 || [] });
+    }
+    return json({ error: "method" }, 405);
+  }
+  // 동네 퀴즈 주간 순위: 로그인 사용자의 이번 주(월요일 시작, 한국 시간) 최고 연속 정답만 저장
+  if (route === "qz") {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS qzs (wk TEXT, dong TEXT, uid TEXT, best INTEGER, lv INTEGER, at INTEGER, PRIMARY KEY (wk, dong, uid))").run();
+    const k = new Date(Date.now() + 9 * 36e5), wk = new Date(k.getTime() - ((k.getUTCDay() + 6) % 7) * 864e5).toISOString().slice(0, 10);
+    if (method === "POST") {
+      const s = await session(env, request); if (!s || s.provider === "guest") return json({ ok: 0 }, 401);
+      let b = {}; try { b = await request.json(); } catch {}
+      const d = String(b.d || "").slice(0, 30), best = Math.floor(+b.best || 0), lv = Math.floor(+b.lv || 0);
+      if (!d || best < 1 || best > 300 || lv < 3 || lv > 99) return json({ ok: 0 }, 400);
+      await env.DB.prepare("INSERT INTO qzs (wk, dong, uid, best, lv, at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (wk, dong, uid) DO UPDATE SET best = MAX(best, excluded.best), lv = excluded.lv, at = CASE WHEN excluded.best > best THEN excluded.at ELSE at END").bind(wk, d, s.uid, best, lv, Date.now()).run();
+      if (Math.random() < 0.02) await env.DB.prepare("DELETE FROM qzs WHERE at < ?").bind(Date.now() - 70 * 864e5).run();
+      return json({ ok: 1 });
+    }
+    if (method === "GET") {
+      const d = String(url.searchParams.get("d") || "").slice(0, 30); if (!d) return json({ error: "d" }, 400);
+      const { results } = await env.DB.prepare("SELECT uid u, best b, lv FROM qzs WHERE wk = ? AND dong = ? ORDER BY best DESC, at ASC LIMIT 10").bind(wk, d).all();
+      return json({ wk, L: results || [] }, 200, { "cache-control": "no-store" });
+    }
+    return json({ error: "method" }, 405);
+  }
   if (route === "tap") {
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS tap (k TEXT, vid TEXT, a TEXT, at INTEGER, ip TEXT, PRIMARY KEY (k, vid))").run();
     try { await env.DB.prepare("ALTER TABLE tap ADD COLUMN r INTEGER DEFAULT 0").run(); } catch {}
