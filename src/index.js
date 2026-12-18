@@ -1,5 +1,5 @@
 // 대장 아파트 Worker: /api/* 는 API, /p/:id 는 의견 받기 링크(카톡 미리보기용 제목을 붙여서), 나머지는 public 폴더의 정적 파일
-import { handleApi, pollMeta, dailyOps } from "./api.js";
+import { handleApi, pollMeta, dailyOps, qdNotify } from "./api.js";
 import { runSync } from "./sync.js";
 import { runKapt } from "./kapt.js";
 import { runPresale } from "./presale.js";
@@ -156,6 +156,9 @@ export default {
     const t = new Date(event.scheduledTime), h = t.getUTCHours(), mi = t.getUTCMinutes();
     // 저녁 9시(한국) 운영 요약 알림 — 12:03 UTC 회차에서 하루 한 번
     if (h === 12 && mi < 10) ctx.waitUntil(dailyOps(env).catch(() => {}));
+    // 오늘의 대장전 알림: 낮 12시(한국) 열림 · 밤 9시 10분대(한국) 연속 기록 지키기 — 켠 사람만
+    if (h === 3 && mi >= 3 && mi < 8) ctx.waitUntil(qdNotify(env, "https://" + (env.CANON || "daejang.app"), "open").catch(() => {}));
+    if (h === 12 && mi >= 13 && mi < 18) ctx.waitUntil(qdNotify(env, "https://" + (env.CANON || "daejang.app"), "eve").catch(() => {}));
     // 학원(나이스): 한 달에 한 번 목록, 주소 좌표는 크론마다 조금씩 — 다 끝나면 아무 일도 안 해요
     ctx.waitUntil(runAca(env).catch(() => {}));
     // 맞대결 역전 알림: 낮 시간(한국 9시~밤 10시) 30분마다

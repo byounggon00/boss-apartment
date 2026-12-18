@@ -1091,6 +1091,49 @@ export async function handleApi({ request, env, params, ctx }) {
     }
     return json({ error: "method" }, 405);
   }
+  // 오늘의 대장전: 같은 동네·같은 날 같은 문제 · 기기마다 한 번만 점수를 남기고, 동네 평균과 분포를 돌려줘요
+  if (route === "qd5") {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS qd5 (day TEXT, dong TEXT, vid TEXT, c INTEGER, at INTEGER, PRIMARY KEY (day, dong, vid))").run();
+    // 구 단위 비교용 열 (예전 표에는 없어서 한 번만 더해요)
+    try { await env.DB.prepare("ALTER TABLE qd5 ADD COLUMN gu TEXT").run(); } catch {}
+    const day = new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 10);
+    const agg = (results) => { const D = [0, 0, 0, 0, 0, 0, 0]; let n = 0, s = 0; for (const r of results || []) { const c = Math.max(0, Math.min(6, +r.c)); D[c] += +r.n; n += +r.n; s += c * +r.n; } return { n, avg: n ? Math.round(s / n * 10) / 10 : 0, D }; };
+    const stat = async (d, g) => {
+      const o = { day, ...agg((await env.DB.prepare("SELECT c, COUNT(*) n FROM qd5 WHERE day = ? AND dong = ? GROUP BY c").bind(day, d).all()).results) };
+      // 동네 사람이 적을 때(10명 미만)는 같은 구 전체도 함께 보내요 · 가짜 숫자는 안 만들어요
+      if (g && o.n < 10) o.gu = { g, ...agg((await env.DB.prepare("SELECT c, COUNT(*) n FROM qd5 WHERE day = ? AND gu = ? GROUP BY c").bind(day, g).all()).results) };
+      return o;
+    };
+    const okG = (g) => /^[가-힣]{2,5}구$/.test(g) ? g : "";
+    if (method === "POST") {
+      let b = {}; try { b = await request.json(); } catch {}
+      const d = String(b.d || "").slice(0, 30), g = okG(String(b.g || "")), vid = String(b.vid || ""), c = Math.floor(+b.c);
+      if (!d || !/^[a-z0-9]{8,24}$/.test(vid) || !(c >= 0 && c <= 6)) return json({ ok: 0 }, 400);
+      await env.DB.prepare("INSERT OR IGNORE INTO qd5 (day, dong, vid, c, at, gu) VALUES (?, ?, ?, ?, ?, ?)").bind(day, d, vid, c, Date.now(), g || null).run();
+      if (Math.random() < 0.02) await env.DB.prepare("DELETE FROM qd5 WHERE at < ?").bind(Date.now() - 40 * 864e5).run();
+      return json({ ok: 1, ...(await stat(d, g)) });
+    }
+    if (method === "GET") {
+      const d = String(url.searchParams.get("d") || "").slice(0, 30); if (!d) return json({ error: "d" }, 400);
+      return json(await stat(d, okG(String(url.searchParams.get("g") || ""))), 200, { "cache-control": "public, max-age=30" });
+    }
+    return json({ error: "method" }, 405);
+  }
+  // 오늘의 대장전 알림 설정: 켠 사람만 · 마지막으로 푼 날과 연속 일수를 함께 적어 두면 밤 알림을 골라 보내요
+  if (route === "qdn") {
+    const ss = await session(env, request); if (!ss || ss.provider === "guest") return json({ error: "login" }, 401);
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS qdn (uid TEXT PRIMARY KEY, \"on\" INTEGER, dong TEXT, last TEXT, st INTEGER, at INTEGER)").run();
+    if (method === "GET") { const r = await env.DB.prepare("SELECT \"on\" AS o, dong, last, st FROM qdn WHERE uid = ?").bind(ss.uid).first(); return json({ on: r ? +r.o : 0, dong: r && r.dong, last: r && r.last, st: r ? +r.st : 0 }, 200, { "cache-control": "no-store" }); }
+    if (method === "POST") {
+      let b = {}; try { b = await request.json(); } catch {}
+      const on = b.on == null ? null : (b.on ? 1 : 0), dong = String(b.d || "").replace(/[<>]/g, "").slice(0, 30), last = /^\d{4}-\d{2}-\d{2}$/.test(b.last || "") ? b.last : null, st = Math.max(0, Math.min(9999, Math.floor(+b.st || 0)));
+      const r = await env.DB.prepare("SELECT \"on\" AS o, dong, last, st FROM qdn WHERE uid = ?").bind(ss.uid).first();
+      await env.DB.prepare("INSERT OR REPLACE INTO qdn (uid, \"on\", dong, last, st, at) VALUES (?, ?, ?, ?, ?, ?)")
+        .bind(ss.uid, on != null ? on : (r ? +r.o : 0), dong || (r && r.dong) || "", last || (r && r.last) || "", last ? st : (r ? +r.st : 0), Date.now()).run();
+      return json({ ok: 1 });
+    }
+    return json({ error: "method" }, 405);
+  }
   // 동네 대항전: 이번 주(월요일 시작) 동네별 퀴즈 정답 수 · 기기마다 하루 300개까지만 더해요
   if (route === "qzteam") {
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS qzteam (wk TEXT, dong TEXT, gu TEXT, vid TEXT, day TEXT, n INTEGER, at INTEGER, PRIMARY KEY (wk, dong, vid, day))").run();
@@ -1619,4 +1662,30 @@ export async function commNotify(env, me, od, nd, origin) {
       await sendTo(env, r.uid, { t: "우리 단지에 질문이 왔어요", b: `"${snip(q.t, 30)}" · 답하면 +10P`, u: "/#score-" + cid }, origin).catch(() => 0);
     }
   }
+}
+
+// 오늘의 대장전 알림 (크론에서 하루 두 번)
+// - open: 낮 12시(한국) · 알림을 켠 사람 중 오늘 아직 안 푼 사람에게 "오늘의 대장전이 열렸어요"
+// - eve:  밤 9시(한국) · 어제까지 2일 이상 이어 왔는데 오늘 아직 안 푼 사람에게만 "오늘 안 풀면 끊겨요"
+// 같은 사람에게 하루 한 번만 (push_log), 한 번에 400명까지
+export async function qdNotify(env, origin, kind) {
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS qdn (uid TEXT PRIMARY KEY, \"on\" INTEGER, dong TEXT, last TEXT, st INTEGER, at INTEGER)").run();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS push_log (k TEXT PRIMARY KEY, at INTEGER)").run();
+  const k = new Date(Date.now() + 9 * 36e5), day = k.toISOString().slice(0, 10), yd = new Date(k.getTime() - 864e5).toISOString().slice(0, 10);
+  const q = kind === "eve"
+    ? env.DB.prepare("SELECT uid, dong, last, st FROM qdn WHERE \"on\" = 1 AND last = ? AND st >= 2 LIMIT 400").bind(yd)
+    : env.DB.prepare("SELECT uid, dong, last, st FROM qdn WHERE \"on\" = 1 AND (last IS NULL OR last <> ?) LIMIT 400").bind(day);
+  const { results } = await q.all();
+  let sent = 0;
+  for (const r of results || []) {
+    const ins = await env.DB.prepare("INSERT OR IGNORE INTO push_log (k, at) VALUES (?, ?)").bind(`qd|${kind}|${r.uid}|${day}`, Date.now()).run();
+    if (!ins.meta || !ins.meta.changes) continue;
+    const dn = String(r.dong || "").replace(/\(.*\)/, ""), u = r.dong ? "/#qd-" + encodeURIComponent(r.dong) : "/#quiz", alive = r.last === yd && +r.st >= 1;
+    const msg = kind === "eve"
+      ? { t: `${+r.st}일 연속 기록이 끊기기 전에`, b: `${dn ? dn + " " : ""}오늘의 대장전 · 풀면 ${+r.st + 1}일째예요`, u }
+      : { t: "오늘의 대장전이 열렸어요", b: alive ? `${dn ? dn + " · " : ""}${+r.st + 1}일째 이어가기` : `${dn ? dn + " · " : ""}오늘의 5문제를 풀어 보세요`, u };
+    sent += (await sendTo(env, r.uid, msg, origin).catch(() => 0)) ? 1 : 0;
+  }
+  if (Math.random() < 0.1) await env.DB.prepare("DELETE FROM push_log WHERE k LIKE 'qd|%' AND at < ?").bind(Date.now() - 7 * 864e5).run();
+  return { n: (results || []).length, sent };
 }
