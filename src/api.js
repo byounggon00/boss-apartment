@@ -1135,6 +1135,15 @@ export async function handleApi({ request, env, params, ctx }) {
     }
     return json({ error: "method" }, 405);
   }
+  // 내 퀴즈 진행(정복 지도·부동산 기초·경험치): 로그인한 사람만 계정에 저장 · 본인만 읽어요
+  if (route === "prog") {
+    const ss = await session(env, request); if (!ss || ss.provider === "guest") return json({ error: "login" }, 401);
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS prog (uid TEXT PRIMARY KEY, data TEXT, at INTEGER)").run();
+    if (method === "GET") { const r = await env.DB.prepare("SELECT data FROM prog WHERE uid = ?").bind(ss.uid).first(); let d = {}; try { d = JSON.parse((r && r.data) || "{}"); } catch {} return json({ d }, 200, { "cache-control": "no-store" }); }
+    if (method === "POST") { const t = await request.text(); if (t.length > 80000) return json({ ok: 0 }, 413); let b; try { b = JSON.parse(t); } catch { return json({ ok: 0 }, 400); } if (!b || typeof b.d !== "object") return json({ ok: 0 }, 400);
+      await env.DB.prepare("INSERT OR REPLACE INTO prog (uid, data, at) VALUES (?, ?, ?)").bind(ss.uid, JSON.stringify(b.d), Date.now()).run(); return json({ ok: 1 }); }
+    return json({ error: "method" }, 405);
+  }
   // 동네 퀴즈 주간 순위: 로그인 사용자의 이번 주(월요일 시작, 한국 시간) 최고 연속 정답만 저장
   if (route === "qz") {
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS qzs (wk TEXT, dong TEXT, uid TEXT, best INTEGER, lv INTEGER, at INTEGER, PRIMARY KEY (wk, dong, uid))").run();
