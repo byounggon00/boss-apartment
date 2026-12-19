@@ -1201,6 +1201,12 @@ export async function handleApi({ request, env, params, ctx }) {
       return json({ ok: 1 });
     }
     if (method === "GET") {
+      // 구 순위: ds=동1,동2,… (같은 구의 동 목록) · 한 사람은 가장 높은 기록 하나만
+      const ds = String(url.searchParams.get("ds") || "").split(",").map((x) => x.trim().slice(0, 30)).filter(Boolean).slice(0, 60);
+      if (ds.length) {
+        const { results } = await env.DB.prepare(`SELECT uid u, MAX(best) b, MAX(lv) lv, dong d FROM qzs WHERE wk = ? AND dong IN (${ds.map(() => "?").join(",")}) GROUP BY uid ORDER BY b DESC, MIN(at) ASC LIMIT 20`).bind(wk, ...ds).all();
+        return json({ wk, L: results || [] }, 200, { "cache-control": "no-store" });
+      }
       const d = String(url.searchParams.get("d") || "").slice(0, 30); if (!d) return json({ error: "d" }, 400);
       const { results } = await env.DB.prepare("SELECT uid u, best b, lv FROM qzs WHERE wk = ? AND dong = ? ORDER BY best DESC, at ASC LIMIT 10").bind(wk, d).all();
       return json({ wk, L: results || [] }, 200, { "cache-control": "no-store" });
