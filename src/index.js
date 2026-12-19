@@ -131,6 +131,28 @@ export default {
         .on('meta[property="og:url"]', set(url.href))
         .transform(new Response(page.body, { status: 200, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } }));
     }
+    // /z/연속/동네[/닉네임] : 대장전 기록 공유 링크 → 카톡 미리보기에 기록이 보이고, 앱은 도전장(#qc-)으로 열려요
+    const zm = url.pathname.match(/^\/z\/(\d{1,3})\/([^/]{1,200})(?:\/([^/]{1,200}))?\/?$/);
+    if (zm) {
+      const page = await env.ASSETS.fetch(new Request(url.origin + "/", request));
+      let dong = "", nick = "";
+      try { dong = decodeURIComponent(zm[2]); nick = zm[3] ? decodeURIComponent(zm[3]) : ""; } catch { return page; }
+      const n = +zm[1], dn = dong.replace(/\(.*\)/, "").replace(/[<>"&]/g, ""), nk = nick.replace(/[<>"&]/g, "").slice(0, 16);
+      const title = n > 0 ? `${nk ? nk + "님은 " : ""}${dn} 문제 ${n}연속 정답` : `${dn} 대장전 · 우리 동네 얼마나 알아요?`;
+      const desc = n > 0 ? `${n + 1}연속이면 기록을 넘어요 · 동네 문제 맞히기 대장전` : "동네 문제 맞히고 연속 기록 세우기 · 대장전";
+      const img = `${url.origin}/og-quiz.png?v=20261219a`, qe = (x) => encodeURIComponent(x).replace(/[!'()*~_.]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase()), h = n > 0 ? `qc-${n}_${qe(dong)}_${qe(nick)}` : `qd-${encodeURIComponent(dong)}`;
+      const set = (v) => ({ element: (e) => e.setAttribute("content", v) });
+      return new HTMLRewriter()
+        .on("head", { element: (e) => e.prepend(`<script>history.replaceState(null,"","/#${h}")</script>`, { html: true }) })
+        .on("title", { element: (e) => e.setInnerContent(title) })
+        .on('meta[property="og:title"]', set(title))
+        .on('meta[property="og:description"]', set(desc))
+        .on('meta[name="description"]', set(desc))
+        .on('meta[property="og:image"]', set(img))
+        .on('meta[name="twitter:image"]', set(img))
+        .on('meta[property="og:url"]', set(url.href))
+        .transform(new Response(page.body, { status: 200, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } }));
+    }
     // /c/단지 : 단지 공유 링크. 카톡 미리보기에 단지 이름이 보이게
     const cm = url.pathname.match(/^\/c\/([A-Za-z0-9]+)\/?$/);
     if (cm) {
