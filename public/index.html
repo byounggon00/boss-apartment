@@ -1385,7 +1385,7 @@ function lckSet(c,q,val,pop){const D=lckLoad(c);if(pop){S.lcPopDone=1;S.lcThx=c}
   if(val>=0||(prev!=null&&prev>=0))fetch("/api/lchk",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({c,q,v:val>=0?val:null,vid:VID})}).catch(()=>{});
   if(D.S&&!DEMO()){const r=D.S[q]||[0,0],pv=prev!=null&&prev>=0;D.S[q]=[r[0]-(pv?prev:0)+(val>=0?val:0),r[1]-(pv?1:0)+(val>=0?1:0)]}if(LCDQ.includes(q)&&CID[c])delete LCKD[CID[c].dong];render()}
 // 막대: 끄는 동안은 색만 바뀌고, 손을 떼면 저장 (처음 그대로 '보통'을 누른 경우도 저장)
-(()=>{const val=t=>(+t.value-1)/6,paint=t=>{t.style.setProperty("--p",Math.round(val(t)*100)+"%");t.classList.remove("unset")},commit=t=>{if(t.dataset.done==="1")return;t.dataset.done="1";const [c,q]=t.dataset.lsl.split("|");lckSet(c,q,val(t),t.dataset.lcp)};
+(()=>{const val=t=>(+t.value-+t.min)/(+t.max-+t.min),paint=t=>{t.style.setProperty("--p",Math.round(val(t)*100)+"%");t.classList.remove("unset")},commit=t=>{if(t.dataset.done==="1")return;t.dataset.done="1";if(t.dataset.rsl){S.draft[t.dataset.rsl]=+t.value;S.msg="";const y=scrollY;render();scrollTo(0,y);return}const [c,q]=t.dataset.lsl.split("|");lckSet(c,q,val(t),t.dataset.lcp)};
   document.addEventListener("input",e=>{const t=e.target;if(t.classList&&t.classList.contains("lslr"))paint(t)});
   document.addEventListener("change",e=>{const t=e.target;if(t.classList&&t.classList.contains("lslr"))commit(t)});
   document.addEventListener("pointerup",e=>{const t=e.target;if(t.classList&&t.classList.contains("lslr")&&t.classList.contains("unset"))setTimeout(()=>{if(t.isConnected&&t.dataset.done!=="1"){paint(t);commit(t)}},60)},true)})();
@@ -3496,7 +3496,8 @@ function vRate(A){
   <div class="pad" style="margin-top:22px"><div style="border-top:1px solid var(--line);padding-top:18px;font-weight:700">거주 형태</div><div class="two" style="margin-top:10px">${[["own","소유 · 실거주"],["rent","전세 · 월세"]].map(([k,l])=>`<button class="opt ch" data-ten="${k}" aria-pressed="${dr.tenure===k}" style="min-height:44px;font-size:15px">${l}</button>`).join("")}</div>
     <div class="xs" style="margin-top:8px">세입자 평가는 '세입자 만족' 순위에 따로 모여요.</div></div>
   <div class="pad" style="margin-top:20px"><div style="font-weight:700;margin-bottom:8px">살아 보니 어떤가요 <span class="xs" style="font-weight:500">${done}/3</span></div><div style="border:1px solid var(--line);border-radius:14px;background:var(--card);overflow:hidden">${RQ3.map(([k,n,h],i)=>{const v=dr[k],col={s:"var(--cs)",t:"var(--ct)",d:"var(--cd)"}[k];return `<div style="padding:14px 14px 12px;${i?"border-top:1px solid var(--line)":""}"><div style="display:flex;justify-content:space-between;align-items:baseline"><div style="font-weight:700;font-size:17px;display:flex;align-items:center;gap:8px"><i style="width:4px;height:15px;border-radius:2px;background:${col}"></i>${n}</div><div class="num xs" style="font-weight:700;color:var(--ink2)">${v?v+"점 · "+WORD[v]:""}</div></div><div class="s" style="margin-top:2px">${h}</div>
-    <div class="five">${[1,2,3,4,5].map(x=>`<button class="ch" data-r="${k}" data-v="${x}" aria-pressed="${v===x}" aria-label="${n} ${x}점">${x}</button>`).join("")}</div>
+    <div style="margin-top:12px"><input type="range" class="lslr${v?"":" unset"}" min="1" max="5" step="1" value="${v||3}" data-rsl="${k}" style="--p:${v?(v-1)*25:50}%" aria-label="${n} 점수">
+      <div aria-hidden="true" style="position:relative;height:18px;margin-top:2px">${[1,2,3,4,5].map(x=>`<span class="num" style="position:absolute;left:calc(13px + (100% - 26px) * ${(x-1)/4});transform:translateX(-50%);font-size:13px;font-weight:${v===x?900:700};color:${v===x?"var(--or2)":"var(--mute)"}">${x}</span>`).join("")}</div></div>
     ${dr.cid&&v?(()=>{const Q=TQ.filter(q=>q[5]===k);if(!Q.length)return "";const na=Q.filter(q=>(TAPC[`tq:${dr.cid}:${q[0]}`]||{}).mine).length,op=!!(S.rqOpen&&S.rqOpen[k]);
       // 세부 질문은 접어 두고, 원하는 사람만 펼쳐요
       return `<button data-act="rqopen" data-k="${k}" style="display:flex;align-items:center;justify-content:space-between;width:100%;margin-top:10px;padding:8px 2px 2px;border:0;background:none;color:var(--ink2);font-size:13.5px;font-weight:700"><span>${na?`자세히 · <b class="num" style="color:var(--ink)">${na}</b>개 답함`:"자세히 남기기 <span style=\"font-weight:500;color:var(--mute)\">· 선택</span>"}</span><span style="color:var(--mute)">${op?"접기 ▴":"›"}</span></button>${op?`<div style="margin-top:6px;padding:2px 10px 8px;border-radius:10px;background:var(--panel)">${Q.map(q=>tqMini(dr.cid,q)).join("")}</div>`:""}`})():""}</div>`}).join("")}</div></div>
@@ -5185,7 +5186,7 @@ function qzTeamCard(){const g=(C.find(c=>c.dong===S.dong)||{}).gu,L0=qtLoad(g);i
 const QEV={};let QET=null;function qe(e,n){QEV[e]=(QEV[e]||0)+(n||1);clearTimeout(QET);QET=setTimeout(qeFlush,8000)}
 function qeFlush(){if(!Object.keys(QEV).length)return;const body=JSON.stringify({vid:VID,E:{...QEV}});for(const k in QEV)delete QEV[k];try{if(navigator.sendBeacon)navigator.sendBeacon("/api/qev",new Blob([body],{type:"application/json"}));else fetch("/api/qev",{method:"POST",headers:{"content-type":"application/json"},body,keepalive:true})}catch(e){}}
 document.addEventListener("visibilitychange",()=>{if(document.hidden){qeFlush();qtFlush()}});
-function qzMap(Z,done,win){const A=CID[Z.q.a],B=CID[Z.q.b],W=320,H=184,pad=24;
+function qzMap(Z,done,win){const A=CID[Z.q.a],B=CID[Z.q.b],W=320,H=232,pad=24;
   const P0=[[A.lat,A.lng],[B.lat,B.lng]];let la0=Math.min(...P0.map(p=>p[0])),la1=Math.max(...P0.map(p=>p[0])),ln0=Math.min(...P0.map(p=>p[1])),ln1=Math.max(...P0.map(p=>p[1]));
   // 두 핀 주변을 넉넉히(최소 1.4km × 0.9km) 보여 줘요
   const cy=(la0+la1)/2,cx=(ln0+ln1)/2;let hk=Math.max((ln1-ln0)*88.2+0.8,1.4),vk=Math.max((la1-la0)*111+0.6,0.9);if(hk/vk>W/H)vk=hk*H/W;else hk=vk*W/H;
@@ -5570,7 +5571,7 @@ function vLrNote(){const st=lrStat(),t=S.wnt==="ov"?"ov":"wr",L=(t==="ov"?st.ov:
     <div class="xs" style="margin-top:12px;text-align:center">다시 풀어 두 번 연속 맞히면 극복한 문제로 옮겨져요</div>
   </div>`}
 function vLrUnitNote(u){const U=LRU.find(x=>x[0]===u),O=S.lrop||[];return lrTop(U[1]+" 개념 노트")+`<div class="pad" style="margin-top:10px"><div style="border:1px solid var(--line);border-radius:16px;background:var(--card);overflow:hidden">${lrUnit(u).map(([,i],k)=>lrCard(i,O.includes(i),"Q"+(k+1))).join("").replace('border-top:1px solid var(--line)','border-top:0')}</div></div>`}
-function vLearn(){if(S.lu==="_wn")return vLrNote();if(S.lu&&S.lu.startsWith("_nt:"))return vLrUnitNote(S.lu.slice(4));const o=lrGet(),top=`<div class="top"><button class="back" data-back aria-label="뒤로">${ic("back",18)}</button><div class="brand">부동산 기초</div><span style="width:40px"></span></div>`;
+function vLearn(){if(S.lu&&!(history.state&&history.state.lu))try{history.pushState({lu:1},"",location.href)}catch(_){}if(S.lu==="_wn")return vLrNote();if(S.lu&&S.lu.startsWith("_nt:"))return vLrUnitNote(S.lu.slice(4));const o=lrGet(),top=S.lu?lrTop(""):`<div class="top"><button class="back" data-back aria-label="뒤로">${ic("back",18)}</button><div class="brand">부동산 기초</div><span style="width:40px"></span></div>`;
   if(S.lu==="_rv"){if(S.lrq==null)S.lrq=lrDue();const Q=S.lrq;const okv=(i,W,d)=>S.lrall?!(S.lrseen||[]).includes(i):W[i]&&W[i].due<=d;let cur=S.lcur;if(cur==null||!Q.includes(cur)){const W=lrRv(),d=lrDay();cur=Q.find(i=>okv(i,W,d));S.lcur=cur??null;S.lans=null}
     const W=lrRv(),d=lrDay(),left=Q.filter(i=>okv(i,W,d)).length,fin=Q.length-left,dn=fin+(S.lans==null&&cur!=null?1:0);
     const head=`<div style="padding:4px 2px 0"><div style="display:flex;justify-content:space-between;align-items:center"><span style="display:inline-flex;align-items:center;gap:7px;color:var(--ink2)">${ic("trend",15,2.2)}<b style="font-size:14.5px;color:var(--ink)">${S.lrall?"오답 다시 풀기":"오늘의 복습"}</b></span><span class="num xs"><b style="color:var(--ink);font-size:14px">${Math.min(dn,Q.length)}</b> / ${Q.length}</span></div><div style="height:5px;margin-top:10px;border-radius:3px;background:var(--panel);overflow:hidden"><i style="display:block;height:100%;width:${Q.length?Math.round(fin/Q.length*100):0}%;background:var(--or)"></i></div></div>`;
@@ -5982,6 +5983,8 @@ function go(scr,push=true){if(scr==="quiz"&&S.screen!=="quiz"){qe("open");S.qmod
   render();window.scrollTo(0,back?SCY.home:0);if(back)requestAnimationFrame(()=>window.scrollTo(0,SCY.home));
 }
 const pollStale=()=>{for(const k in (S.pollc||{}))if(S.pollc[k])S.pollc[k].t=0;PL.at=0};
+// 부동산 기초 단원 안에서 휴대폰 뒤로가기 → 단원 목록으로
+window.addEventListener("popstate",()=>{if(S.screen==="learn"&&S.lu&&!(history.state&&history.state.lu)){S.lu=null;S.lrall=0;S.lrseen=null;S.lstep=null;S.lcur=null;S.lans=null;render();scrollTo(0,0)}});
 window.addEventListener("hashchange",()=>{const h=location.hash.slice(1);if(VALID.test(h)&&h!==S.screen){S.screen=h;ov="";if(/^(duel|poll)-/.test(h))pollStale();render()}});
 // 카톡으로 보내고 돌아오면 받은 답을 새로 불러와요
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&/^(duel|poll)-|^duels$/.test(S.screen||"")){pollStale();render()}});
@@ -6313,8 +6316,8 @@ document.addEventListener("click",async e=>{
   if(ds.dsort){S.dsort=ds.dsort;S.dmore=3;const y=scrollY;render();scrollTo(0,y);return}
   if(ds.lcshare){const c=CID[ds.lcshare];if(c){const n=lckMax(LCK[c.id]);shareOut(SHO+"/c/"+c.id,n<LCMIN?`우리 ${nmCore(c.name)} 주민 체크 ${n}/${LCMIN}명! ${LCMIN-n}명만 더 모이면 우리 단지 장점이 공개돼요`:`우리 ${nmCore(c.name)} 주민들이 꼽은 장점 보러 와요`,"대장 아파트 주민 체크")}return}
   if(ds.act==="qmz"){const sv=document.getElementById("qmsvg");if(ds.z==="reset"){S.qmv=null;qmSet(QHEX.B.slice())}else if(sv){const r=sv.getBoundingClientRect();qmZoomAt(ds.z==="in"?1.6:1/1.6,r.left+r.width/2,r.top+r.height/2)}return}
-  if(ds.lu){S.lu=ds.lu;S.lcur=null;S.lans=null;S.lrq=null;S.lstep=null;S.lrall=0;S.lrseen=null;render();scrollTo(0,0);return}
-  if(ds.lra&&S.lans==null){const [i,k]=ds.lra.split("|").map(Number),o=lrGet();S.lans=k;lrMark(i,k===0,S.lu==="_rv");if(k===0){if(o[i]!==1){o[i]=1;qzAdd(1)}qe("ok")}else if(o[i]!==1)o[i]=0;lrSet(o);qe("lrn");render();qzReveal();return}
+  if(ds.lu){if(!(history.state&&history.state.lu))try{history.pushState({lu:1},"",location.href)}catch(_){}S.lu=ds.lu;S.lcur=null;S.lans=null;S.lrq=null;S.lstep=null;S.lrall=0;S.lrseen=null;render();scrollTo(0,0);return}
+  if(ds.lra&&S.lans==null){const [i,k]=ds.lra.split("|").map(Number),o=lrGet();S.lans=k;lrMark(i,k===0,S.lu==="_rv");if(k===0){if(o[i]!==1){o[i]=1;qzAdd(1)}qe("ok")}else if(o[i]!==1)o[i]=0;lrSet(o);qe("lrn");render();setTimeout(()=>{const b=document.querySelector('[data-act="lrnext"],[data-act="lrstep"]');if(!b)return;const ex=b.previousElementSibling||b,r=ex.getBoundingClientRect(),lim=innerHeight-76-b.offsetHeight-28;if(r.bottom>lim)scrollBy({top:r.bottom-lim,behavior:"smooth"})},80);return}
   if(ds.act==="lrnext"&&S.lu==="_rv"){const W=lrRv(),d=lrDay();if(S.lrall){S.lrseen=[...(S.lrseen||[]),S.lcur]}const nx=(S.lrq||[]).find(i=>i!==S.lcur&&(S.lrall?!S.lrseen.includes(i):W[i]&&W[i].due<=d));S.lcur=nx??null;S.lans=null;render();scrollTo(0,0);return}
   if(ds.act==="lrstep"){S.lstep++;S.lcur=null;S.lans=null;render();scrollTo(0,0);return}
   if(ds.act==="lrwnt"){S.wnt=ds.k;S.lrop=[];render();return}
@@ -6323,7 +6326,7 @@ document.addEventListener("click",async e=>{
   if(ds.act==="lrwn"){S.lu="_wn";S.wnt="wr";S.lrop=[];S.lrall=0;S.lrseen=null;render();scrollTo(0,0);return}
   if(ds.act==="lrnt"){S.lu="_nt:"+ds.u;S.lrop=[];render();scrollTo(0,0);return}
   if(ds.act==="lrall"){S.lu="_rv";S.lrall=1;S.lrseen=[];S.lrq=lrStat().wr.slice().reverse();S.lcur=null;S.lans=null;render();scrollTo(0,0);return}
-  if(ds.act==="lrback0"){S.lu=null;S.lrall=0;S.lrseen=null;S.lstep=null;render();scrollTo(0,0);return}
+  if(ds.act==="lrback0"){if(history.state&&history.state.lu){history.back();return}S.lu=null;S.lrall=0;S.lrseen=null;S.lstep=null;render();scrollTo(0,0);return}
   if(ds.act==="lrnext"){const o=lrGet(),L=lrChunks(S.lu)[S.lstep||0],nx=L.find(([,i])=>o[i]!==1&&i!==S.lcur)||L.find(([,i])=>o[i]!==1);S.lcur=nx?nx[1]:null;S.lans=null;render();scrollTo(0,0);return}
   if(ds.act==="lrreset"){const o=lrGet();lrUnit(S.lu).forEach(([,i])=>delete o[i]);lrSet(o);S.lcur=null;S.lstep=0;S.lans=null;render();return}
   if(ds.act==="lrback"){const nu=S.lu==="_rv"?null:lrNext(lrGet());S.lu=nu?nu[0]:null;S.lrq=null;S.lrall=0;S.lrseen=null;S.lstep=null;S.lcur=null;S.lans=null;render();scrollTo(0,0);return}
