@@ -1230,7 +1230,7 @@ export async function handleApi({ request, env, params, ctx }) {
       if (id) { if (!/^[a-f0-9]{8}$/.test(id)) return json({ error: "id" }, 400); const r = await get(id); if (!r) return json({ error: "none" }, 404); return json(pub(r, vid), 200, { "cache-control": "no-store" }); }
       const L = ids.split(",").filter((x) => /^[a-f0-9]{8}$/.test(x)).slice(0, 10); if (!L.length || !vid) return json({ L: [] });
       const { results } = await env.DB.prepare(`SELECT id, d, a_vid, a_nick, a_sc, b_nick, b_sc FROM vs WHERE (a_vid = ? OR b_vid = ?) AND id IN (${L.map(() => "?").join(",")})`).bind(vid, vid, ...L).all();
-      return json({ L: (results || []).map((x) => { const m = x.a_vid === vid ? "a" : "b", open = x.a_sc != null && x.b_sc != null; return { id: x.id, d: x.d, mine: m, open, op: m === "a" ? x.b_nick || "" : x.a_nick || "", my: open ? (m === "a" ? x.a_sc : x.b_sc) : null, ops: open ? (m === "a" ? x.b_sc : x.a_sc) : null }; }) }, 200, { "cache-control": "no-store" });
+      return json({ L: (results || []).map((x) => { const m = x.a_vid === vid ? "a" : "b", open = x.a_sc != null && x.b_sc != null; return { id: x.id, d: x.d, mine: m, open, myd: (m === "a" ? x.a_sc : x.b_sc) != null, opd: (m === "a" ? x.b_sc : x.a_sc) != null, op: m === "a" ? x.b_nick || "" : x.a_nick || "", my: open ? (m === "a" ? x.a_sc : x.b_sc) : null, ops: open ? (m === "a" ? x.b_sc : x.a_sc) : null }; }) }, 200, { "cache-control": "no-store" });
     }
     if (method === "POST") {
       let b = {}; try { b = await request.json(); } catch {}
@@ -1252,6 +1252,8 @@ export async function handleApi({ request, env, params, ctx }) {
       // 도전 받기: 먼저 받은 한 사람만(1:1)
       if (b.join) {
         if (r.a_vid !== vid && !r.b_vid) { await env.DB.prepare("UPDATE vs SET b_vid = ?, b_uid = ?, b_nick = ?, bt = ? WHERE id = ? AND b_vid IS NULL").bind(vid, uid, nick, Date.now(), id).run(); r = await get(id); }
+        // 도전을 받으면 보낸 사람에게 한 번 알려요
+        if (r.b_vid === vid && r.bt && Date.now() - r.bt < 5000 && r.a_uid) { const job = sendTo(env, r.a_uid, { t: `${nick || "친구"}님이 도전을 받았어요`, b: `${String(r.d || "").replace(/\(.*\)/, "")} 문제 10개 · 둘 다 풀면 점수가 공개돼요`, u: `/#vs-${id}` }, url.origin).catch(() => 0); if (ctx && ctx.waitUntil) ctx.waitUntil(job); }
         if (r.a_vid !== vid && r.b_vid !== vid) return json({ error: "taken" }, 409);
         return json(pub(r, vid));
       }
@@ -1260,8 +1262,18 @@ export async function handleApi({ request, env, params, ctx }) {
       if (!(sc >= 0 && sc <= 10) || !(ms >= 0 && ms < 36e5) || !okRes(b.res, sc)) return json({ error: "bad" }, 400);
       const k = r.a_vid === vid ? "a" : r.b_vid === vid ? "b" : "";
       if (!k) return json({ error: "taken" }, 409);
-      if (r[k + "_sc"] == null) await env.DB.prepare(`UPDATE vs SET ${k}_sc = ?, ${k}_ms = ?, ${k}_res = ?${k === "b" ? ", b_nick = ?" : ""} WHERE id = ? AND ${k}_sc IS NULL`).bind(...(k === "b" ? [sc, ms, JSON.stringify(b.res), nick, id] : [sc, ms, JSON.stringify(b.res), id])).run();
-      return json(pub(await get(id), vid));
+      const first = r[k + "_sc"] == null;
+      if (first) await env.DB.prepare(`UPDATE vs SET ${k}_sc = ?, ${k}_ms = ?, ${k}_res = ?, ${k}_uid = COALESCE(${k}_uid, ?)${k === "b" ? ", b_nick = ?" : ""} WHERE id = ? AND ${k}_sc IS NULL`).bind(...(k === "b" ? [sc, ms, JSON.stringify(b.res), uid, nick, id] : [sc, ms, JSON.stringify(b.res), uid, id])).run();
+      const r2 = await get(id);
+      // 상대에게 알림(알림을 켠 로그인 사용자만): 상대도 끝냈으면 결과 공개, 아니면 '내 차례'
+      const o = k === "a" ? "b" : "a", ou = r2[o + "_uid"];
+      if (first && ou && r2[o + "_vid"]) {
+        const nk = (k === "a" ? r2.a_nick : r2.b_nick) || "친구", dn = String(r2.d || "").replace(/\(.*\)/, ""), done = r2[o + "_sc"] != null;
+        const msg = done ? { t: "1:1 대결 결과가 나왔어요", b: `${nk}님과 ${dn} 대결 · 누가 이겼을까요?`, u: `/#vs-${id}` } : { t: `${nk}님이 대결 문제를 다 풀었어요`, b: `${dn} 문제 10개 · 이제 내 차례예요`, u: `/#vs-${id}` };
+        const job = sendTo(env, ou, msg, url.origin).catch(() => 0);
+        if (ctx && ctx.waitUntil) ctx.waitUntil(job); else await job;
+      }
+      return json(pub(r2, vid));
     }
     return json({ error: "method" }, 405);
   }
