@@ -1221,6 +1221,7 @@ export async function handleApi({ request, env, params, ctx }) {
   // 1:1 대결: 도전장(같은 10문제)을 먼저 만들어 보내고, 두 사람이 각자 풀어요 · 둘 다 끝나야 점수를 공개해요 · 로그인 없이 기기 id(vid)로
   if (route === "vs") {
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS vs (id TEXT PRIMARY KEY, d TEXT, qs TEXT, a_vid TEXT, a_uid TEXT, a_nick TEXT, a_sc INTEGER, a_ms INTEGER, a_res TEXT, b_vid TEXT, b_uid TEXT, b_nick TEXT, b_sc INTEGER, b_ms INTEGER, b_res TEXT, at INTEGER, bt INTEGER, ip TEXT)").run();
+    try { await env.DB.prepare("ALTER TABLE vs ADD COLUMN p TEXT").run(); } catch {}
     const side = (r, k, show) => { const done = r[k + "_sc"] != null; return { nick: r[k + "_nick"] || "", done, ...(done && show ? { sc: r[k + "_sc"], ms: r[k + "_ms"], res: JSON.parse(r[k + "_res"] || "[]") } : {}) }; };
     const pub = (r, vid) => { if (!r) return r; const mine = vid && vid === r.a_vid ? "a" : vid && vid === r.b_vid ? "b" : "", open = r.a_sc != null && r.b_sc != null; return { id: r.id, d: r.d, qs: JSON.parse(r.qs || "[]"), mine, open, a: side(r, "a", open || mine === "a"), b: r.b_vid ? side(r, "b", open || mine === "b") : null, at: r.at }; };
     const okRes = (res, sc) => Array.isArray(res) && res.length === 10 && res.every((x) => x === 0 || x === 1) && res.reduce((a, x) => a + x, 0) === sc;
@@ -1237,6 +1238,17 @@ export async function handleApi({ request, env, params, ctx }) {
       const vid = String(b.vid || "").slice(0, 40), nick = String(b.nick || "").replace(/[<>"&]/g, "").slice(0, 16), ip = request.headers.get("cf-connecting-ip") || "";
       if (!vid) return json({ error: "bad" }, 400);
       const s = await session(env, request), uid = s ? s.uid : null;
+      // 같은 문제로 다른 친구에게도: 내 쪽 기록(있으면)을 그대로 쓰는 새 1:1 도전장 · 묶음은 처음 도전장(p)으로 이어요
+      if (b.from) {
+        const f = String(b.from); if (!/^[a-f0-9]{8}$/.test(f)) return json({ error: "id" }, 400);
+        const r = await get(f); if (!r) return json({ error: "none" }, 404);
+        const k = r.a_vid === vid ? "a" : r.b_vid === vid ? "b" : ""; if (!k) return json({ error: "taken" }, 409);
+        const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM vs WHERE (ip = ? OR a_vid = ?) AND at > ?").bind(ip, vid, Date.now() - 864e5).first();
+        if (n && n.n >= 40) return json({ error: "daily limit" }, 429);
+        const id = rid(4);
+        await env.DB.prepare("INSERT INTO vs (id, d, qs, a_vid, a_uid, a_nick, a_sc, a_ms, a_res, at, ip, p) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(id, r.d, r.qs, vid, uid || r[k + "_uid"], nick || r[k + "_nick"] || "", r[k + "_sc"], r[k + "_ms"], r[k + "_res"], Date.now(), ip, r.p || r.id).run();
+        return json({ ok: 1, id });
+      }
       // 도전장 만들기(문제만)
       if (!b.id) {
         const d = String(b.d || "").slice(0, 30), qs = JSON.stringify(b.qs || []);
@@ -1264,6 +1276,11 @@ export async function handleApi({ request, env, params, ctx }) {
       if (!k) return json({ error: "taken" }, 409);
       const first = r[k + "_sc"] == null;
       if (first) await env.DB.prepare(`UPDATE vs SET ${k}_sc = ?, ${k}_ms = ?, ${k}_res = ?, ${k}_uid = COALESCE(${k}_uid, ?)${k === "b" ? ", b_nick = ?" : ""} WHERE id = ? AND ${k}_sc IS NULL`).bind(...(k === "b" ? [sc, ms, JSON.stringify(b.res), uid, nick, id] : [sc, ms, JSON.stringify(b.res), uid, id])).run();
+      // 같은 묶음에서 내가 보낸 다른 도전장에도 이 기록을 채워요(다시 풀 필요 없게)
+      const extra = [];
+      if (first) { const root = r.p || r.id; const { results: SIB } = await env.DB.prepare("SELECT id, b_uid, b_sc, b_vid FROM vs WHERE (id = ? OR p = ?) AND id <> ? AND a_vid = ? AND a_sc IS NULL").bind(root, root, id, vid).all();
+        for (const x of SIB || []) { await env.DB.prepare("UPDATE vs SET a_sc = ?, a_ms = ?, a_res = ? WHERE id = ? AND a_sc IS NULL").bind(sc, ms, JSON.stringify(b.res), x.id).run(); if (x.b_uid && x.b_vid) extra.push([x.id, x.b_uid, x.b_sc != null]); } }
+      for (const [xid, xu, dn2] of extra) { const nk = (k === "a" ? r.a_nick : r.b_nick) || nick || "친구", job = sendTo(env, xu, dn2 ? { t: "1:1 대결 결과가 나왔어요", b: `${nk}님과의 대결 · 누가 이겼을까요?`, u: `/#vs-${xid}` } : { t: `${nk}님이 대결 문제를 다 풀었어요`, b: "문제 10개 · 이제 내 차례예요", u: `/#vs-${xid}` }, url.origin).catch(() => 0); if (ctx && ctx.waitUntil) ctx.waitUntil(job); }
       const r2 = await get(id);
       // 상대에게 알림(알림을 켠 로그인 사용자만): 상대도 끝냈으면 결과 공개, 아니면 '내 차례'
       const o = k === "a" ? "b" : "a", ou = r2[o + "_uid"];
