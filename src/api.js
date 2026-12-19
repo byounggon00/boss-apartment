@@ -1688,8 +1688,8 @@ export async function qdNotify(env, origin, kind) {
     if (!ins.meta || !ins.meta.changes) continue;
     const dn = String(r.dong || "").replace(/\(.*\)/, ""), u = r.dong ? "/#qd-" + encodeURIComponent(r.dong) : "/#quiz", alive = r.last === yd && +r.st >= 1;
     const msg = kind === "eve"
-      ? { t: `${+r.st}일 연속 기록이 끊기기 전에`, b: `${dn ? dn + " " : ""}오늘의 대장전 · 풀면 ${+r.st + 1}일째예요`, u }
-      : { t: "오늘의 대장전이 열렸어요", b: alive ? `${dn ? dn + " · " : ""}${+r.st + 1}일째 이어가기` : `${dn ? dn + " · " : ""}오늘의 5문제를 풀어 보세요`, u };
+      ? { t: `${+r.st}일 연속 기록이 끊기기 전에`, b: `${dn ? dn + " " : ""}대장전 · 한 문제만 풀어도 ${+r.st + 1}일째예요`, u }
+      : { t: "대장전 이어서 풀어요", b: alive ? `${dn ? dn + " · " : ""}${+r.st + 1}일째 이어가기` : `${dn ? dn + " · " : ""}멈춘 곳부터 이어져요`, u };
     sent += (await sendTo(env, r.uid, msg, origin).catch(() => 0)) ? 1 : 0;
   }
   if (Math.random() < 0.1) await env.DB.prepare("DELETE FROM push_log WHERE k LIKE 'qd|%' AND at < ?").bind(Date.now() - 7 * 864e5).run();
