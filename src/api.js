@@ -1218,38 +1218,50 @@ export async function handleApi({ request, env, params, ctx }) {
     }
     return json({ error: "method" }, 405);
   }
-  // 1:1 대결: 같은 10문제를 먼저 푼 사람(a)이 링크를 보내면 친구(b)가 이어서 풀어요 · 로그인 없이 기기 id(vid)로
+  // 1:1 대결: 도전장(같은 10문제)을 먼저 만들어 보내고, 두 사람이 각자 풀어요 · 둘 다 끝나야 점수를 공개해요 · 로그인 없이 기기 id(vid)로
   if (route === "vs") {
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS vs (id TEXT PRIMARY KEY, d TEXT, qs TEXT, a_vid TEXT, a_uid TEXT, a_nick TEXT, a_sc INTEGER, a_ms INTEGER, a_res TEXT, b_vid TEXT, b_uid TEXT, b_nick TEXT, b_sc INTEGER, b_ms INTEGER, b_res TEXT, at INTEGER, bt INTEGER, ip TEXT)").run();
-    const pub = (r, vid) => r && { id: r.id, d: r.d, qs: JSON.parse(r.qs || "[]"), a: { nick: r.a_nick || "", sc: r.a_sc, ms: r.a_ms, res: JSON.parse(r.a_res || "[]") }, b: r.b_vid ? { nick: r.b_nick || "", sc: r.b_sc, ms: r.b_ms, res: JSON.parse(r.b_res || "[]") } : null, mine: vid && vid === r.a_vid ? "a" : vid && vid === r.b_vid ? "b" : "", at: r.at };
+    const side = (r, k, show) => { const done = r[k + "_sc"] != null; return { nick: r[k + "_nick"] || "", done, ...(done && show ? { sc: r[k + "_sc"], ms: r[k + "_ms"], res: JSON.parse(r[k + "_res"] || "[]") } : {}) }; };
+    const pub = (r, vid) => { if (!r) return r; const mine = vid && vid === r.a_vid ? "a" : vid && vid === r.b_vid ? "b" : "", open = r.a_sc != null && r.b_sc != null; return { id: r.id, d: r.d, qs: JSON.parse(r.qs || "[]"), mine, open, a: side(r, "a", open || mine === "a"), b: r.b_vid ? side(r, "b", open || mine === "b") : null, at: r.at }; };
     const okRes = (res, sc) => Array.isArray(res) && res.length === 10 && res.every((x) => x === 0 || x === 1) && res.reduce((a, x) => a + x, 0) === sc;
+    const get = (id) => env.DB.prepare("SELECT * FROM vs WHERE id = ?").bind(id).first();
     if (method === "GET") {
       const vid = String(url.searchParams.get("vid") || "").slice(0, 40), id = String(url.searchParams.get("id") || ""), ids = String(url.searchParams.get("ids") || "");
-      if (id) { if (!/^[a-f0-9]{8}$/.test(id)) return json({ error: "id" }, 400); const r = await env.DB.prepare("SELECT * FROM vs WHERE id = ?").bind(id).first(); if (!r) return json({ error: "none" }, 404); return json(pub(r, vid), 200, { "cache-control": "no-store" }); }
+      if (id) { if (!/^[a-f0-9]{8}$/.test(id)) return json({ error: "id" }, 400); const r = await get(id); if (!r) return json({ error: "none" }, 404); return json(pub(r, vid), 200, { "cache-control": "no-store" }); }
       const L = ids.split(",").filter((x) => /^[a-f0-9]{8}$/.test(x)).slice(0, 10); if (!L.length || !vid) return json({ L: [] });
-      const { results } = await env.DB.prepare(`SELECT id, d, a_sc, b_nick, b_sc, bt FROM vs WHERE a_vid = ? AND id IN (${L.map(() => "?").join(",")})`).bind(vid, ...L).all();
-      return json({ L: results || [] }, 200, { "cache-control": "no-store" });
+      const { results } = await env.DB.prepare(`SELECT id, d, a_vid, a_nick, a_sc, b_nick, b_sc FROM vs WHERE (a_vid = ? OR b_vid = ?) AND id IN (${L.map(() => "?").join(",")})`).bind(vid, vid, ...L).all();
+      return json({ L: (results || []).map((x) => { const m = x.a_vid === vid ? "a" : "b", open = x.a_sc != null && x.b_sc != null; return { id: x.id, d: x.d, mine: m, open, op: m === "a" ? x.b_nick || "" : x.a_nick || "", my: open ? (m === "a" ? x.a_sc : x.b_sc) : null, ops: open ? (m === "a" ? x.b_sc : x.a_sc) : null }; }) }, 200, { "cache-control": "no-store" });
     }
     if (method === "POST") {
       let b = {}; try { b = await request.json(); } catch {}
-      const vid = String(b.vid || "").slice(0, 40), nick = String(b.nick || "").replace(/[<>"&]/g, "").slice(0, 16), sc = Math.floor(+b.sc), ms = Math.floor(+b.ms || 0), ip = request.headers.get("cf-connecting-ip") || "";
-      if (!vid || !(sc >= 0 && sc <= 10) || !(ms >= 0 && ms < 36e5) || !okRes(b.res, sc)) return json({ error: "bad" }, 400);
+      const vid = String(b.vid || "").slice(0, 40), nick = String(b.nick || "").replace(/[<>"&]/g, "").slice(0, 16), ip = request.headers.get("cf-connecting-ip") || "";
+      if (!vid) return json({ error: "bad" }, 400);
       const s = await session(env, request), uid = s ? s.uid : null;
-      if (b.id) {
-        const id = String(b.id); if (!/^[a-f0-9]{8}$/.test(id)) return json({ error: "id" }, 400);
-        const r = await env.DB.prepare("SELECT * FROM vs WHERE id = ?").bind(id).first(); if (!r) return json({ error: "none" }, 404);
-        if (r.a_vid === vid) return json({ error: "self" }, 409);
-        if (!r.b_vid) await env.DB.prepare("UPDATE vs SET b_vid = ?, b_uid = ?, b_nick = ?, b_sc = ?, b_ms = ?, b_res = ?, bt = ? WHERE id = ? AND b_vid IS NULL").bind(vid, uid, nick, sc, ms, JSON.stringify(b.res), Date.now(), id).run();
-        const r2 = await env.DB.prepare("SELECT * FROM vs WHERE id = ?").bind(id).first();
-        return json(pub(r2, vid));
+      // 도전장 만들기(문제만)
+      if (!b.id) {
+        const d = String(b.d || "").slice(0, 30), qs = JSON.stringify(b.qs || []);
+        if (!d || !Array.isArray(b.qs) || b.qs.length !== 10 || qs.length > 30000) return json({ error: "bad" }, 400);
+        const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM vs WHERE (ip = ? OR a_vid = ?) AND at > ?").bind(ip, vid, Date.now() - 864e5).first();
+        if (n && n.n >= 40) return json({ error: "daily limit" }, 429);
+        const id = rid(4);
+        await env.DB.prepare("INSERT INTO vs (id, d, qs, a_vid, a_uid, a_nick, at, ip) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(id, d, qs, vid, uid, nick, Date.now(), ip).run();
+        return json({ ok: 1, id });
       }
-      const d = String(b.d || "").slice(0, 30), qs = JSON.stringify(b.qs || []);
-      if (!d || !Array.isArray(b.qs) || b.qs.length !== 10 || qs.length > 30000) return json({ error: "bad" }, 400);
-      const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM vs WHERE (ip = ? OR a_vid = ?) AND at > ?").bind(ip, vid, Date.now() - 864e5).first();
-      if (n && n.n >= 40) return json({ error: "daily limit" }, 429);
-      const id = rid(4);
-      await env.DB.prepare("INSERT INTO vs (id, d, qs, a_vid, a_uid, a_nick, a_sc, a_ms, a_res, at, ip) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(id, d, qs, vid, uid, nick, sc, ms, JSON.stringify(b.res), Date.now(), ip).run();
-      return json({ ok: 1, id });
+      const id = String(b.id); if (!/^[a-f0-9]{8}$/.test(id)) return json({ error: "id" }, 400);
+      let r = await get(id); if (!r) return json({ error: "none" }, 404);
+      // 도전 받기: 먼저 받은 한 사람만(1:1)
+      if (b.join) {
+        if (r.a_vid !== vid && !r.b_vid) { await env.DB.prepare("UPDATE vs SET b_vid = ?, b_uid = ?, b_nick = ?, bt = ? WHERE id = ? AND b_vid IS NULL").bind(vid, uid, nick, Date.now(), id).run(); r = await get(id); }
+        if (r.a_vid !== vid && r.b_vid !== vid) return json({ error: "taken" }, 409);
+        return json(pub(r, vid));
+      }
+      // 점수 내기(한 번만)
+      const sc = Math.floor(+b.sc), ms = Math.floor(+b.ms || 0);
+      if (!(sc >= 0 && sc <= 10) || !(ms >= 0 && ms < 36e5) || !okRes(b.res, sc)) return json({ error: "bad" }, 400);
+      const k = r.a_vid === vid ? "a" : r.b_vid === vid ? "b" : "";
+      if (!k) return json({ error: "taken" }, 409);
+      if (r[k + "_sc"] == null) await env.DB.prepare(`UPDATE vs SET ${k}_sc = ?, ${k}_ms = ?, ${k}_res = ?${k === "b" ? ", b_nick = ?" : ""} WHERE id = ? AND ${k}_sc IS NULL`).bind(...(k === "b" ? [sc, ms, JSON.stringify(b.res), nick, id] : [sc, ms, JSON.stringify(b.res), id])).run();
+      return json(pub(await get(id), vid));
     }
     return json({ error: "method" }, 405);
   }

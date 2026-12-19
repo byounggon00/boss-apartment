@@ -157,10 +157,10 @@ export default {
     const vm = url.pathname.match(/^\/v\/([a-f0-9]{8})\/?$/);
     if (vm) {
       const page = await env.ASSETS.fetch(new Request(url.origin + "/", request));
-      let r = null; try { r = await env.DB.prepare("SELECT d, a_nick, a_sc, b_vid FROM vs WHERE id = ?").bind(vm[1]).first(); } catch {}
+      let r = null; try { r = await env.DB.prepare("SELECT d, a_nick FROM vs WHERE id = ?").bind(vm[1]).first(); } catch {}
       if (!r) return page;
       const nk = String(r.a_nick || "").replace(/[<>"&]/g, "").slice(0, 16), dn = String(r.d || "").replace(/\(.*\)/, "").replace(/[<>"&]/g, "");
-      const title = `${nk ? nk + "님이" : "친구가"} 1:1 대결을 신청했어요`, desc = `${dn} 문제 10개 · ${r.a_sc}개 맞혔어요. 이길 수 있을까요?`;
+      const title = `${nk ? nk + "님이" : "친구가"} 1:1 대결을 신청했어요`, desc = `${dn} 문제 10개로 승부 · 둘 다 풀면 점수가 공개돼요`;
       const img = `${url.origin}/og-quiz.png?v=20261219a`, set = (v) => ({ element: (e) => e.setAttribute("content", v) });
       return new HTMLRewriter()
         .on("head", { element: (e) => e.prepend(`<script>history.replaceState(null,"","/#vs-${vm[1]}")</script>`, { html: true }) })
