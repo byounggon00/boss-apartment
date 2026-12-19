@@ -1064,7 +1064,7 @@ export async function handleApi({ request, env, params, ctx }) {
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS lchk (cid TEXT, q TEXT, vid TEXT, v INTEGER, at INTEGER, ip TEXT, PRIMARY KEY (cid, q, vid))").run();
     if (method === "POST") {
       let b = {}; try { b = await request.json(); } catch {}
-      const c = String(b.c || ""), q = String(b.q || ""), vid = String(b.vid || ""), v = b.v === 1 ? 1 : b.v === 0 ? 0 : null;
+      const c = String(b.c || ""), q = String(b.q || ""), vid = String(b.vid || ""), v = typeof b.v === "number" && b.v >= 0 && b.v <= 1 ? Math.round(b.v * 6) / 6 : null; // 7단계(0, 1/6 … 1) · 예전 0/1도 그대로
       if (!/^[A-Za-z0-9_-]{2,30}$/.test(c) || !QS.includes(q) || !/^[a-z0-9]{8,24}$/.test(vid)) return json({ ok: 0 }, 400);
       if (v == null) await env.DB.prepare("DELETE FROM lchk WHERE cid = ? AND q = ? AND vid = ?").bind(c, q, vid).run();
       else await env.DB.prepare("INSERT OR REPLACE INTO lchk (cid, q, vid, v, at, ip) VALUES (?, ?, ?, ?, ?, ?)").bind(c, q, vid, v, Date.now(), request.headers.get("cf-connecting-ip") || "").run();
