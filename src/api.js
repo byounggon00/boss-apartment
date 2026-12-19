@@ -1218,6 +1218,41 @@ export async function handleApi({ request, env, params, ctx }) {
     }
     return json({ error: "method" }, 405);
   }
+  // 1:1 대결: 같은 10문제를 먼저 푼 사람(a)이 링크를 보내면 친구(b)가 이어서 풀어요 · 로그인 없이 기기 id(vid)로
+  if (route === "vs") {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS vs (id TEXT PRIMARY KEY, d TEXT, qs TEXT, a_vid TEXT, a_uid TEXT, a_nick TEXT, a_sc INTEGER, a_ms INTEGER, a_res TEXT, b_vid TEXT, b_uid TEXT, b_nick TEXT, b_sc INTEGER, b_ms INTEGER, b_res TEXT, at INTEGER, bt INTEGER, ip TEXT)").run();
+    const pub = (r, vid) => r && { id: r.id, d: r.d, qs: JSON.parse(r.qs || "[]"), a: { nick: r.a_nick || "", sc: r.a_sc, ms: r.a_ms, res: JSON.parse(r.a_res || "[]") }, b: r.b_vid ? { nick: r.b_nick || "", sc: r.b_sc, ms: r.b_ms, res: JSON.parse(r.b_res || "[]") } : null, mine: vid && vid === r.a_vid ? "a" : vid && vid === r.b_vid ? "b" : "", at: r.at };
+    const okRes = (res, sc) => Array.isArray(res) && res.length === 10 && res.every((x) => x === 0 || x === 1) && res.reduce((a, x) => a + x, 0) === sc;
+    if (method === "GET") {
+      const vid = String(url.searchParams.get("vid") || "").slice(0, 40), id = String(url.searchParams.get("id") || ""), ids = String(url.searchParams.get("ids") || "");
+      if (id) { if (!/^[a-f0-9]{8}$/.test(id)) return json({ error: "id" }, 400); const r = await env.DB.prepare("SELECT * FROM vs WHERE id = ?").bind(id).first(); if (!r) return json({ error: "none" }, 404); return json(pub(r, vid), 200, { "cache-control": "no-store" }); }
+      const L = ids.split(",").filter((x) => /^[a-f0-9]{8}$/.test(x)).slice(0, 10); if (!L.length || !vid) return json({ L: [] });
+      const { results } = await env.DB.prepare(`SELECT id, d, a_sc, b_nick, b_sc, bt FROM vs WHERE a_vid = ? AND id IN (${L.map(() => "?").join(",")})`).bind(vid, ...L).all();
+      return json({ L: results || [] }, 200, { "cache-control": "no-store" });
+    }
+    if (method === "POST") {
+      let b = {}; try { b = await request.json(); } catch {}
+      const vid = String(b.vid || "").slice(0, 40), nick = String(b.nick || "").replace(/[<>"&]/g, "").slice(0, 16), sc = Math.floor(+b.sc), ms = Math.floor(+b.ms || 0), ip = request.headers.get("cf-connecting-ip") || "";
+      if (!vid || !(sc >= 0 && sc <= 10) || !(ms >= 0 && ms < 36e5) || !okRes(b.res, sc)) return json({ error: "bad" }, 400);
+      const s = await session(env, request), uid = s ? s.uid : null;
+      if (b.id) {
+        const id = String(b.id); if (!/^[a-f0-9]{8}$/.test(id)) return json({ error: "id" }, 400);
+        const r = await env.DB.prepare("SELECT * FROM vs WHERE id = ?").bind(id).first(); if (!r) return json({ error: "none" }, 404);
+        if (r.a_vid === vid) return json({ error: "self" }, 409);
+        if (!r.b_vid) await env.DB.prepare("UPDATE vs SET b_vid = ?, b_uid = ?, b_nick = ?, b_sc = ?, b_ms = ?, b_res = ?, bt = ? WHERE id = ? AND b_vid IS NULL").bind(vid, uid, nick, sc, ms, JSON.stringify(b.res), Date.now(), id).run();
+        const r2 = await env.DB.prepare("SELECT * FROM vs WHERE id = ?").bind(id).first();
+        return json(pub(r2, vid));
+      }
+      const d = String(b.d || "").slice(0, 30), qs = JSON.stringify(b.qs || []);
+      if (!d || !Array.isArray(b.qs) || b.qs.length !== 10 || qs.length > 30000) return json({ error: "bad" }, 400);
+      const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM vs WHERE (ip = ? OR a_vid = ?) AND at > ?").bind(ip, vid, Date.now() - 864e5).first();
+      if (n && n.n >= 40) return json({ error: "daily limit" }, 429);
+      const id = rid(4);
+      await env.DB.prepare("INSERT INTO vs (id, d, qs, a_vid, a_uid, a_nick, a_sc, a_ms, a_res, at, ip) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(id, d, qs, vid, uid, nick, sc, ms, JSON.stringify(b.res), Date.now(), ip).run();
+      return json({ ok: 1, id });
+    }
+    return json({ error: "method" }, 405);
+  }
   // 정복 순위: 정복한 동 수 (누적) · 로그인 · Lv.3 이상
   if (route === "qcr") {
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS qcr (uid TEXT PRIMARY KEY, n INTEGER, lv INTEGER, d TEXT, at INTEGER)").run();

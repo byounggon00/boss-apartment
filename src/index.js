@@ -153,6 +153,26 @@ export default {
         .on('meta[property="og:url"]', set(url.href))
         .transform(new Response(page.body, { status: 200, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } }));
     }
+    // /v/대결id : 1:1 대결 링크 → 카톡 미리보기에 신청자와 점수, 앱은 #vs-id로 열려요
+    const vm = url.pathname.match(/^\/v\/([a-f0-9]{8})\/?$/);
+    if (vm) {
+      const page = await env.ASSETS.fetch(new Request(url.origin + "/", request));
+      let r = null; try { r = await env.DB.prepare("SELECT d, a_nick, a_sc, b_vid FROM vs WHERE id = ?").bind(vm[1]).first(); } catch {}
+      if (!r) return page;
+      const nk = String(r.a_nick || "").replace(/[<>"&]/g, "").slice(0, 16), dn = String(r.d || "").replace(/\(.*\)/, "").replace(/[<>"&]/g, "");
+      const title = `${nk ? nk + "님이" : "친구가"} 1:1 대결을 신청했어요`, desc = `${dn} 문제 10개 · ${r.a_sc}개 맞혔어요. 이길 수 있을까요?`;
+      const img = `${url.origin}/og-quiz.png?v=20261219a`, set = (v) => ({ element: (e) => e.setAttribute("content", v) });
+      return new HTMLRewriter()
+        .on("head", { element: (e) => e.prepend(`<script>history.replaceState(null,"","/#vs-${vm[1]}")</script>`, { html: true }) })
+        .on("title", { element: (e) => e.setInnerContent(title) })
+        .on('meta[property="og:title"]', set(title))
+        .on('meta[property="og:description"]', set(desc))
+        .on('meta[name="description"]', set(desc))
+        .on('meta[property="og:image"]', set(img))
+        .on('meta[name="twitter:image"]', set(img))
+        .on('meta[property="og:url"]', set(url.href))
+        .transform(new Response(page.body, { status: 200, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } }));
+    }
     // /c/단지 : 단지 공유 링크. 카톡 미리보기에 단지 이름이 보이게
     const cm = url.pathname.match(/^\/c\/([A-Za-z0-9]+)\/?$/);
     if (cm) {
