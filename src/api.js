@@ -1202,6 +1202,11 @@ export async function handleApi({ request, env, params, ctx }) {
     }
     if (method === "GET") {
       // 구 순위: ds=동1,동2,… (같은 구의 동 목록) · 한 사람은 가장 높은 기록 하나만
+      // 서울 전체: 이번 주 한 사람당 가장 높은 연속 기록
+      if (url.searchParams.get("all")) {
+        const { results } = await env.DB.prepare("SELECT uid u, MAX(best) b, MAX(lv) lv, dong d FROM qzs WHERE wk = ? GROUP BY uid ORDER BY b DESC, MIN(at) ASC LIMIT 30").bind(wk).all();
+        return json({ wk, L: results || [] }, 200, { "cache-control": "no-store" });
+      }
       const ds = String(url.searchParams.get("ds") || "").split(",").map((x) => x.trim().slice(0, 30)).filter(Boolean).slice(0, 60);
       if (ds.length) {
         const { results } = await env.DB.prepare(`SELECT uid u, MAX(best) b, MAX(lv) lv, dong d FROM qzs WHERE wk = ? AND dong IN (${ds.map(() => "?").join(",")}) GROUP BY uid ORDER BY b DESC, MIN(at) ASC LIMIT 20`).bind(wk, ...ds).all();
@@ -1210,6 +1215,23 @@ export async function handleApi({ request, env, params, ctx }) {
       const d = String(url.searchParams.get("d") || "").slice(0, 30); if (!d) return json({ error: "d" }, 400);
       const { results } = await env.DB.prepare("SELECT uid u, best b, lv FROM qzs WHERE wk = ? AND dong = ? ORDER BY best DESC, at ASC LIMIT 10").bind(wk, d).all();
       return json({ wk, L: results || [] }, 200, { "cache-control": "no-store" });
+    }
+    return json({ error: "method" }, 405);
+  }
+  // 정복 순위: 정복한 동 수 (누적) · 로그인 · Lv.3 이상
+  if (route === "qcr") {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS qcr (uid TEXT PRIMARY KEY, n INTEGER, lv INTEGER, d TEXT, at INTEGER)").run();
+    if (method === "POST") {
+      const s = await session(env, request); if (!s || s.provider === "guest") return json({ ok: 0 }, 401);
+      let b = {}; try { b = await request.json(); } catch {}
+      const n = Math.floor(+b.n || 0), lv = Math.floor(+b.lv || 0), d = String(b.d || "").slice(0, 30);
+      if (n < 0 || n > 400 || lv < 3 || lv > 99) return json({ ok: 0 }, 400);
+      await env.DB.prepare("INSERT INTO qcr (uid, n, lv, d, at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (uid) DO UPDATE SET at = CASE WHEN excluded.n > n THEN excluded.at ELSE at END, n = MAX(n, excluded.n), lv = excluded.lv, d = excluded.d").bind(s.uid, n, lv, d, Date.now()).run();
+      return json({ ok: 1 });
+    }
+    if (method === "GET") {
+      const { results } = await env.DB.prepare("SELECT uid u, n b, lv, d FROM qcr WHERE n > 0 ORDER BY n DESC, at ASC LIMIT 30").all();
+      return json({ L: results || [] }, 200, { "cache-control": "no-store" });
     }
     return json({ error: "method" }, 405);
   }
