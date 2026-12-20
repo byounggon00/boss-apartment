@@ -1125,22 +1125,29 @@ export async function handleApi({ request, env, params, ctx }) {
   if (route === "lchk") {
     const QS = ["kid", "quiet", "park", "light", "mgmt", "neigh", "shop", "pet", "ksafe", "kwalk", "kacad", "kpeer", "kcare", "ppre", "pbus", "mnight", "mstudy"];
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS lchk (cid TEXT, q TEXT, vid TEXT, v INTEGER, at INTEGER, ip TEXT, PRIMARY KEY (cid, q, vid))").run();
+    const KP = ["ksafe", "kwalk", "kacad", "kpeer", "kcare", "ppre", "pbus", "mnight", "mstudy"];
     if (method === "POST") {
       let b = {}; try { b = await request.json(); } catch {}
       const c = String(b.c || ""), q = String(b.q || ""), vid = String(b.vid || "");
       // wk: 정문에서 가까운 역까지 걸어서 몇 분(1~40분) · 나머지는 7단계(0, 1/6 … 1) · 예전 0/1도 그대로
       const v = q === "wk" || q === "ew" ? (Number.isInteger(b.v) && b.v >= 1 && b.v <= 40 ? b.v : null) : typeof b.v === "number" && b.v >= 0 && b.v <= 1 ? Math.round(b.v * 6) / 6 : null;
       if (!/^[A-Za-z0-9_-]{2,30}$/.test(c) || !(QS.includes(q) || q === "wk" || q === "ew" || q === "ex") || !/^[a-z0-9]{8,24}$/.test(vid)) return json({ ok: 0 }, 400);
+      // 로그인한 사람은 누가 답했는지(uid)도 남겨요 → 같은 문항에 답이 쌓이면 먼저 답한 학부모에게 알려 줘요
+      try { await env.DB.prepare("ALTER TABLE lchk ADD COLUMN uid TEXT").run(); } catch {}
+      const ss = await session(env, request), uid = ss && ss.provider !== "guest" ? ss.uid : null;
+      const had = v != null && KP.includes(q) ? await env.DB.prepare("SELECT 1 FROM lchk WHERE cid = ? AND q = ? AND vid = ?").bind(c, q, vid).first() : true;
       if (v == null) await env.DB.prepare("DELETE FROM lchk WHERE cid = ? AND q = ? AND vid = ?").bind(c, q, vid).run();
-      else await env.DB.prepare("INSERT OR REPLACE INTO lchk (cid, q, vid, v, at, ip) VALUES (?, ?, ?, ?, ?, ?)").bind(c, q, vid, v, Date.now(), request.headers.get("cf-connecting-ip") || "").run();
+      else await env.DB.prepare("INSERT OR REPLACE INTO lchk (cid, q, vid, v, at, ip, uid) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(c, q, vid, v, Date.now(), request.headers.get("cf-connecting-ip") || "", uid).run();
+      if (!had) { const job = lchkNotify(env, c, q, uid, new URL(request.url).origin).catch(() => 0); if (ctx && ctx.waitUntil) ctx.waitUntil(job); else await job; }
       return json({ ok: 1 });
     }
     if (method === "GET") {
       // 동네 분위기: 동네 문항만 여러 단지 답을 합쳐요 · 한 기기는 문항마다 가장 최근 답 하나만
       const cs = String(url.searchParams.get("cs") || "").split(",").filter(x => /^[A-Za-z0-9_-]{2,30}$/.test(x)).slice(0, 90);
       if (cs.length) {
-        const DQ = ["kid", "light", "shop", "pet"];
-        const { results } = await env.DB.prepare(`SELECT cid, q, vid, v, at FROM lchk WHERE q IN ('kid','light','shop','pet') AND cid IN (${cs.map(() => "?").join(",")}) LIMIT 30000`).bind(...cs).all();
+        // p=1: 동네 학부모 문항(등하굣길·학원·또래 등) · 아니면 동네 분위기 문항
+        const DQ = url.searchParams.get("p") === "1" ? KP : ["kid", "light", "shop", "pet"];
+        const { results } = await env.DB.prepare(`SELECT cid, q, vid, v, at FROM lchk WHERE q IN (${DQ.map(x => "'" + x + "'").join(",")}) AND cid IN (${cs.map(() => "?").join(",")}) LIMIT 30000`).bind(...cs).all();
         const last = {}; for (const r of results || []) { const k = r.vid + "|" + r.q; if (!last[k] || r.at > last[k].at) last[k] = r; }
         const S = {}, K = new Set(), U = new Set();
         for (const r of Object.values(last)) { if (!DQ.includes(r.q)) continue; const x = S[r.q] || (S[r.q] = [0, 0]); x[0] += r.v; x[1]++; K.add(r.cid); U.add(r.vid); }
@@ -1787,6 +1794,24 @@ export async function handleApi({ request, env, params, ctx }) {
 // ---- 커뮤니티 알림 ----
 const snip = (t, n = 24) => { const x = String(t || "").replace(/\s+/g, " ").trim(); return x.length > n ? x.slice(0, n) + "…" : x; };
 const ukey = (u) => String(u || "").replace(/[^A-Za-z0-9_.-]/g, "").slice(0, 40);
+// 학부모 문항에 답이 3·10·30명 쌓이면, 먼저 답한 학부모(로그인 · 알림 켠 사람)에게 결과를 알려 줘요 · 같은 알림은 한 번만
+const KPL = { ksafe: "아이 혼자 등교해도 안심된다", kwalk: "등하굣길 보도가 안전하다", kacad: "학원 혼자 다니기 편하다", kpeer: "또래 친구가 많다", kcare: "아이 맡길 곳이 가깝다", ppre: "어린이집·유치원이 가깝다", pbus: "등원 차량이 단지 앞에 온다", mnight: "학원 귀갓길이 안심된다", mstudy: "독서실·스터디카페가 가깝다" };
+let LNAMES = null;
+async function cidName(env, cid) {
+  if (!LNAMES) { try { const t = await (await env.ASSETS.fetch(new Request("https://assets.local/data/core.js"))).text(); const i = t.indexOf("RAW=") + 4, R = JSON.parse(t.slice(i, t.indexOf(";", i))); LNAMES = Object.fromEntries(R.map((r) => [r[0], String(r[1]).replace(/\s*\(분양\)$/, "")])); } catch { LNAMES = {}; } }
+  return LNAMES[cid] || "";
+}
+export async function lchkNotify(env, cid, q, me, origin) {
+  if (!KPL[q]) return 0;
+  const r = await env.DB.prepare("SELECT COUNT(*) n, SUM(v) y FROM lchk WHERE cid = ? AND q = ?").bind(cid, q).first();
+  const n = +(r && r.n) || 0; if (![3, 10, 30].includes(n)) return 0;
+  const pc = Math.round((+r.y || 0) / n * 100), nm = await cidName(env, cid);
+  const { results } = await env.DB.prepare("SELECT DISTINCT uid FROM lchk WHERE cid = ? AND q = ? AND uid IS NOT NULL").bind(cid, q).all();
+  const msg = { t: `${nm || "우리 단지"} 학부모 ${n}명이 답했어요`, b: `‘${KPL[q]}’ 그래요 ${pc}% · 다른 질문도 보러 가기`, u: "/#score-" + cid };
+  let sent = 0;
+  for (const x of results || []) { if (!x.uid || x.uid === me) continue; if (await pushOnce(env, `lk|${cid}|${q}|${n}|${x.uid}`)) sent += await sendTo(env, x.uid, msg, origin).catch(() => 0) ? 1 : 0; }
+  return sent;
+}
 async function pushOnce(env, key) {
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS push_log (k TEXT PRIMARY KEY, at INTEGER)").run();
   const r = await env.DB.prepare("INSERT OR IGNORE INTO push_log (k, at) VALUES (?, ?)").bind(key.slice(0, 300), Date.now()).run();
