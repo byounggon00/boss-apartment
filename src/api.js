@@ -294,7 +294,7 @@ export async function handleApi({ request, env, params, ctx }) {
     const g = String(url.searchParams.get("g") || "");
     if (!/^[가-힣]{2,4}구$/.test(g)) return json({ error: "g" }, 400);
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS news (g TEXT PRIMARY KEY, data TEXT, at INTEGER)").run();
-    const NK = g + "|v5", row = await env.DB.prepare("SELECT data, at FROM news WHERE g = ?").bind(NK).first(), dbg = url.searchParams.get("dbg") === "1";
+    const NK = g + "|v6", row = await env.DB.prepare("SELECT data, at FROM news WHERE g = ?").bind(NK).first(), dbg = url.searchParams.get("dbg") === "1";
     // 빈 결과는 20분만 기억해요 (기사가 없던 때의 빈 목록이 3시간 동안 남지 않게)
     if (!dbg && row && Date.now() - row.at < (row.data && row.data !== "[]" ? 3 * 3600e3 : 20 * 60e3)) return json({ L: JSON.parse(row.data || "[]") }, 200, { "cache-control": "public, max-age=600" });
     // 오래된 목록이 있으면 바로 돌려주고, 새 기사는 뒤에서 받아 둬요 (사용자가 기다리지 않게)
@@ -313,7 +313,8 @@ export async function handleApi({ request, env, params, ctx }) {
     let T = { dongs: [], apts: [] }; try { T = await guTerms(env, g); } catch {}
     const dongs = T.dongs.map((d) => d.replace(/\(.*?\)/g, "")).filter((d) => d.length >= 2), dongShort = dongs.map((d) => d.replace(/\d*동$/, "")).filter((d) => d.length >= 2);
     const hit = (t) => { const z = t.replace(/\s/g, ""); return z.includes(g) || (gs.length >= 2 && !["강서", "중"].includes(gs) && new RegExp(gs + "(?![가-힣]{0,1}(시|군))").test(z) && /아파트|재건축|재개발|분양|청약|단지|정비|역세권|학군|집값|전세|매매/.test(z)) || z.includes(gs + "구") || z.includes(gs + "뉴타운") || dongs.some((d) => z.includes(d)) || dongShort.some((d) => new RegExp(d + "(\\d*동|역|뉴타운|\\d*구역)").test(z)) || T.apts.some((n) => z.includes(n)); };
-    const cat = (t) => /학교|학군|초등|중학|고교|학원|교육|통학|입학/.test(t) ? "학군" : /역|철도|GTX|지하철|노선|교통|도로|버스|트램|경전철/.test(t) ? "교통" : "단지";
+    // '역'은 역 이름(보문역~, 길음역 등)일 때만 교통 · 지역·전역·구역·역대 같은 말은 빼요
+    const cat = (t) => /학교|학군|초등|중학|고교|학원|교육|통학|입학/.test(t) ? "학군" : /철도|GTX|지하철|노선|교통|도로|버스|트램|경전철/.test(t) || /[가-힣]{2,}(?<![지전구영무권해상외내])역(?=세권|사거리|$|[\s~·,…'’"”)\]])/.test(t) ? "교통" : "단지";
     const Q = [`${g} 재개발`, `${g} 재건축`, `${g} 청약 분양`, `${g} 학교 학군`, `${g} 교통 역`, `${g} 개발`, ...dongs.slice(0, 5).map((d) => `${d} 아파트`)];
     // 검색어 여러 개를 한꺼번에 보내요 (하나씩 기다리면 몇 초씩 걸려요)
     const one = async (q) => { try { const qs = `query=${encodeURIComponent(q)}&display=30&sort=date`; return [q, HUB ? await fetch(`https://naverapihub.apigw.ntruss.com/search/v1/news?${qs}`, { headers: { "X-NCP-APIGW-API-KEY-ID": NID, "X-NCP-APIGW-API-KEY": NSEC } }) : await fetch(`https://openapi.naver.com/v1/search/news.json?${qs}`, { headers: { "X-Naver-Client-Id": NID, "X-Naver-Client-Secret": NSEC } })]; } catch { return [q, null]; } };
@@ -336,7 +337,10 @@ export async function handleApi({ request, env, params, ctx }) {
     }
     if (dbg) return json({ hub: HUB, okN, dongs: dongs.slice(0, 8), D }, 200, { "cache-control": "no-store" });
     if (!okN) return json({ L: row ? JSON.parse(row.data || "[]") : [], err: "naver" });
-    const wk = Date.now() - 7 * 864e5, rk = (x) => x.c === "학군" ? (x.at >= wk ? 0 : 2) : x.c === "교통" ? 1 : 2; out.sort((a, b) => b.at - a.at); const L = out.filter((x) => Date.now() - x.at < 30 * 864e5).slice(0, 20).sort((a, b) => rk(a) - rk(b) || b.at - a.at);
+    // 최신순이 기본 · 이번 주 학군 기사만 맨 위로 올려요 (예전엔 교통 기사가 날짜와 상관없이 앞에 와서 오래된 기사가 위에 보였어요)
+    // 2주 안 기사가 3개 넘으면 2주 안 것만, 모자라면 한 달 안까지
+    const wk = Date.now() - 7 * 864e5, rk = (x) => x.c === "학군" && x.at >= wk ? 0 : 1; out.sort((a, b) => b.at - a.at);
+    const f14 = out.filter((x) => Date.now() - x.at < 14 * 864e5), L = (f14.length >= 3 ? f14 : out.filter((x) => Date.now() - x.at < 30 * 864e5)).slice(0, 20).sort((a, b) => rk(a) - rk(b) || b.at - a.at);
     await env.DB.prepare("INSERT INTO news (g, data, at) VALUES (?, ?, ?) ON CONFLICT(g) DO UPDATE SET data = excluded.data, at = excluded.at").bind(NK, JSON.stringify(L), Date.now()).run();
     return json({ L }, 200, { "cache-control": "public, max-age=600" });
   }
