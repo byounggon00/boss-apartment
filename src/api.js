@@ -1081,6 +1081,13 @@ export async function handleApi({ request, env, params, ctx }) {
         for (const r of Object.values(last)) { if (!DQ.includes(r.q)) continue; const x = S[r.q] || (S[r.q] = [0, 0]); x[0] += r.v; x[1]++; K.add(r.cid); U.add(r.vid); }
         return json({ S, k: K.size, u: U.size }, 200, { "cache-control": "public, max-age=300" });
       }
+      // 대장전 '주민 체크' 문제용: 여러 단지의 문항별 합계 · 주민 3명 이상 답한 것만
+      const ag = String(url.searchParams.get("agg") || "").split(",").filter(x => /^[A-Za-z0-9_-]{2,30}$/.test(x)).slice(0, 120);
+      if (ag.length) {
+        const { results } = await env.DB.prepare(`SELECT cid, q, SUM(v) y, COUNT(*) n FROM lchk WHERE cid IN (${ag.map(() => "?").join(",")}) GROUP BY cid, q HAVING COUNT(*) >= 3`).bind(...ag).all();
+        const A = {}; for (const r of results || []) (A[r.cid] = A[r.cid] || {})[r.q] = [Math.round((r.y || 0) * 100) / 100, r.n];
+        return json({ A }, 200, { "cache-control": "public, max-age=600" });
+      }
       const c = String(url.searchParams.get("c") || ""), vid = String(url.searchParams.get("vid") || "");
       if (!/^[A-Za-z0-9_-]{2,30}$/.test(c)) return json({ error: "c" }, 400);
       const { results } = await env.DB.prepare("SELECT q, SUM(v) y, COUNT(*) n FROM lchk WHERE cid = ? GROUP BY q").bind(c).all();
@@ -1195,7 +1202,7 @@ export async function handleApi({ request, env, params, ctx }) {
       const s = await session(env, request); if (!s || s.provider === "guest") return json({ ok: 0 }, 401);
       let b = {}; try { b = await request.json(); } catch {}
       const d = String(b.d || "").slice(0, 30), best = Math.floor(+b.best || 0), lv = Math.floor(+b.lv || 0);
-      if (!d || best < 1 || best > 300 || lv < 3 || lv > 99) return json({ ok: 0 }, 400);
+      if (!d || best < 1 || best > 300 || lv < 2 || lv > 99) return json({ ok: 0 }, 400);
       await env.DB.prepare("INSERT INTO qzs (wk, dong, uid, best, lv, at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (wk, dong, uid) DO UPDATE SET best = MAX(best, excluded.best), lv = excluded.lv, at = CASE WHEN excluded.best > best THEN excluded.at ELSE at END").bind(wk, d, s.uid, best, lv, Date.now()).run();
       if (Math.random() < 0.02) await env.DB.prepare("DELETE FROM qzs WHERE at < ?").bind(Date.now() - 70 * 864e5).run();
       return json({ ok: 1 });
@@ -1228,7 +1235,10 @@ export async function handleApi({ request, env, params, ctx }) {
     const get = (id) => env.DB.prepare("SELECT * FROM vs WHERE id = ?").bind(id).first();
     if (method === "GET") {
       const vid = String(url.searchParams.get("vid") || "").slice(0, 40), id = String(url.searchParams.get("id") || ""), ids = String(url.searchParams.get("ids") || "");
-      if (id) { if (!/^[a-f0-9]{8}$/.test(id)) return json({ error: "id" }, 400); const r = await get(id); if (!r) return json({ error: "none" }, 404); return json(pub(r, vid), 200, { "cache-control": "no-store" }); }
+      if (id) { if (!/^[a-f0-9]{8}$/.test(id)) return json({ error: "id" }, 400); const r = await get(id); if (!r) return json({ error: "none" }, 404);
+        // 나중에 로그인했다면 내 쪽에 계정을 이어 둬요(알림을 받을 수 있게)
+        if (vid && (vid === r.a_vid && !r.a_uid || vid === r.b_vid && !r.b_uid)) { const s2 = await session(env, request); if (s2 && s2.provider !== "guest") { const k = vid === r.a_vid ? "a" : "b"; await env.DB.prepare(`UPDATE vs SET ${k}_uid = ? WHERE id = ? AND ${k}_uid IS NULL`).bind(s2.uid, id).run(); } }
+        return json(pub(r, vid), 200, { "cache-control": "no-store" }); }
       const L = ids.split(",").filter((x) => /^[a-f0-9]{8}$/.test(x)).slice(0, 10); if (!L.length || !vid) return json({ L: [] });
       const { results } = await env.DB.prepare(`SELECT id, d, a_vid, a_nick, a_sc, b_nick, b_sc FROM vs WHERE (a_vid = ? OR b_vid = ?) AND id IN (${L.map(() => "?").join(",")})`).bind(vid, vid, ...L).all();
       return json({ L: (results || []).map((x) => { const m = x.a_vid === vid ? "a" : "b", open = x.a_sc != null && x.b_sc != null; return { id: x.id, d: x.d, mine: m, open, myd: (m === "a" ? x.a_sc : x.b_sc) != null, opd: (m === "a" ? x.b_sc : x.a_sc) != null, op: m === "a" ? x.b_nick || "" : x.a_nick || "", my: open ? (m === "a" ? x.a_sc : x.b_sc) : null, ops: open ? (m === "a" ? x.b_sc : x.a_sc) : null }; }) }, 200, { "cache-control": "no-store" });
@@ -1301,7 +1311,7 @@ export async function handleApi({ request, env, params, ctx }) {
       const s = await session(env, request); if (!s || s.provider === "guest") return json({ ok: 0 }, 401);
       let b = {}; try { b = await request.json(); } catch {}
       const n = Math.floor(+b.n || 0), lv = Math.floor(+b.lv || 0), d = String(b.d || "").slice(0, 30);
-      if (n < 0 || n > 400 || lv < 3 || lv > 99) return json({ ok: 0 }, 400);
+      if (n < 0 || n > 400 || lv < 2 || lv > 99) return json({ ok: 0 }, 400);
       await env.DB.prepare("INSERT INTO qcr (uid, n, lv, d, at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (uid) DO UPDATE SET at = CASE WHEN excluded.n > n THEN excluded.at ELSE at END, n = MAX(n, excluded.n), lv = excluded.lv, d = excluded.d").bind(s.uid, n, lv, d, Date.now()).run();
       return json({ ok: 1 });
     }
