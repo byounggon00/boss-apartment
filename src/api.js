@@ -31,6 +31,29 @@ function pubDoc(d) {
   }
   return o;
 }
+// 다른 사람 문서는 두 장으로 나눠 내려줘요.
+// · 이름이 붙는 문서: 닉네임과, 원래 이름을 걸고 쓰는 글(이야기·질문·답·임장 기록·리포트 등)만
+// · 이름 없는 문서: 투표·관심·우리 집 평가처럼 집계에만 쓰는 것. 아이디를 바꿔(되돌릴 수 없게) 누구 것인지 이어지지 않게
+// 관심 단지 알림·폴더·포인트 사용 같은 개인 설정은 아예 내려주지 않아요.
+const NAMED = ["nick", "av", "story", "stc", "dmc", "qs", "qa", "vnote", "rep", "brag", "fb", "dmade", "at"];
+const ANON = ["home", "dhome", "visits", "pv", "pvp", "duel", "rq", "fbv", "ulr", "repu", "ul", "uln", "asg", "at"];
+async function anonId(env, uid) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode("anon|" + (env.ANON_SALT || env.ADMIN_KEY || "daejang")), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(uid)));
+  return "x" + [...sig.slice(0, 6)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+function splitDoc(d) {
+  const p = pubDoc(d), n = {}, a = {};
+  for (const k of NAMED) if (p[k] !== undefined) n[k] = p[k];
+  for (const k of ANON) if (p[k] !== undefined) a[k] = p[k];
+  // 관심 단지: 공개해 둔 사람만 이름 쪽, 나머지는 이름 없이 숫자에만
+  if (p.likes && typeof p.likes === "object") { if (p.lpub) { n.likes = p.likes; n.lpub = true; if (p.lpm) n.lpm = true; } else a.likes = p.likes; }
+  // 폴더는 공개한 것만
+  if (p.cols && p.cols.f && Array.isArray(p.cols.o)) { const f = {}; for (const k of p.cols.o) if (p.cols.f[k] && p.cols.f[k].pub) f[k] = p.cols.f[k]; if (Object.keys(f).length) n.cols = { o: Object.keys(f), f }; }
+  // 맞대결 한마디에 '주민' 표시: 자기 단지에 대해 쓴 한마디가 있을 때만 그 단지 하나만 알려요
+  if (p.home && p.home.cid && n.dmc && JSON.stringify(n.dmc).includes(p.home.cid)) n.hres = p.home.cid;
+  return { n, a: Object.keys(a).some((k) => k !== "at") ? a : null };
+}
 import { schoolProbe, schoolRun, schoolJson, privJson } from "./school.js";
 import { runAca, acaStatus, acaJson } from "./aca.js";
 
@@ -345,15 +368,24 @@ export async function handleApi({ request, env, params, ctx }) {
   if (route === "ratings") {
     if (method === "GET") {
       // 다른 사람 문서는 '공개해도 되는 것'만 + 1분 캐시 (앱을 열 때마다 전체 회원 문서를 읽지 않게)
-      const pub = await cached(env, "ratings_pub2", 60e3, async () => {
+      const s = await session(env, request), adm = s && (await isAdmin(env, request));
+      // 운영자는 운영 도구(참여 현황 등)에 원본이 필요해요
+      const pub = await cached(env, adm ? "ratings_adm" : "ratings_pub3", 60e3, async () => {
         const { results } = await env.DB.prepare("SELECT uid, data FROM ratings ORDER BY updated DESC LIMIT 5000").all();
-        const rpt = {};
-        const docs = results.map((r) => { try { const d = JSON.parse(r.data); if (d && d.rpt && typeof d.rpt === "object") for (const k of Object.keys(d.rpt).slice(0, 200)) rpt[k] = (rpt[k] || 0) + 1; return { id: r.uid, data: pubDoc(d) }; } catch { return null; } }).filter(Boolean);
+        const rpt = {}, docs = [], anon = [];
+        for (const r of results) { try { const d = JSON.parse(r.data); if (d && d.rpt && typeof d.rpt === "object") for (const k of Object.keys(d.rpt).slice(0, 200)) rpt[k] = (rpt[k] || 0) + 1;
+          if (adm) { docs.push({ id: r.uid, data: pubDoc(d) }); continue; }
+          const { n, a } = splitDoc(d); docs.push({ id: r.uid, data: n }); if (a) anon.push({ id: await anonId(env, r.uid), data: a });
+        } catch { /* 깨진 문서는 건너뛰어요 */ } }
+        // 이름 없는 문서는 순서를 섞어 이름 문서와 나란히 놓여도 짝을 알 수 없게
+        anon.sort((x, y) => (x.id < y.id ? -1 : 1));
+        docs.push(...anon);
         return JSON.stringify({ docs, rpt });
       });
-      const P = JSON.parse(pub), docs = P.docs, rpt = P.rpt || {};
-      // 내 문서는 늘 최신 원본 그대로
-      const s = await session(env, request);
+      const P = JSON.parse(pub), rpt = P.rpt || {};
+      let docs = P.docs;
+      // 내 문서는 늘 최신 원본 그대로 (내 이름 없는 문서는 빼서 두 번 세지 않게)
+      if (s && !adm) { const ax = await anonId(env, s.uid); docs = docs.filter((x) => x.id !== ax); }
       if (s) {
         const own = await env.DB.prepare("SELECT data FROM ratings WHERE uid = ?").bind(s.uid).first();
         const i = docs.findIndex((x) => x.id === s.uid);
@@ -1233,25 +1265,28 @@ export async function handleApi({ request, env, params, ctx }) {
     const pub = (r, vid) => { if (!r) return r; const mine = vid && vid === r.a_vid ? "a" : vid && vid === r.b_vid ? "b" : "", open = r.a_sc != null && r.b_sc != null; return { id: r.id, d: r.d, qs: JSON.parse(r.qs || "[]"), mine, open, a: side(r, "a", open || mine === "a"), b: r.b_vid ? side(r, "b", open || mine === "b") : null, at: r.at }; };
     const okRes = (res, sc) => Array.isArray(res) && res.length === 10 && res.every((x) => x === 0 || x === 1) && res.reduce((a, x) => a + x, 0) === sc;
     const get = (id) => env.DB.prepare("SELECT * FROM vs WHERE id = ?").bind(id).first();
+    // 다른 브라우저(카톡 안 브라우저 등)에서 열어도 같은 계정이면 내 쪽으로 봐요
+    const eff = (r, vid, uid) => (!r || !uid || vid === r.a_vid || vid === r.b_vid) ? vid : uid === r.a_uid ? r.a_vid : uid === r.b_uid && r.b_vid ? r.b_vid : vid;
     if (method === "GET") {
       const vid = String(url.searchParams.get("vid") || "").slice(0, 40), id = String(url.searchParams.get("id") || ""), ids = String(url.searchParams.get("ids") || "");
       if (id) { if (!/^[a-f0-9]{8}$/.test(id)) return json({ error: "id" }, 400); const r = await get(id); if (!r) return json({ error: "none" }, 404);
         // 나중에 로그인했다면 내 쪽에 계정을 이어 둬요(알림을 받을 수 있게)
         if (vid && (vid === r.a_vid && !r.a_uid || vid === r.b_vid && !r.b_uid)) { const s2 = await session(env, request); if (s2 && s2.provider !== "guest") { const k = vid === r.a_vid ? "a" : "b"; await env.DB.prepare(`UPDATE vs SET ${k}_uid = ? WHERE id = ? AND ${k}_uid IS NULL`).bind(s2.uid, id).run(); } }
-        return json(pub(r, vid), 200, { "cache-control": "no-store" }); }
+        let ev = vid; if (vid !== r.a_vid && vid !== r.b_vid && (r.a_uid || r.b_uid)) { const s3 = await session(env, request); if (s3 && s3.provider !== "guest") ev = eff(r, vid, s3.uid); }
+        return json(pub(r, ev), 200, { "cache-control": "no-store" }); }
       const L = ids.split(",").filter((x) => /^[a-f0-9]{8}$/.test(x)).slice(0, 10); if (!L.length || !vid) return json({ L: [] });
       const { results } = await env.DB.prepare(`SELECT id, d, a_vid, a_nick, a_sc, b_nick, b_sc FROM vs WHERE (a_vid = ? OR b_vid = ?) AND id IN (${L.map(() => "?").join(",")})`).bind(vid, vid, ...L).all();
       return json({ L: (results || []).map((x) => { const m = x.a_vid === vid ? "a" : "b", open = x.a_sc != null && x.b_sc != null; return { id: x.id, d: x.d, mine: m, open, myd: (m === "a" ? x.a_sc : x.b_sc) != null, opd: (m === "a" ? x.b_sc : x.a_sc) != null, op: m === "a" ? x.b_nick || "" : x.a_nick || "", my: open ? (m === "a" ? x.a_sc : x.b_sc) : null, ops: open ? (m === "a" ? x.b_sc : x.a_sc) : null }; }) }, 200, { "cache-control": "no-store" });
     }
     if (method === "POST") {
       let b = {}; try { b = await request.json(); } catch {}
-      const vid = String(b.vid || "").slice(0, 40), nick = String(b.nick || "").replace(/[<>"&]/g, "").slice(0, 16), ip = request.headers.get("cf-connecting-ip") || "";
+      let vid = String(b.vid || "").slice(0, 40); const nick = String(b.nick || "").replace(/[<>"&]/g, "").slice(0, 16), ip = request.headers.get("cf-connecting-ip") || "";
       if (!vid) return json({ error: "bad" }, 400);
-      const s = await session(env, request), uid = s ? s.uid : null;
+      const s = await session(env, request), uid = s ? s.uid : null, ruid = s && s.provider !== "guest" ? s.uid : null;
       // 같은 문제로 다른 친구에게도: 내 쪽 기록(있으면)을 그대로 쓰는 새 1:1 도전장 · 묶음은 처음 도전장(p)으로 이어요
       if (b.from) {
         const f = String(b.from); if (!/^[a-f0-9]{8}$/.test(f)) return json({ error: "id" }, 400);
-        const r = await get(f); if (!r) return json({ error: "none" }, 404);
+        const r = await get(f); if (!r) return json({ error: "none" }, 404); vid = eff(r, vid, ruid);
         const k = r.a_vid === vid ? "a" : r.b_vid === vid ? "b" : ""; if (!k) return json({ error: "taken" }, 409);
         const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM vs WHERE (ip = ? OR a_vid = ?) AND at > ?").bind(ip, vid, Date.now() - 864e5).first();
         if (n && n.n >= 40) return json({ error: "daily limit" }, 429);
@@ -1270,7 +1305,7 @@ export async function handleApi({ request, env, params, ctx }) {
         return json({ ok: 1, id });
       }
       const id = String(b.id); if (!/^[a-f0-9]{8}$/.test(id)) return json({ error: "id" }, 400);
-      let r = await get(id); if (!r) return json({ error: "none" }, 404);
+      let r = await get(id); if (!r) return json({ error: "none" }, 404); vid = eff(r, vid, ruid);
       // 도전 받기: 먼저 받은 한 사람만(1:1)
       if (b.join) {
         if (r.a_vid !== vid && !r.b_vid) { await env.DB.prepare("UPDATE vs SET b_vid = ?, b_uid = ?, b_nick = ?, bt = ? WHERE id = ? AND b_vid IS NULL").bind(vid, uid, nick, Date.now(), id).run(); r = await get(id); }

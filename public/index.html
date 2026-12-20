@@ -1738,7 +1738,7 @@ function storyForm(c,inl){const tp=S.stC||"";return `<div style="margin-top:12px
 const STPH=["여기 주차는 어때요?","밤에 조용한 편이에요?","출근길은 어때요?","역까지 걸을 만해요?","관리는 잘 되나요?","단지 산책하기 어때요?","이웃 분위기는 어때요?","살면서 좋은 점은요?"],STPHP=["입주 준비는 어때요?","주변 공사는 어때요?","분양받은 이유는요?"];
 function stPh(c){if(c.talk)return "이웃에게 물어보세요";const L=c.plan?STPHP:STPH;let h=0;for(const ch of String(c.id))h=(h*31+ch.charCodeAt(0))>>>0;return L[h%L.length]}
 // 맞대결 한마디 중 이 단지를 고른 사람의 글을 단지 이야기에도 같이 보여 줘요 (주민이 쓴 건 '주민' 표시)
-const isResU=(u,cid)=>{const h=docs[u]&&docs[u].home;return !!(h&&h.cid===cid)};
+const isResU=(u,cid)=>{const d=docs[u],h=d&&d.home;return !!(h&&h.cid===cid||d&&d.hres===cid)};
 function dmBlock(c){const L=[];for(const x of Object.values(DUEL||{})){if(x.a!==c.id&&x.b!==c.id)continue;for(const m of x.m||[])if(m.p===c.id&&!rptHid(mrKey(m)))L.push({...m,o:CID[x.a===c.id?x.b:x.a],a:x.a,b:x.b})}
   if(!L.length)return "";L.sort((p,q)=>(isResU(q.u,c.id)-isResU(p.u,c.id))||q.at-p.at);const op=S.dmbOpen===c.id,V=L.slice(0,op?12:3);
   return `<div style="margin-top:18px"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px"><b style="display:inline-flex;align-items:center;gap:6px;font-size:15px"><span style="display:inline-flex;color:var(--or2)">${ic("bolt",15,2.4)}</span>맞대결 한마디 <span class="num" style="font-weight:700;color:var(--mute)">${L.length}</span></b><span class="xs">이 단지를 고른 이유</span></div>
@@ -5887,21 +5887,23 @@ function vVsIn(id){if(!S.vsIn||S.vsIn.id!==id){S.vsIn={id};fetch("/api/vs?id="+i
   const dn=esc(String(R.d||"").replace(/\(.*\)/,""));
   if(R.open||(R.mine&&R[R.mine]&&R[R.mine].done))return vsTop()+vsResult(R)+vsPop(R);
   if(R.mine)return vsTop()+vsWait({k:"1:1 대결",h:"아직 내 차례가 남았어요",sub:`${dn} 문제 ${VSN}개 · 둘 다 풀면 점수 공개`,op:(R.mine==="a"?R.b&&R.b.nick:R.a.nick)||"",btn:vsBtnG("vsresume","내 차례 풀기")});
-  if(R.b)return vsTop()+vsWait({k:"도전장",h:"이미 다른 친구가 받은 도전장이에요",sub:`${dn} 문제 ${VSN}개`,btn:vsBtnG("vsnew","나도 도전장 만들기",`data-d="${esc(R.d)}"`)});
+  if(R.b)return vsTop()+vsWait({k:"도전장",h:"이미 다른 친구가 받은 도전장이에요",sub:`${dn} 문제 ${VSN}개`,btn:vsBtnG("vsnew","나도 도전장 만들기",`data-d="${esc(R.d)}"`)+vsExt()});
   const on=R.a.nick||"친구";
   return vsTop()+`<div class="pad" style="margin-top:14px">
     <div class="vshero" style="padding:22px 16px 20px;text-align:center"><div style="position:relative">
       <span style="font-size:12px;font-weight:800;color:#b88a2c;letter-spacing:.08em">도전장</span>
-      <h2 style="margin-top:6px;font-size:20px;line-height:1.4">${R.a.nick?esc(R.a.nick)+"님이":"친구가"} 대결을 신청했어요</h2>
+      <h2 style="margin-top:6px;font-size:20px;line-height:1.4">${R.a.nick?esc(R.a.nick)+"님이 대결을 신청했어요":"대결 신청이 왔어요"}</h2>
       <div style="margin-top:4px;font-size:12.5px;line-height:1.6;color:var(--mute)"><span style="display:block">${dn} 문제 ${VSN}개</span><span style="display:block;white-space:nowrap">많이 맞히면 승리 · 같으면 빨리 푼 쪽이 승리</span></div>
       <div style="display:flex;align-items:center;justify-content:center;gap:10px;margin-top:20px">
-        <span style="flex:1;min-width:0;display:flex;flex-direction:column;align-items:center">${vsAv(on,56,0)}<span style="max-width:100%;margin-top:8px;font-size:13px;font-weight:800;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(on)}</span><b class="num" style="margin-top:4px;font-size:30px;line-height:1;font-weight:900;color:var(--line2)">?</b></span>
+        <span style="flex:1;min-width:0;display:flex;flex-direction:column;align-items:center">${vsAv(on,56,0)}<span style="max-width:100%;margin-top:8px;font-size:13px;font-weight:800;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(on)}</span></span>
         <span class="vsav vsglow vspop" style="width:46px;height:46px;font-size:15px;background:var(--card);color:#a8791f">VS</span>
-        <span style="flex:1;min-width:0;display:flex;flex-direction:column;align-items:center">${vsAv("",56,1)}<span style="margin-top:8px;font-size:13px;font-weight:800;color:var(--ink2)">나</span><b class="num" style="margin-top:4px;font-size:30px;line-height:1;font-weight:900;color:var(--line2)">?</b></span>
+        <span style="flex:1;min-width:0;display:flex;flex-direction:column;align-items:center">${vsAv("",56,1)}<span style="margin-top:8px;font-size:13px;font-weight:800;color:var(--ink2)">나</span></span>
       </div>
       ${vsBtnG("vsgo","도전 받기")}
-      <div style="margin-top:10px;font-size:12px;color:var(--mute)">점수는 둘 다 풀면 함께 공개돼요</div>
+      <div style="margin-top:10px;font-size:12px;color:var(--mute)">점수는 둘 다 풀면 함께 공개돼요</div>${vsExt()}
     </div></div></div>`}
+// 카톡 안 브라우저는 내 기기 기록이 없어 보낸 사람도 남처럼 보여요: 보낸 사람이면 기본 브라우저로 열어 이어 풀게
+function vsExt(){return INKAKAO?`<button data-act="vsext" style="display:block;margin:12px auto 0;padding:4px 8px;border:0;background:none;color:var(--mute);font-size:12.5px;font-weight:700;text-decoration:underline;text-underline-offset:3px">내가 보낸 도전장이면 기본 브라우저로 열기</button>`:""}
 // 대장전 아래 1:1 대결 카드: 친구가 끝낸 대결이 있으면 결과 줄을 먼저 보여줘요
 let VSST=null;
 function vsCard(){const my=vsMy();if(my.length&&!VSST&&!DEMO()){VSST={L:[]};fetch("/api/vs?vid="+VID+"&ids="+my.slice(0,10).map(x=>x.id).join(",")).then(r=>r.ok?r.json():{L:[]}).then(j=>{VSST=j;if(S.screen==="quiz"&&(j.L||[]).some(x=>x.open&&!vsSeen().includes(x.id)||!x.open&&x.opd&&!x.myd)){const y=scrollY;render();scrollTo(0,y)}}).catch(()=>{})}
@@ -5925,7 +5927,7 @@ function progCard(team){const o=qcGet(),{D}=qhexBuild(),cn=D.filter(g=>qcPct(g.d
   const row=(go,icn,t,sub,val,first)=>`<button ${go} style="display:flex;align-items:center;gap:12px;width:100%;padding:13px 14px;border:0;${first?"":"border-top:1px solid var(--line);"}background:none;color:inherit;text-align:left"><span style="flex:none;width:36px;height:36px;border-radius:11px;background:color-mix(in srgb,var(--nv) 8%,var(--card));color:var(--nv);display:flex;align-items:center;justify-content:center">${ic(icn,17,2.2)}</span><span style="flex:1;min-width:0"><b style="display:block;font-size:15px">${t}</b><span class="xs" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${sub}</span></span><b class="num" style="flex:none;font-size:15px;color:var(--or2)">${val}</b><span style="flex:none;color:var(--line2)">›</span></button>`;
   return `<div style="margin-top:14px;border:1px solid var(--line);border-radius:18px;background:var(--card);overflow:hidden">
     ${tm?row('data-act="qdmore"',"bolt",`${esc(tm.g)} 동네 대항전`,`${dn} · ${tm.sub}`,`${tm.r}위`,1):""}
-    ${row('data-go="qmap"',"map","서울 정복 지도",`${dn} 정복률 · ${cn}개 동 탐험`,`${cp}%`,!tm)}
+    ${row('data-go="qmap"',"map","서울 정복 지도",`${dn} 정복률 ${cp}% · 정복 ${D.filter(g=>qcPct(g.d,o)>=QCON).length}곳`,`${cn}<span style="font-size:12px;color:var(--mute)">/${D.length}</span>`,!tm)}
     ${row('data-go="learn"',"note","부동산 기초",rv?`<b style="color:var(--or2)">복습 ${rv}문제</b> · ${LRU.length}단원 ${ln}/${LRB.length}`:`청약·재건축·세금 ${LRU.length}단원 · ${ln}/${LRB.length}`,`${Math.round(ln/LRB.length*100)}%`,0)}
   </div>`}
 // 연속 도전 카드 안 맨 아래 한 줄: 오늘의 대장전 결과 (카드를 따로 두지 않아 화면이 넉넉해요)
@@ -6193,8 +6195,8 @@ function go(scr,push=true){if(scr==="quiz"&&S.screen!=="quiz"){qe("open");S.qmod
   if(S.visitSearch&&S.screen==="search"&&/^score-/.test(scr)){S.visitSearch=false;scr="visit-"+scr.slice(6);push=false}
   if(S.screen==="search"&&scr!=="search"){S.pnSearch=false;S.visitSearch=false;S.inspSearch=false}
 
-  // 동네 대장에서 단지로 들어갔다 돌아오면 보던 자리(시세·주거 Top 10 등) 그대로
-  const back=scr==="home"&&/^score-/.test(S.screen)&&SCY.home!=null&&SCY.dong===S.dong;if(S.screen==="home"&&scr!=="home"){SCY.home=scrollY;SCY.dong=S.dong}
+  // 동네 대장에서 단지·맞대결 등으로 들어갔다 뒤로 돌아오면 보던 자리(시세·주거 Top 10 등) 그대로
+  const back=scr==="home"&&(/^score-/.test(S.screen)||!push)&&SCY.home!=null&&SCY.dong===S.dong;if(S.screen==="home"&&scr!=="home"){SCY.home=scrollY;SCY.dong=S.dong}
   if(push&&S.screen!==scr)STACK.push(S.screen);
   if(S.screen!==scr){S.dpeek=false;if(/^(duel|poll)-/.test(scr))pollStale()}ov="";S.screen=scr;S.msg="";if(scr==="rate"&&!S.draft)S.draft=fromMine();
   try{history.replaceState(null,"",(location.pathname.startsWith("/p/")&&!scr.startsWith("poll-")?"/":"")+"#"+scr)}catch(e){}
@@ -6798,6 +6800,7 @@ document.addEventListener("click",async e=>{
   if(ds.act==="rvpick"){S.rvQon=false;S.rvSel=null;S.rvpId=ds.id;ov="rvpick";render();return}
   if(ds.act==="rvqgo"){S.rvSel=null;S.rvQm=+ds.m;S.rvpId=null;S.rvQon=true;if(rvQNext()){ov="rvpick"}render();return}
   if(ds.act==="rvqskip"){S.rvSel=null;const k=rvSkip();k.add(S.rvpId);ls.set("dj2-rvskip",JSON.stringify([...k]));if(!rvQNext())ov="";render();return}
+  if(ds.act==="vsext"){location.href="kakaotalk://web/openExternal?url="+encodeURIComponent(location.href);return}
   if(ds.act==="rvqstop"){S.rvSel=null;S.rvQon=false;ov="";render();return}
   if(ds.act==="rvqunskip"){ls.set("dj2-rvskip","[]");render();return}
   if(ds.rvpick!==undefined){const el=document.querySelector(`.kmap[data-rvp][data-k="${ds.rvpick}"]`),r=el&&el._rv;if(!r||!r.getPanoId())return toast("아직 불러오는 중이에요");S.rvSel={id:S.rvpId,pano:r.getPanoId(),vp:r.getViewpoint()};render();return}
