@@ -18,7 +18,9 @@
 <meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
 <meta name="naver-site-verification" content="8d384b884ea17d577265e2d8f3e61bd93b3e9806" />
 <meta property="og:url" content="https://daejang.app/">
-<link rel="preconnect" href="https://dapi.kakao.com" crossorigin><link rel="preconnect" href="https://t1.daumcdn.net" crossorigin>
+<link rel="preconnect" href="https://dapi.kakao.com"><link rel="preconnect" href="https://t1.daumcdn.net"><link rel="dns-prefetch" href="https://map.daumcdn.net"><link rel="dns-prefetch" href="https://map0.daumcdn.net"><link rel="dns-prefetch" href="https://map1.daumcdn.net"><link rel="dns-prefetch" href="https://map2.daumcdn.net"><link rel="dns-prefetch" href="https://map3.daumcdn.net"><link rel="dns-prefetch" href="https://rv.map.kakao.com">
+<!-- 카카오 지도·로드뷰 도구는 앱 코드와 함께 처음부터 받기 시작해요 (앱이 다 뜬 뒤에 받으면 첫 로드뷰가 늦어요) -->
+<script id="ksdk" async src="https://dapi.kakao.com/v2/maps/sdk.js?appkey=2204f000bb111a9fb7f9b3ab8bff0127&libraries=services&autoload=false" onload="try{kakao.maps.load(function(){window.__KOK=1;(window.__KQ||[]).forEach(function(f){f()})})}catch(e){window.__KERR=1}" onerror="window.__KERR=1"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@500;700&family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
@@ -6711,11 +6713,11 @@ document.addEventListener("click",async e=>{
   if(ds.act==="vsmore"&&ds.id){const dn=String(ds.d||"").replace(/\(.*\)/,"");vsPost({from:ds.id}).then(j=>{vsRem(j.id);VSST=null;qe("vsmore");shareOut(SHO+"/v/"+j.id,`${dn} 문제 10개로 1:1 대결해요. 둘 다 풀면 점수가 공개돼요`,"대장전 1:1 도전장")}).catch(()=>toast("잠시 뒤 다시 해 주세요"));return}
   if(ds.act==="vsresume"&&S.vsIn&&S.vsIn.rec){const R=S.vsIn.rec;S.dong=R.d;S.dongPick=1;S.vs={role:R.mine,id:R.id,rec:R,d:R.d,qs:R.qs};vsPlay();return}
   if(ds.act==="vssend"){const id=ds.id,V=S.vs,sc=V&&V.res?V.res.reduce((a,x)=>a+x,0):+ds.sc||0,dn=String(ds.d||(V&&V.d)||"").replace(/\(.*\)/,"");qe("vssend");shareOut(SHO+"/v/"+id,`${dn} 문제 10개로 1:1 대결해요. 둘 다 풀면 점수가 공개돼요`,"대장전 1:1 도전장");if(V&&V.id===id&&V.stage==="ready"&&!V.sent){V.sent=1;render()}return}
-  if(ds.qz&&S.qz&&!S.qz.ans){const Z=S.qz,a=CID[Z.q.a],b=CID[Z.q.b],T=QZT.find(x=>x[0]===Z.q.t),win=Z.q.win||(T[2](a)>T[2](b)?a.id:b.id);qzAns(Z,ds.qz,win);return}
-  if(ds.qzl&&S.qz&&!S.qz.ans&&S.qz.q&&S.qz.q.t==="lrn"){const Z=S.qz,[li,lk]=ds.qzl.split("|").map(Number),ok=lk===0,o=lrGet();lrMark(li,ok,lrDue().includes(li));if(ok){if(o[li]!==1){o[li]=1;lrSet(o)}}else if(o[li]!==1){o[li]=0;lrSet(o)}Z.lk=lk;qe("lrn");qzAns(Z,ok?"W":"L","W");return}
-  if(ds.act==="qznext"){if(S.qz.boost>0)S.qz.boost--;if(S.qz.ms&&S.qz.n%3===0&&qbrkOk()){ls.set("dj2-qbrk-"+S.dong,kstDay());S.qbrk={};S.qz.ms=0;render();scrollTo(0,0);return}S.qz.q=qzNextC();S.qz.ans=null;render();scrollTo(0,0);return}
-  if(ds.act==="qbrkdone"){if(ds.ok){S.qz.boost=5;setTimeout(()=>toast("보상 받았어요 · 다음 5문제 경험치 2배"),250)}S.qbrk=null;S.lcDm=null;S.qz.q=qzNextC();S.qz.ans=null;render();scrollTo(0,0);return}
-  if(ds.act==="qzagain"){S.qz={dong:S.dong,n:0,q:qzNextC(),ans:null,x2:qzDay().d!==kstDay()};render();scrollTo(0,0);return}
+  if(ds.qz&&S.qz&&!S.qz.ans){const Z=S.qz,a=CID[Z.q.a],b=CID[Z.q.b],T=QZT.find(x=>x[0]===Z.q.t),win=Z.q.win||(T[2](a)>T[2](b)?a.id:b.id);qzAns(Z,ds.qz,win);setTimeout(qzPreWarm,600);return}
+  if(ds.qzl&&S.qz&&!S.qz.ans&&S.qz.q&&S.qz.q.t==="lrn"){const Z=S.qz,[li,lk]=ds.qzl.split("|").map(Number),ok=lk===0,o=lrGet();lrMark(li,ok,lrDue().includes(li));if(ok){if(o[li]!==1){o[li]=1;lrSet(o)}}else if(o[li]!==1){o[li]=0;lrSet(o)}Z.lk=lk;qe("lrn");qzAns(Z,ok?"W":"L","W");setTimeout(qzPreWarm,600);return}
+  if(ds.act==="qznext"){if(S.qz.boost>0)S.qz.boost--;if(S.qz.ms&&S.qz.n%3===0&&qbrkOk()){ls.set("dj2-qbrk-"+S.dong,kstDay());S.qbrk={};S.qz.ms=0;render();scrollTo(0,0);return}S.qz.q=S.qzPre&&S.qzPre.dong===S.dong?S.qzPre.q:qzNextC();S.qzPre=null;S.qz.ans=null;render();scrollTo(0,0);return}
+  if(ds.act==="qbrkdone"){if(ds.ok){S.qz.boost=5;setTimeout(()=>toast("보상 받았어요 · 다음 5문제 경험치 2배"),250)}S.qbrk=null;S.lcDm=null;S.qz.q=S.qzPre&&S.qzPre.dong===S.dong?S.qzPre.q:qzNextC();S.qzPre=null;S.qz.ans=null;render();scrollTo(0,0);return}
+  if(ds.act==="qzagain"){S.qzPre=null;S.qz={dong:S.dong,n:0,q:qzNextC(),ans:null,x2:qzDay().d!==kstDay()};render();scrollTo(0,0);return}
   if(ds.act==="qzshare"){qe("share");const dn=String(S.dong||"").replace(/\(.*\)/,""),b=Math.max((S.qz&&S.qz.n)||0,qzBest()),nk=(me&&nickOf(docs[me]))||"";shareOut(SHO+"/z/"+b+"/"+encodeURIComponent(S.dong||"")+(b&&nk?"/"+encodeURIComponent(nk):""),b?`${dn} 문제 ${b}연속까지 맞혔어요. 넘어 볼래요?`:`${dn} 문제 같이 풀어 봐요`,"대장전");return}
   if(ds.act==="ddong"){S.ddq="";ov="ddong";render();return}
   if(ds.ddong){const d=ds.ddong;if(!DONGS.includes(d))return;S.dong=d;ls.set("dj2-dong",d);S.dongPick=1;S.hs="dong";S.viewGu=null;S.ddi=0;S.ddJust=0;S.ddShow=0;try{const r=JSON.parse(ls.get("dj2-drec")||"[]").filter(x=>x!==d);r.unshift(d);ls.set("dj2-drec",JSON.stringify(r.slice(0,6)))}catch(e){}ov="";render();if(S.screen==="quiz"){scrollTo(0,0);toast(`${d.replace(/\(.*\)/,"")} 문제로 바뀌었어요`)}else toast(`${d.replace(/\(.*\)/,"")} 오늘의 질문이에요`);return}
@@ -7094,7 +7096,10 @@ const API={
 /* ---------- 카카오맵: 스카이뷰 썸네일 · 로드뷰 ---------- */
 const KJS="2204f000bb111a9fb7f9b3ab8bff0127";
 let kP=null;
-function kakaoReady(){if(kP)return kP;kP=new Promise((res,rej)=>{setTimeout(()=>{console.warn("[대장] 카카오 지도 SDK 응답 없음 · 키/도메인/카카오맵 사용 설정 확인",typeof kakao);rej("timeout")},10000);const sc=document.createElement("script");sc.src=`https://dapi.kakao.com/v2/maps/sdk.js?appkey=${KJS}&libraries=services&autoload=false`;sc.onload=()=>{try{kakao.maps.load(()=>res(kakao))}catch(e){console.warn("[대장] 카카오 지도 SDK 오류",e);rej(e)}};sc.onerror=e=>{console.warn("[대장] 카카오 지도 SDK 로드 실패");rej(e)};document.head.appendChild(sc)});return kP}
+function kakaoReady(){if(kP)return kP;
+  // 머리말에서 미리 받기 시작한 도구가 있으면 그걸 기다려요
+  if(!window.__KERR&&document.getElementById("ksdk")){kP=new Promise((res,rej)=>{if(window.__KOK)return res(kakao);(window.__KQ=window.__KQ||[]).push(()=>res(kakao));const tm=setInterval(()=>{if(window.__KERR){clearInterval(tm);rej("load")}},300);setTimeout(()=>{clearInterval(tm);if(!window.__KOK)rej("timeout")},12000)});return kP}
+  kP=new Promise((res,rej)=>{setTimeout(()=>{console.warn("[대장] 카카오 지도 SDK 응답 없음 · 키/도메인/카카오맵 사용 설정 확인",typeof kakao);rej("timeout")},10000);const sc=document.createElement("script");sc.src=`https://dapi.kakao.com/v2/maps/sdk.js?appkey=${KJS}&libraries=services&autoload=false`;sc.onload=()=>{try{kakao.maps.load(()=>res(kakao))}catch(e){console.warn("[대장] 카카오 지도 SDK 오류",e);rej(e)}};sc.onerror=e=>{console.warn("[대장] 카카오 지도 SDK 로드 실패");rej(e)};document.head.appendChild(sc)});return kP}
 let ADDR=null;const GATE={};
 const GTL=(()=>{try{return JSON.parse(ls.get("dj2-gate")||"{}")||{}}catch(e){return {}}})();
 function gateOf(id){
@@ -7113,7 +7118,10 @@ function addrGate(id){return (ADDR?Promise.resolve(ADDR):fetch("/data/addr.json?
 const bearing=(a,b,c,d)=>{const t=Math.atan2((d-b)*Math.cos(a*Math.PI/180),c-a)*180/Math.PI;return (t+360)%360};
 // 대표 각도: 서버에서 받아 오고, 서버가 잠깐 안 될 때(한도 초과 등)는 이 기기에 저장해 둔 마지막 목록을 써요
 const viewsLocal=()=>{try{return JSON.parse(ls.get("dj2-views")||"{}")||{}}catch(e){return {}}};
-let VIEWS=null;const viewsP=fetch("/api/views").then(r=>{if(!r.ok)throw 0;return r.json()}).then(v=>{if(v&&typeof v==="object"&&!v.error){try{ls.set("dj2-views",JSON.stringify(v))}catch(e){}return v}throw 0}).catch(()=>viewsLocal()).then(v=>{VIEWS=v;applyLoc();return v});
+let VIEWS=null;const V0=viewsLocal();
+// 전에 받아 둔 대표 로드뷰 목록이 있으면 그걸로 바로 열고, 새 목록은 뒤에서 받아 바꿔요 (네트워크를 기다리지 않아요)
+const viewsP=fetch("/api/views").then(r=>{if(!r.ok)throw 0;return r.json()}).then(v=>{if(v&&typeof v==="object"&&!v.error){try{ls.set("dj2-views",JSON.stringify(v))}catch(e){}return v}throw 0}).catch(()=>viewsLocal()).then(v=>{VIEWS=v;applyLoc();return v});
+const viewsReady=Object.keys(V0).length>8?Promise.resolve(V0).then(v=>{if(!VIEWS){VIEWS=v;try{applyLoc()}catch(_){}}return v}):viewsP;
 // 운영자가 고친 단지 위치(_loc)를 원본 좌표 위에 덮어요
 function applyLoc(){const L=(VIEWS&&VIEWS._loc)||{},N=(VIEWS&&VIEWS._nm)||{};let ch=0;
   for(const [id,nm] of Object.entries(N)){const c=CID[id];if(c&&typeof nm==="string"&&nm&&c.name!==nm){if(!c.aka)c.aka=c.name;c.name=nm;ch=1}}for(const [id,p] of Object.entries(L)){const c=CID[id];if(c&&Array.isArray(p)&&p[0]&&(c.lat!==p[0]||c.lng!==p[1])){c.lat=p[0];c.lng=p[1];ch=1}}if(ch)try{const y=scrollY;render();scrollTo(0,y)}catch(_){}}
@@ -7135,9 +7143,14 @@ const isAdmin=()=>!!ls.get("dj2-admin")||!!S.acctAdmin;
 try{const r=new URLSearchParams(location.search).get("r");if(r&&/^[\w-]{1,64}$/.test(r)){const m=location.hash.match(/score-([A-Za-z0-9]+)/);ls.set("dj2-ref",JSON.stringify({u:r,cid:m?m[1]:"",at:Date.now()}));history.replaceState(null,"",location.pathname+location.hash)}}catch(e){}
 function refFor(cid,u){try{const r=JSON.parse(ls.get("dj2-ref")||"null");return !!(r&&r.u===u&&r.cid===cid&&Date.now()-r.at<PT.refttl)}catch(e){return false}}
 const ring=(la,ln,m,deg)=>[la+m/111000*Math.cos(deg*Math.PI/180),ln+m/(88200)*Math.sin(deg*Math.PI/180)];
+const rvNear=el=>{const r=el.getBoundingClientRect();return r.width>0&&r.bottom>-250&&r.top<innerHeight+250&&r.right>-60&&r.left<innerWidth+60};
+let RVIO=null;const RVW=new Map();
+function rvLater(el,fn){if(!window.IntersectionObserver){fn(el);return}
+  if(!RVIO)RVIO=new IntersectionObserver(es=>{for(const e of es){if(!e.isIntersecting)continue;const f=RVW.get(e.target);RVIO.unobserve(e.target);RVW.delete(e.target);if(f&&e.target.isConnected)f(e.target)}},{rootMargin:"250px 60px"});
+  for(const [x] of RVW)if(!x.isConnected){RVIO.unobserve(x);RVW.delete(x)}RVW.set(el,fn);RVIO.observe(el)}
 function hydrateMaps(){
   const els=[...document.querySelectorAll(".kmap:not([data-done])")];if(!els.length)return;
-  Promise.all([kakaoReady(),viewsP]).then(([k])=>{els.forEach(el=>{if(!el.isConnected)return;el.dataset.done="1";
+  Promise.all([kakaoReady(),viewsReady]).then(([k])=>{const one=el=>{if(!el.isConnected)return;el.dataset.done="1";
     if(el.dataset.bigmap){bigMap(k,el);return}
     if(el.dataset.near){nearMap(k,el);return}
     if(el.dataset.rvp){rvPickTile(k,el);return}
@@ -7197,7 +7210,9 @@ function hydrateMaps(){
           if(isAdmin())toast("대표 로드뷰가 열리지 않아 근처에서 찾았어요 · 대표를 다시 골라 주세요");el._vp=null}search()};
       if(fast){if(first){const ms=Math.max(0,6000-(Date.now()-t0rv));setTimeout(()=>{if(!first||!el.isConnected)return;saved0(fast[0],fast[2])},ms)}}
       else search()});
-  })}).catch(()=>{kP=null;els.forEach(el=>{const h=el.parentElement;h&&h.querySelectorAll(".rvt-off").forEach(x=>x.textContent="지도를 불러오지 못했어요")})});
+  };
+  // 화면에 보이는(곧 보일) 로드뷰부터 열어요 · 아래쪽·옆으로 가려진 것은 다가오면 열어서 사진을 받는 순서를 앞당겨요
+  els.forEach(el=>{if(!el.isConnected)return;if(el.dataset.rv&&!el.dataset.rvp&&!el.dataset.rvc&&!rvNear(el)){el.dataset.done="w";rvLater(el,one);return}one(el)})}).catch(()=>{kP=null;els.forEach(el=>{const h=el.parentElement;h&&h.querySelectorAll(".rvt-off").forEach(x=>x.textContent="지도를 불러오지 못했어요")})});
 }
 // 운영자: 대표 사진 고를 때 로드뷰 옆 작은 지도 · 단지(금색)와 지금 보는 위치·방향(파랑) · 지도를 누르면 그 근처 로드뷰로 이동
 function rvMini(k,el,rv,cl,la,ln){const host=el.parentElement;if(!host||host.querySelector(".rvmini")||host.offsetHeight<220)return;
@@ -7226,6 +7241,12 @@ const RVP={};function rvPicks(id){if(RVP[id])return RVP[id];const c=CID[id];
     // 후보 지점을 한 번에 다 물어보고(하나씩 기다리지 않게) 순서대로 앞 6장만
     Promise.all(C.map(q=>new Promise(r=>{let t=setTimeout(()=>r(null),6000);cl.getNearestPanoId(new k.maps.LatLng(q[0],q[1]),q[2],p=>{clearTimeout(t);r(p)})}))).then(P=>{const out=[],seen=new Set();for(const p of P)if(p&&!seen.has(p)&&out.length<6){seen.add(p);out.push(p)}res({out,g:gg})})}))}
 // 대기열: 지금 단지를 보는 동안 다음 두 단지의 후보를 미리 찾아 둬요
+// 대장전: 답을 고른 뒤 다음 문제를 미리 정해 두고, 그 두 단지 로드뷰를 화면 밖에서 먼저 받아 둬요 → '다음 문제'를 누르면 사진이 바로 떠요
+function qzPreWarm(){if(!S.qz||!S.qz.ans||S.qzPre&&S.qzPre.dong===S.dong)return;try{const q=qzNextC();S.qzPre={dong:S.dong,q};if(q&&q.t!=="map")rvWarm([q.a,q.b])}catch(e){S.qzPre=null}}
+function rvWarm(ids){kakaoReady().then(k=>{let pc={};try{pc=JSON.parse(ls.get("dj2-pano")||"{}")}catch(e){}
+  ids.forEach((id,i)=>{const c=CID[id];if(!c||!c.lat)return;const v=VIEWS&&VIEWS[id],box=document.createElement("div");box.style.cssText=`position:fixed;left:${-2000-i*400}px;top:0;width:320px;height:200px;opacity:0;pointer-events:none`;box.setAttribute("aria-hidden","true");document.body.appendChild(box);
+    const rv=new k.maps.Roadview(box),pos=new k.maps.LatLng(c.lat,c.lng);setTimeout(()=>box.remove(),9000);
+    if(v&&v[0])rv.setPanoId(v[0],pos);else if(pc[id])rv.setPanoId(pc[id],pos);else new k.maps.RoadviewClient().getNearestPanoId(pos,60,p=>{if(p&&box.isConnected)rv.setPanoId(p,pos)})})}).catch(()=>{})}
 function rvPrefetch(){if(!S.rvQon)return;const M=rvQ(),sk=rvSkip(),L=[];for(let m=S.rvQm||0;m<M.length&&L.length<2;m++)for(const x of M[m]){if(L.length>=2)break;if(!rvHas(x)&&!sk.has(x)&&x!==S.rvpId)L.push(x)}L.forEach(id=>{if(CID[id])rvPicks(id)})}
 function rvConfirm(k,el){const id=el.dataset.rvc,c=CID[id],sel=S.rvSel;if(!c||!sel)return;const rv=new k.maps.Roadview(el),cl=new k.maps.RoadviewClient();el._rv=rv;el._seen=new Set();let vp=sel.vp;
   k.maps.event.addListener(rv,"init",()=>{rv.relayout();if(vp){rv.setViewpoint(vp);vp=null}});rv.setPanoId(sel.pano,new k.maps.LatLng(c.lat,c.lng));setTimeout(()=>rvMini(k,el,rv,cl,c.lat,c.lng),80)}
@@ -7281,7 +7302,7 @@ if(S.logged==="")S.logged=null;
 if(S.dong&&(!DONGS.includes(S.dong)||!DHAS.has(S.dong))){S.dong=null;ls.set("dj2-dong","");if(S.screen==="home"){S.screen="start";S.dong="길음동"}}
 render();
 // 지도·로드뷰 도구는 첫 화면이 뜬 뒤 미리 받아 둬요 → 로드뷰가 나오는 화면에서 기다림이 줄어요
-(window.requestIdleCallback||(f=>setTimeout(f,1200)))(()=>{kakaoReady().catch(()=>{kP=null})},{timeout:2500});
+(f=>f())(()=>{kakaoReady().catch(()=>{kP=null})},{timeout:2500});
 proLoad();dvsLoad();fetch("/api/ucount").then(r=>r.ok?r.json():null).then(j=>{if(j&&+j.n){UCNT=+j.n;if(S.screen==="method")render()}}).catch(()=>{});
 {const d=new Date(Date.now()+9*36e5).toISOString().slice(0,10);if(ls.get("dj2-hit")!==d){fetch("/api/hit",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({vid:VID})}).then(r=>{if(r.ok)ls.set("dj2-hit",d)}).catch(()=>{})}}
 (async()=>{
