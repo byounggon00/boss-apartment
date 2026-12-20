@@ -526,6 +526,8 @@ summary::-webkit-details-marker{display:none}
 .rpah i.s{margin-left:10px!important}.rpah i.d{margin-right:1px}
 .std b{color:var(--onnv)!important}
 .stb span{white-space:nowrap}
+.stb b{white-space:nowrap;font-size:min(16px,4.4vw)!important;letter-spacing:-.02em}
+@media(max-width:400px){.stb i{display:none!important}.stb button{grid-template-columns:1fr!important}}
 .stgo{background:#fff!important;color:var(--nv)!important;box-shadow:0 6px 18px rgba(0,0,0,.28)!important}
 .stgo svg{color:var(--or2)}.stgo b{color:var(--nv)}
 .stn em{background:rgba(255,255,255,.14)!important;color:#f3d98b!important}
@@ -609,6 +611,14 @@ button.ddpick:active,button:active .ddpick{background:var(--or);color:#fff}
 .qzflow{background:linear-gradient(var(--card),var(--card)) padding-box,conic-gradient(from var(--qzfa),var(--or) 0deg,#f6e3a8 60deg,color-mix(in srgb,var(--or) 25%,var(--card)) 150deg,var(--or) 230deg,#f6e3a8 300deg,var(--or) 360deg) border-box!important;animation:qzw .5s cubic-bezier(.2,1.4,.4,1),qzfl 2.6s linear infinite}
 @keyframes qzfl{to{--qzfa:360deg}}
 @media (prefers-reduced-motion:reduce){.qzflow{animation:none}}
+
+/* narrow phones */.qt{font-size:min(16px,4.3vw)!important;gap:4px!important}.qt>span{white-space:nowrap}
+@media(max-width:400px){.qopts[style*="--qc:4"] .qt .qe{display:none!important}}
+@media(max-width:350px){.qopts .qt .qe{display:none!important}}
+@media(max-width:340px){.qt{padding:0 2px!important;font-size:min(16px,4vw)!important;letter-spacing:-.04em!important}}
+.qopts[style*="--qc:4"] .qt{font-size:min(15px,3.8vw)!important;letter-spacing:-.04em!important;padding:0 2px!important}
+.qopts[style*="--qc:3"] .qt{font-size:min(16px,4vw)!important}
+.stb b{white-space:nowrap;font-size:min(16px,4.4vw)!important;letter-spacing:-.02em}
 </style>
 </head>
 <body>
@@ -3802,7 +3812,7 @@ function vStart(){const fit=fitHas(S.fit),T=startTeaser();
     <div class="stb">
       <button data-seoulfull="1"><i>${ic("crown",16,2.2)}</i><b>${esc(RGN)} 대장 순위</b><span>구·동 상관없이 ›</span></button>
       ${fit?`<button data-go="fit"><i>${ic("target",16,2.2)}</i><b>맞춤 대장</b><span>내 순위 다시 보기 ›</span></button>`:`<button data-act="qrent"><i>${ic("target",16,2.2)}</i><b>전세·첫 집 찾기</b><span>출근지·예산 30초 ›</span></button>`}</div>
-    <div class="stf">투자 권유 아님 · 재건축·조망·층향은 점수에 넣지 않아요</div></div>`}
+    <div class="stf">투자 권유 아님<br>재건축·조망·층향은 점수에 넣지 않아요</div></div>`}
 // 📍 우리 동네: 누른 다음에만 위치를 물어요 → 가장 가까운 단지의 동
 function geoDong(hm){const fail=m=>{toast(m);if(hm){S.geoD=0;render();return}S.dong=null;S.onbStep=2;go("onboard")};if(!navigator.geolocation){fail("이 브라우저는 위치를 쓸 수 없어요 · 동 이름으로 찾아 주세요");return}if(hm){S.geoD=1;render()}toast("가까운 동네를 찾는 중이에요");
   navigator.geolocation.getCurrentPosition(p=>{const la=p.coords.latitude,ln=p.coords.longitude;let best=null,bd=1e12;for(const c of C){if(!c.lat)continue;const d=geoD(la,ln,c.lat,c.lng);if(d<bd){bd=d;best=c}}
@@ -5766,9 +5776,12 @@ const qzMul=Z=>(Z&&Z.boost>0?2:1);
 const qzWk=()=>{const k=new Date(Date.now()+9*36e5);return new Date(k.getTime()-((k.getUTCDay()+6)%7)*864e5).toISOString().slice(0,10)};
 const qzTot=()=>+(ls.get("dj2-qzt")||0),qzWkN=()=>{try{const o=JSON.parse(ls.get("dj2-qzw")||"{}");return o.w===qzWk()?(+o.c||0):0}catch(e){return 0}};
 function qzOk1(){ls.set("dj2-qzt",String(qzTot()+1));ls.set("dj2-qzw",JSON.stringify({w:qzWk(),c:qzWkN()+1}))}
-function qzSave(){const Z=S.qz;if(!Z||!Z.dong)return;ls.set("dj2-qzc-"+Z.dong,JSON.stringify({n:Z.n,q:Z.q,ans:Z.ans,lk:Z.lk,b0:Z.b0,boost:Z.boost||0,ms:Z.ms||0,nr:Z.nr||0}))}
+function qzSave(){const Z=S.qz;if(!Z||!Z.dong)return;ls.set("dj2-qzc-"+Z.dong,JSON.stringify({n:Z.n,q:Z.q,ans:Z.ans,lk:Z.lk,b0:Z.b0,boost:Z.boost||0,ms:Z.ms||0,nr:Z.nr||0,at:Date.now()}))}
 function qzLoad(){let o=null;try{o=JSON.parse(ls.get("dj2-qzc-"+S.dong)||"null")}catch(e){}const ok=o&&o.q&&(o.q.t==="lrn"?!!LRB[o.q.i]:QZT.some(t=>t[0]===o.q.t)&&(o.q.o?o.q.o.every(i=>CID[i]):CID[o.q.a]&&CID[o.q.b]));
-  S.qz=ok?{dong:S.dong,n:+o.n||0,q:o.q,ans:o.ans||null,lk:o.lk,b0:o.b0,boost:+o.boost||0,ms:o.ms||0,nr:o.nr||0}:{dong:S.dong,n:+(o&&o.n)||0,q:qzNextC(),ans:null};if(!ok)qzSave()}
+  // 한참(20분 넘게) 있다가 다시 열면: 이미 답한 문제 화면 대신 새 문제로 · 연속 기록은 그대로 이어요
+  const stale=ok&&o.ans&&Date.now()-(+o.at||0)>12e5;
+  S.qz=ok&&!stale?{dong:S.dong,n:+o.n||0,q:o.q,ans:o.ans||null,lk:o.lk,b0:o.b0,boost:+o.boost||0,ms:o.ms||0,nr:o.nr||0}:{dong:S.dong,n:+(o&&o.n)||0,q:qzNextC(),ans:null,boost:ok?+o.boost||0:0};if(!ok||stale)qzSave();
+  if(stale&&S.qz.n>=2)setTimeout(()=>toast(`${S.qz.n}연속에서 이어 가요`,{k:"다시 왔어요",i:"flame"}),400)}
 // 사는 단지 고르기: 큰 단지 8곳 먼저, "목록에 없어요"를 누르면 동네 단지 전부(가나다순)
 function lcGrid(d,mt,ex){const A=C.filter(c=>c.dong===d&&!c.plan&&!(ex||[]).some(p=>p&&p.id===c.id)),big=A.filter(c=>c.units>=100).sort((a,b)=>b.units-a.units).slice(0,8),all=S.lcAll===d;
   const sub=c=>[c.units?c.units.toLocaleString()+"세대":"",c.year?c.year+"년":""].filter(Boolean).join(" · ");
@@ -6226,7 +6239,7 @@ let ov="";
 // 사용자가 누르지 않았는데 데이터가 와서 다시 그릴 때는 등장 애니메이션을 다시 틀지 않아요 (가만히 있는데 깜빡이는 것 방지)
 let UXT=Date.now();
 // 퀴즈를 아래 탭으로 열었는지 (탭으로 열면 뒤로 버튼 없이)
-addEventListener("click",e=>{const g=e.target.closest&&e.target.closest("[data-go]");if(g)S.qzTab=!!g.closest("#tabs")&&g.dataset.go==="quiz"},true);for(const ev of ["pointerdown","keydown","hashchange","popstate"])addEventListener(ev,()=>{UXT=Date.now()},true);
+addEventListener("click",e=>{const g=e.target.closest&&e.target.closest("[data-go]");if(g)S.qzTab=!!g.closest("#tabs")&&g.dataset.go==="quiz"},true);for(const ev of ["pointerdown","keydown","hashchange","popstate"])addEventListener(ev,()=>{UXT=Date.now();if(UXT-(+ls.get("dj2-act")||0)>6e4)ls.set("dj2-act",String(UXT))},true);
 let RQK=null;function render(){
   const A=agg(),scr=S.screen,app=$("app"),rqk=scr==="quiz"&&S.qz&&S.qz.q?S.qz.dong+"|"+qzKey(S.qz.q)+"|"+S.qz.ans:null;app.classList.toggle("noanim",Date.now()-UXT>900||(!!rqk&&rqk===RQK&&!!S.qz.ans));RQK=rqk;aggDuel();document.body.classList.toggle("wide",scr==="opsadm"||scr==="proadm");
   if(!S.dong&&(scr.startsWith("qs-")||scr==="quick"||scr==="qres"))S.dong=DONGS.includes("길음동")?"길음동":DONGS[0];
@@ -7227,7 +7240,10 @@ if(S.logged==="")S.logged=null;
 {try{const w=new URLSearchParams(location.search).get("w");if(w&&/^[A-Za-z0-9]{3,20}$/.test(w)){S.wDef=w;history.replaceState(null,"","/"+location.hash)}}catch(_){}}
 {if(/^\/q\/?$/.test(location.pathname)&&!location.hash){S.qInv=1;try{history.replaceState(null,"","/#quick")}catch(_){}}}
 {const cm=location.pathname.match(/^\/c\/([A-Za-z0-9]+)\/?$/);if(cm&&!location.hash)try{history.replaceState(null,"","/#score-"+cm[1])}catch(_){}}
-{const h=location.hash.slice(1);if(VALID.test(h)&&h!=="onboard"){S.screen=h;if(!S.dong){const m=h.match(/^(?:score|visit|duel)-([A-Za-z0-9]+)/),c=m&&CID[m[1]];S.dong=c?c.dong:"길음동";if(c&&!ls.get("dj2-dong"))ls.set("dj2-dong",c.dong)}}
+{let h=location.hash.slice(1);
+  // 오래(6시간 넘게) 있다가 열면 대장전 한가운데가 아니라 동네 대장(첫 화면)부터
+  {const away=Date.now()-(+ls.get("dj2-act")||0);if(h==="quiz"&&ls.get("dj2-act")&&away>216e5){h="home";try{history.replaceState(null,"","/#home")}catch(_){}}ls.set("dj2-act",String(Date.now()))}
+  if(VALID.test(h)&&h!=="onboard"){S.screen=h;if(!S.dong){const m=h.match(/^(?:score|visit|duel)-([A-Za-z0-9]+)/),c=m&&CID[m[1]];S.dong=c?c.dong:"길음동";if(c&&!ls.get("dj2-dong"))ls.set("dj2-dong",c.dong)}}
   // 처음 온 사람: 서열부터 (구 대장 1위·Top 3 → 맞대결 → 내 조건)
   else if(!h&&!ls.get("dj2-dong")){S.screen="start";S.dong="길음동";try{history.replaceState(null,"","#start")}catch(_){}}}
 if(S.dong&&(!DONGS.includes(S.dong)||!DHAS.has(S.dong))){S.dong=null;ls.set("dj2-dong","");if(S.screen==="home"){S.screen="start";S.dong="길음동"}}
