@@ -1091,13 +1091,46 @@ export async function handleApi({ request, env, params, ctx }) {
     return json({ error: "method" }, 405);
   }
   // 주민 체크: 단지마다 장점 문항에 그래요/아니에요 (기기마다 한 번 · 바꾸면 덮어써요)
+  // 주민이 알려 주는 학교: 우리 단지 아이들이 실제로 다니는 초·중학교 (기기마다 하나 · 연도와 함께) · 학교 평가는 받지 않아요
+  if (route === "sch") {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS schv (cid TEXT, k TEXT, vid TEXT, s TEXT, y INTEGER, at INTEGER, ip TEXT, PRIMARY KEY (cid, k, vid))").run();
+    const okC = (c) => /^[A-Za-z0-9_-]{2,30}$/.test(c || "");
+    if (method === "POST") {
+      let b = {}; try { b = await request.json(); } catch {}
+      const c = String(b.c || ""), k = String(b.k || ""), vid = String(b.vid || ""), sn = b.s == null ? null : String(b.s).replace(/[<>"&]/g, "").slice(0, 30);
+      if (!okC(c) || !["e", "m"].includes(k) || !/^[a-z0-9]{8,24}$/.test(vid)) return json({ ok: 0 }, 400);
+      if (!sn) await env.DB.prepare("DELETE FROM schv WHERE cid = ? AND k = ? AND vid = ?").bind(c, k, vid).run();
+      else await env.DB.prepare("INSERT OR REPLACE INTO schv (cid, k, vid, s, y, at, ip) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(c, k, vid, sn, new Date(Date.now() + 9 * 36e5).getUTCFullYear(), Date.now(), request.headers.get("cf-connecting-ip") || "").run();
+      return json({ ok: 1 });
+    }
+    if (method === "GET") {
+      const y0 = new Date(Date.now() + 9 * 36e5).getUTCFullYear() - 2;
+      // 대장전 문제용: 여러 단지의 학교별 답 수 · 3명 이상 답한 단지만
+      const ag = String(url.searchParams.get("agg") || "").split(",").filter(okC).slice(0, 120);
+      if (ag.length) {
+        const { results } = await env.DB.prepare(`SELECT cid, k, s, COUNT(*) n FROM schv WHERE y >= ? AND cid IN (${ag.map(() => "?").join(",")}) GROUP BY cid, k, s`).bind(y0, ...ag).all();
+        const A = {}; for (const r of results || []) { const o = ((A[r.cid] = A[r.cid] || {})[r.k] = A[r.cid][r.k] || {}); o[r.s] = r.n; }
+        for (const c of Object.keys(A)) for (const k of Object.keys(A[c])) if (Object.values(A[c][k]).reduce((x, y) => x + y, 0) < 3) delete A[c][k];
+        return json({ A }, 200, { "cache-control": "public, max-age=600" });
+      }
+      const c = String(url.searchParams.get("c") || ""), vid = String(url.searchParams.get("vid") || "");
+      if (!okC(c)) return json({ error: "c" }, 400);
+      const { results } = await env.DB.prepare("SELECT k, s, COUNT(*) n FROM schv WHERE cid = ? AND y >= ? GROUP BY k, s").bind(c, y0).all();
+      const S = {}; for (const r of results || []) (S[r.k] = S[r.k] || {})[r.s] = r.n;
+      const M = {}; if (/^[a-z0-9]{8,24}$/.test(vid)) { const m = await env.DB.prepare("SELECT k, s FROM schv WHERE cid = ? AND vid = ?").bind(c, vid).all(); for (const r of m.results || []) M[r.k] = r.s; }
+      return json({ S, M }, 200, { "cache-control": "no-store" });
+    }
+    return json({ error: "method" }, 405);
+  }
   if (route === "lchk") {
-    const QS = ["kid", "quiet", "park", "light", "mgmt", "neigh", "shop", "pet"];
+    const QS = ["kid", "quiet", "park", "light", "mgmt", "neigh", "shop", "pet", "ksafe", "kwalk", "kacad", "kpeer", "kcare", "ppre", "pbus", "mnight", "mstudy"];
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS lchk (cid TEXT, q TEXT, vid TEXT, v INTEGER, at INTEGER, ip TEXT, PRIMARY KEY (cid, q, vid))").run();
     if (method === "POST") {
       let b = {}; try { b = await request.json(); } catch {}
-      const c = String(b.c || ""), q = String(b.q || ""), vid = String(b.vid || ""), v = typeof b.v === "number" && b.v >= 0 && b.v <= 1 ? Math.round(b.v * 6) / 6 : null; // 7단계(0, 1/6 … 1) · 예전 0/1도 그대로
-      if (!/^[A-Za-z0-9_-]{2,30}$/.test(c) || !QS.includes(q) || !/^[a-z0-9]{8,24}$/.test(vid)) return json({ ok: 0 }, 400);
+      const c = String(b.c || ""), q = String(b.q || ""), vid = String(b.vid || "");
+      // wk: 정문에서 가까운 역까지 걸어서 몇 분(1~40분) · 나머지는 7단계(0, 1/6 … 1) · 예전 0/1도 그대로
+      const v = q === "wk" || q === "ew" ? (Number.isInteger(b.v) && b.v >= 1 && b.v <= 40 ? b.v : null) : typeof b.v === "number" && b.v >= 0 && b.v <= 1 ? Math.round(b.v * 6) / 6 : null;
+      if (!/^[A-Za-z0-9_-]{2,30}$/.test(c) || !(QS.includes(q) || q === "wk" || q === "ew" || q === "ex") || !/^[a-z0-9]{8,24}$/.test(vid)) return json({ ok: 0 }, 400);
       if (v == null) await env.DB.prepare("DELETE FROM lchk WHERE cid = ? AND q = ? AND vid = ?").bind(c, q, vid).run();
       else await env.DB.prepare("INSERT OR REPLACE INTO lchk (cid, q, vid, v, at, ip) VALUES (?, ?, ?, ?, ?, ?)").bind(c, q, vid, v, Date.now(), request.headers.get("cf-connecting-ip") || "").run();
       return json({ ok: 1 });
