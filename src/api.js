@@ -1639,10 +1639,12 @@ export async function handleApi({ request, env, params, ctx }) {
         await env.DB.prepare("CREATE TABLE IF NOT EXISTS views (cid TEXT PRIMARY KEY, pano INTEGER, pan REAL, tilt REAL, zoom REAL, updated INTEGER)").run();
         const { results } = await env.DB.prepare("SELECT * FROM views").all();
         const o = {};
-        const L = {}, N = {}, P = {};
-        for (const r of results) { o[r.cid] = r.photo ? [r.pano, r.pan, r.tilt, r.zoom, r.photo] : [r.pano, r.pan, r.tilt, r.zoom]; if (r.la && r.ln) L[r.cid] = [r.la, r.ln]; if (r.nm) N[r.cid] = r.nm; if (r.pla && r.pln) P[r.cid] = [r.pla, r.pln]; }
+        const L = {}, N = {}, P = {}, V = {};
+        for (const r of results) { o[r.cid] = r.photo ? [r.pano, r.pan, r.tilt, r.zoom, r.photo] : [r.pano, r.pan, r.tilt, r.zoom]; if (r.la && r.ln) L[r.cid] = [r.la, r.ln]; if (r.nm) N[r.cid] = r.nm; if (r.pla && r.pln) P[r.cid] = [r.pla, r.pln]; if (r.nv === 1 || r.nv === 0) V[r.cid] = r.nv; }
         // 운영자가 고친 단지 위치 (원본 좌표가 다른 단지를 가리킬 때)
         o._loc = L; o._nm = N; o._pp = P;
+        // 여기 어디 문제용: 대표 사진에 단지 이름이 보이는지 (1 보임 → 문제에서 빼요, 0 안 보임)
+        o._nv = V;
         return o;
       });
       return new Response(v, { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=60" } });
@@ -1675,6 +1677,12 @@ export async function handleApi({ request, env, params, ctx }) {
         await bust(env, "views");
         return json({ ok: true });
       }
+      // 대표 사진에 단지 이름(문주·간판)이 보이는지 표시
+      if (d.nv === 0 || d.nv === 1 || d.nv === null) {
+        try { await env.DB.prepare("ALTER TABLE views ADD COLUMN nv INTEGER").run(); } catch {}
+        await env.DB.prepare("UPDATE views SET nv = ? WHERE cid = ?").bind(d.nv, cid).run(); await bust(env, "views");
+        return json({ ok: true });
+      }
       if (typeof d.photo === "string") {
         const ph = /^[a-z0-9]{8,24}$/.test(d.photo) ? d.photo : null;
         await env.DB.prepare("INSERT INTO views (cid, pano, pan, tilt, zoom, updated, photo) VALUES (?, 0, 0, 0, 0, ?, ?) ON CONFLICT(cid) DO UPDATE SET photo=excluded.photo, updated=excluded.updated")
@@ -1685,13 +1693,14 @@ export async function handleApi({ request, env, params, ctx }) {
       // 로드뷰 지점의 좌표도 같이 저장: 카카오가 사진을 새로 찍어 지점 번호가 바뀌어도 같은 자리·같은 방향으로 다시 찾아요
       try { await env.DB.prepare("ALTER TABLE views ADD COLUMN pla REAL").run(); } catch {}
       try { await env.DB.prepare("ALTER TABLE views ADD COLUMN pln REAL").run(); } catch {}
+      try { await env.DB.prepare("ALTER TABLE views ADD COLUMN nv INTEGER").run(); } catch {}
       const pla = n(d.pla), pln = n(d.pln), okp = pla > 37 && pla < 38 && pln > 126.5 && pln < 127.5;
       // 바꾸기 전 대표는 기록으로 남겨요 (잘못 바뀌어도 되돌릴 수 있게)
       try {
         await env.DB.prepare("CREATE TABLE IF NOT EXISTS views_hist (cid TEXT, pano INTEGER, pan REAL, tilt REAL, zoom REAL, pla REAL, pln REAL, at INTEGER)").run();
         await env.DB.prepare("INSERT INTO views_hist (cid, pano, pan, tilt, zoom, pla, pln, at) SELECT cid, pano, pan, tilt, zoom, pla, pln, ? FROM views WHERE cid = ? AND pano > 0 AND pano != ?").bind(Date.now(), cid, Math.round(n(d.pano))).run();
       } catch {}
-      await env.DB.prepare("INSERT INTO views (cid, pano, pan, tilt, zoom, updated, pla, pln) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(cid) DO UPDATE SET pano=excluded.pano, pan=excluded.pan, tilt=excluded.tilt, zoom=excluded.zoom, updated=excluded.updated, pla=excluded.pla, pln=excluded.pln")
+      await env.DB.prepare("INSERT INTO views (cid, pano, pan, tilt, zoom, updated, pla, pln) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(cid) DO UPDATE SET pano=excluded.pano, pan=excluded.pan, tilt=excluded.tilt, zoom=excluded.zoom, updated=excluded.updated, pla=excluded.pla, pln=excluded.pln, nv=CASE WHEN views.pano=excluded.pano THEN views.nv ELSE NULL END")
         .bind(cid, Math.round(n(d.pano)), n(d.pan), n(d.tilt), n(d.zoom), Date.now(), okp ? pla : null, okp ? pln : null).run(); await bust(env, "views");
       return json({ ok: true });
     }
