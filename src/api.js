@@ -1249,7 +1249,7 @@ export async function handleApi({ request, env, params, ctx }) {
       if (!/^[a-z0-9]{8,24}$/.test(vid)) return json({ ok: 0 }, 400);
       const OK = ["open", "q", "ok", "d5", "d5done", "share", "team", "map", "h2h", "more", "lrn", "learnopen"];
       const st = [];
-      for (const [e, v] of Object.entries(E)) { const n = Math.min(500, Math.floor(+v || 0)); if (OK.includes(e) && n > 0) st.push(env.DB.prepare("INSERT INTO qev (day, e, vid, n) VALUES (?, ?, ?, ?) ON CONFLICT (day, e, vid) DO UPDATE SET n = MIN(5000, n + excluded.n)").bind(day, e, vid, n)); }
+      for (const [e, v] of Object.entries(E)) { const n = Math.min(500, Math.floor(+v || 0)); if ((OK.includes(e) || /^lu_[a-z]{2}$/.test(e)) && n > 0) st.push(env.DB.prepare("INSERT INTO qev (day, e, vid, n) VALUES (?, ?, ?, ?) ON CONFLICT (day, e, vid) DO UPDATE SET n = MIN(5000, n + excluded.n)").bind(day, e, vid, n)); }
       if (st.length) await env.DB.batch(st.slice(0, 10));
       return json({ ok: 1 });
     }
@@ -1263,6 +1263,14 @@ export async function handleApi({ request, env, params, ctx }) {
       return json({ L: results || [], D1: R2 || [] });
     }
     return json({ error: "method" }, 405);
+  }
+  // 부동산 기초 BEST: 최근 14일 가장 많은 기기가 푼 단원 하나 (기기 20대 미만이면 없음) · 개인 정보 없음
+  if (route === "lrbest" && method === "GET") {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS qev (day TEXT, e TEXT, vid TEXT, n INTEGER, PRIMARY KEY (day, e, vid))").run();
+    const since = new Date(Date.now() + 9 * 36e5 - 14 * 864e5).toISOString().slice(0, 10);
+    const r = await env.DB.prepare("SELECT e, COUNT(DISTINCT vid) u FROM qev WHERE day >= ? AND e LIKE 'lu\\_%' ESCAPE '\\' GROUP BY e ORDER BY u DESC LIMIT 1").bind(since).first();
+    const ok = r && r.u >= 20;
+    return json({ u: ok ? String(r.e).slice(3) : null, n: ok ? r.u : 0 }, 200, { "cache-control": "public, max-age=3600" });
   }
   // 내 퀴즈 진행(정복 지도·부동산 기초·경험치): 로그인한 사람만 계정에 저장 · 본인만 읽어요
   if (route === "prog") {
