@@ -294,7 +294,7 @@ export async function handleApi({ request, env, params, ctx }) {
     const g = String(url.searchParams.get("g") || "");
     if (!/^[가-힣]{2,4}구$/.test(g)) return json({ error: "g" }, 400);
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS news (g TEXT PRIMARY KEY, data TEXT, at INTEGER)").run();
-    const NK = g + "|v6", row = await env.DB.prepare("SELECT data, at FROM news WHERE g = ?").bind(NK).first(), dbg = url.searchParams.get("dbg") === "1";
+    const NK = g + "|v7", row = await env.DB.prepare("SELECT data, at FROM news WHERE g = ?").bind(NK).first(), dbg = url.searchParams.get("dbg") === "1";
     // 빈 결과는 20분만 기억해요 (기사가 없던 때의 빈 목록이 3시간 동안 남지 않게)
     if (!dbg && row && Date.now() - row.at < (row.data && row.data !== "[]" ? 3 * 3600e3 : 20 * 60e3)) return json({ L: JSON.parse(row.data || "[]") }, 200, { "cache-control": "public, max-age=600" });
     // 오래된 목록이 있으면 바로 돌려주고, 새 기사는 뒤에서 받아 둬요 (사용자가 기다리지 않게)
@@ -312,12 +312,15 @@ export async function handleApi({ request, env, params, ctx }) {
     // 그 구의 동 이름·대표 단지 이름이 제목에 들어간 기사만 (범용 시세 기사는 빼요)
     let T = { dongs: [], apts: [] }; try { T = await guTerms(env, g); } catch {}
     const dongs = T.dongs.map((d) => d.replace(/\(.*?\)/g, "")).filter((d) => d.length >= 2), dongShort = dongs.map((d) => d.replace(/\d*동$/, "")).filter((d) => d.length >= 2);
-    const hit = (t) => { const z = t.replace(/\s/g, ""); return z.includes(g) || (gs.length >= 2 && !["강서", "중"].includes(gs) && new RegExp(gs + "(?![가-힣]{0,1}(시|군))").test(z) && /아파트|재건축|재개발|분양|청약|단지|정비|역세권|학군|집값|전세|매매/.test(z)) || z.includes(gs + "구") || z.includes(gs + "뉴타운") || dongs.some((d) => z.includes(d)) || dongShort.some((d) => new RegExp(d + "(\\d*동|역|뉴타운|\\d*구역)").test(z)) || T.apts.some((n) => z.includes(n)); };
+    const RE = /아파트|재건축|재개발|분양|청약|단지|정비|역세권|학군|학교|통학|집값|전세|매매|부동산|개발|착공|준공|입주|교통|철도|노선|도로|공원|주택|뉴타운|용적률|신속통합|모아타운|시세|거래/;
+    // 구 이름만 들어간 기사는 부동산·생활 낱말이 같이 있을 때만 (구의회 예산 같은 일반 기사는 빼요)
+    const hit = (t) => { const z = t.replace(/\s/g, ""); return (z.includes(g) && RE.test(z)) || (gs.length >= 2 && !["강서", "중"].includes(gs) && new RegExp(gs + "(?![가-힣]{0,1}(시|군))").test(z) && /아파트|재건축|재개발|분양|청약|단지|정비|역세권|학군|집값|전세|매매/.test(z)) || z.includes(gs + "구") || z.includes(gs + "뉴타운") || dongs.some((d) => z.includes(d)) || dongShort.some((d) => new RegExp(d + "(\\d*동|역|뉴타운|\\d*구역)").test(z)) || T.apts.some((n) => z.includes(n)); };
     // '역'은 역 이름(보문역~, 길음역 등)일 때만 교통 · 지역·전역·구역·역대 같은 말은 빼요
     const cat = (t) => /학교|학군|초등|중학|고교|학원|교육|통학|입학/.test(t) ? "학군" : /철도|GTX|지하철|노선|교통|도로|버스|트램|경전철/.test(t) || /[가-힣]{2,}(?<![지전구영무권해상외내])역(?=세권|사거리|$|[\s~·,…'’"”)\]])/.test(t) ? "교통" : "단지";
-    const Q = [`${g} 재개발`, `${g} 재건축`, `${g} 청약 분양`, `${g} 학교 학군`, `${g} 교통 역`, `${g} 개발`, ...dongs.slice(0, 5).map((d) => `${d} 아파트`)];
+    // 최근 기사를 넉넉히: 구 단위 검색어 + 동 8곳 + 대표 단지 4곳
+    const Q = [`${g} 재개발`, `${g} 재건축`, `${g} 청약 분양`, `${g} 학교 학군`, `${g} 교통 역`, `${g} 개발`, `${g} 아파트`, `${g} 부동산`, `${g} 집값 전세`, `${g} 입주 착공`, ...dongs.slice(0, 8).map((d) => `${d} 아파트`), ...T.apts.slice(0, 4)];
     // 검색어 여러 개를 한꺼번에 보내요 (하나씩 기다리면 몇 초씩 걸려요)
-    const one = async (q) => { try { const qs = `query=${encodeURIComponent(q)}&display=30&sort=date`; return [q, HUB ? await fetch(`https://naverapihub.apigw.ntruss.com/search/v1/news?${qs}`, { headers: { "X-NCP-APIGW-API-KEY-ID": NID, "X-NCP-APIGW-API-KEY": NSEC } }) : await fetch(`https://openapi.naver.com/v1/search/news.json?${qs}`, { headers: { "X-Naver-Client-Id": NID, "X-Naver-Client-Secret": NSEC } })]; } catch { return [q, null]; } };
+    const one = async (q) => { try { const qs = `query=${encodeURIComponent(q)}&display=50&sort=date`; return [q, HUB ? await fetch(`https://naverapihub.apigw.ntruss.com/search/v1/news?${qs}`, { headers: { "X-NCP-APIGW-API-KEY-ID": NID, "X-NCP-APIGW-API-KEY": NSEC } }) : await fetch(`https://openapi.naver.com/v1/search/news.json?${qs}`, { headers: { "X-Naver-Client-Id": NID, "X-Naver-Client-Secret": NSEC } })]; } catch { return [q, null]; } };
     const RS = []; for (let i = 0; i < Q.length; i += 6) RS.push(...(await Promise.all(Q.slice(i, i + 6).map(one))));
     for (const [q, r] of RS) {
       try {
