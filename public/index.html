@@ -1494,7 +1494,7 @@ function lckSet(c,q,val,pop){const D=lckLoad(c);if(pop){S.lcPopDone=1;S.lcThx=c}
     if(Date.now()-(t._rvt||0)<800)return;const g=t._g;t._g=null;if(g&&(g.ign||g.dy>12&&g.dy>g.dx)){t._rvt=Date.now();t.value=g.v0;if(g.unset){t.classList.add("unset");t.style.removeProperty("--p")}else t.style.setProperty("--p",Math.round(val(t)*100)+"%");return}
     t.dataset.done="1";if(t.dataset.rsl){S.draft[t.dataset.rsl]=+t.value;S.msg="";const y=scrollY;render();scrollTo(0,y);return}if(t.dataset.lsd){const [c,q]=t.dataset.lsl.split("|");S.lcDr=S.lcDr||{};(S.lcDr[c]=S.lcDr[c]||{})[q]=val(t);t.dataset.done="";lcFormSync(c);return}const [c,q]=t.dataset.lsl.split("|");
     // 한 문항 카드(맞대결·대장전 아래)는 고른 뒤 1초 기다렸다 넘어가요 → 고른 자리를 눈으로 확인하고, 그사이 다시 고칠 수 있어요
-    if(t.dataset.lcp){clearTimeout(t._tm);t.dataset.done="";const v=val(t);t._tm=setTimeout(()=>{if(t.isConnected)lckSet(c,q,v,t.dataset.lcp)},1000);return}
+    if(t.dataset.lcp){t.dataset.done="";const b=t.closest(".lcpk1")&&t.closest(".lcpk1").querySelector(".lckok");if(b){b.disabled=false;b.style.opacity=1}return}
     lckSet(c,q,val(t),t.dataset.lcp)};
   let LSCR=0;addEventListener("scroll",()=>{LSCR=Date.now()},{passive:true});
   document.addEventListener("pointerdown",e=>{const t=e.target;if(t.classList&&t.classList.contains("lslr"))t._g={x:e.clientX,y:e.clientY,dx:0,dy:0,v0:t.value,unset:t.classList.contains("unset"),ign:Date.now()-LSCR<400}},true);
@@ -1503,11 +1503,11 @@ function lckSet(c,q,val,pop){const D=lckLoad(c);if(pop){S.lcPopDone=1;S.lcThx=c}
   document.addEventListener("input",e=>{const t=e.target;if(t.classList&&t.classList.contains("lslr"))paint(t)});
   document.addEventListener("change",e=>{const t=e.target;if(t.classList&&t.classList.contains("lslr"))commit(t)});
   document.addEventListener("pointerup",e=>{const t=e.target;if(t.classList&&t.classList.contains("lslr")&&t.classList.contains("unset"))setTimeout(()=>{if(t.isConnected&&t.dataset.done!=="1"){paint(t);commit(t)}},60)},true)})();
-function lckAsk(c,nx,done,head,pop,tot){const pa=pop?' data-lcp="1"':"",TT=tot||LCQ.length;return `<div style="margin-top:12px;padding:14px 14px 12px;border-radius:16px;background:var(--panel);text-align:left">
+function lckAsk(c,nx,done,head,pop,tot){const pa=pop?' data-lcp="1"':"",TT=tot||LCQ.length;return `<div class="lcpk1" style="margin-top:12px;padding:14px 14px 12px;border-radius:16px;background:var(--panel);text-align:left">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span style="display:inline-flex;align-items:center;gap:5px;min-width:0;color:var(--or2)">${ic("home",13,2.4)}<span class="xs" style="font-weight:800;color:var(--or2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${head}</span></span><span class="xs num" style="flex:none">${done+1} / ${TT}</span></div>
       <div style="height:3px;margin-top:8px;border-radius:2px;background:color-mix(in srgb,var(--ink2) 12%,var(--card));overflow:hidden"><i style="display:block;height:100%;width:${Math.round(done/TT*100)}%;background:var(--or);border-radius:2px;transition:width .3s"></i></div>
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:12px"><b style="font-size:17px">${nx[1]}</b>${lckDk(c.id,nx[0],null,pa)}</div>
-      ${lckSl(c.id,nx[0],null,pa)}</div>`}
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:12px"><b style="font-size:17px;line-height:1.4;word-break:keep-all;text-wrap:balance">${qBr(nx[1])}</b>${lckDk(c.id,nx[0],null,pa)}</div>
+      ${lckSl(c.id,nx[0],null,pa)}${pop?`<button class="lckok" data-lckok="${c.id}|${nx[0]}" disabled style="display:block;width:100%;min-height:44px;margin-top:12px;border-radius:12px;border:0;background:var(--nv);color:#fff;font-size:15px;font-weight:800;opacity:.35">확인</button>`:""}</div>`}
 // 맞대결·퀴즈를 마친 뒤 한 문항: 우리 집(여기 살아요)이 있으면 그 단지, 없으면 방금 본 두 단지 중 사는 곳을 물어요
 const lckMax=D=>Math.max(0,...Object.values((D&&D.S)||{}).map(r=>r[1]||0));
 function parProg(c,n){return `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px"><span style="min-width:0;font-size:13.5px;line-height:1.45;color:var(--ink2)">${n<3?`학부모 <b class="num" style="color:var(--or2)">${3-n}</b>명 더 모이면<br>동네 학부모 답에 올라가요`:`동네 학부모 답에<br>올라가 있어요`}</span><button data-lcshare="${c.id}" style="flex:none;display:inline-flex;align-items:center;gap:5px;min-height:34px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--ink2);font-size:13px;font-weight:700">${ic("share",14,2.2)} 이웃에게</button></div>`}
@@ -3904,7 +3904,7 @@ function nvCard(){const N=(VIEWS&&VIEWS._nv)||{},L=nvQ(),y=Object.values(N).filt
 function vNvQ(){const L=nvQ();let id=S.nvId;if(!id||!L.includes(id))id=S.nvId=L[0];
   if(!id)return sheet("nvh","이름 확인",`<div class="s" style="margin-top:12px">모두 확인했어요</div><button class="btn" data-act="closeov" style="width:100%;margin-top:14px;justify-content:center;min-height:46px">닫기</button>`);
   const c=CID[id],B=(v,l,pr)=>`<button data-act="picnv" data-id="${id}" data-v="${v}" style="min-height:52px;border-radius:14px;border:${pr?"0":"1px solid var(--line)"};background:${pr?"var(--nv)":"var(--card)"};color:${pr?"#fff":"var(--ink)"};font-size:15px;font-weight:800">${l}</button>`;
-  return sheet("nvh",`이름 확인 <span class="xs num" style="font-weight:700">남은 ${L.length.toLocaleString()}곳</span>`,`<div style="position:relative;aspect-ratio:16/10;margin-top:12px;border-radius:14px;overflow:hidden;background:var(--panel)">${apt(120,id)}<span class="kmap" data-rv="${c.lat},${c.lng}" data-id="${id}" data-qpic="1" style="position:absolute;inset:0"></span></div>
+  return sheet("nvh",`이름 확인 <span class="xs num" style="font-weight:700">남은 ${L.length.toLocaleString()}곳</span>`,`<div style="position:relative;aspect-ratio:16/10;margin-top:12px;border-radius:14px;overflow:hidden;background:var(--panel)">${apt(120,id)}<span class="kmap" data-rv="${c.lat},${c.lng}" data-id="${id}" data-qpic="1" data-mini="1" style="position:absolute;inset:0"></span><button data-act="saveview" data-id="${id}" style="position:absolute;right:10px;top:10px;z-index:9;min-height:34px;padding:0 12px;border:0;border-radius:999px;background:var(--gf);color:var(--ongf);font-size:12.5px;font-weight:800;box-shadow:0 2px 8px rgba(0,0,0,.3)">이 사진으로 대표</button></div>
     <div style="display:flex;align-items:baseline;gap:8px;margin-top:10px"><b style="font-size:16px">${esc(nmCore(c.name))}</b><span class="xs">${esc(c.dong)} · ${(c.units||0).toLocaleString()}세대</span></div>
     <div class="xs" style="margin-top:4px">문주·간판·외벽에 단지 이름이 보이나요?</div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px">${B(1,"이름 보여요",0)}${B(0,"이름 안 보여요",1)}</div>
@@ -5864,6 +5864,45 @@ LRB.push(
 ["im","전셋값이 매매가에 가까울수록 커지는 위험은?",["집값이 조금만 떨어져도 보증금을 돌려주기 어려워진다","월세가 오른다","세금이 줄어든다","대출이 쉬워진다"],"전세가율이 높으면 세입자에게도, 갭 투자자에게도 위험이 커져요.","국토교통부 전세사기 예방 안내",""],
 ["im","임대 놓은 집을 팔 때 세입자에 대해 맞는 것은?",["대항력 있는 세입자의 계약은 새 집주인에게 이어진다","계약이 자동 종료된다","세입자를 바로 내보낼 수 있다","보증금은 팔고 나서 안 돌려줘도 된다"],"매수인이 보증금 반환 의무를 이어받아요. 계약 기간과 갱신요구권도 매매 전에 확인해야 해요.","주택임대차보호법 제3조",""]
 );
+// 문항 200개 맞추기 (2026.12): 집 고르기 +6 · 경매 +10 · 분양 +10 · 임대 +10 · 끝에만 붙여요(진도는 번호로 저장)
+LRB.push(
+["hp","전용면적 84㎡ 아파트를 흔히 몇 평형이라고 부를까?",["34평형 안팎","25평형","84평형","45평형"],"전용 84㎡는 약 25평이지만, 계단·복도 같은 공용면적을 더한 공급면적(약 110㎡대)으로 불러서 '34평형'이라고 해요. 단지마다 공급면적은 조금씩 달라요.","주택공급에 관한 규칙 · 관행",""],
+["hp","발코니(서비스 면적)는 면적 계산에서 어떻게 될까?",["전용면적에도 공급면적에도 들어가지 않는다","전용면적에 들어간다","공용면적에 들어간다","등기부에 따로 면적이 적힌다"],"발코니는 '서비스 면적'이라 전용·공급면적 어디에도 들어가지 않아요. 그래서 확장하면 같은 평형도 실제 쓰는 공간이 넓어져요.","건축법 시행령 · 주택공급에 관한 규칙",""],
+["hp","아파트에서 '4베이'라고 할 때 '베이'란?",["앞쪽(햇빛 드는 쪽)에 나란히 놓인 방·거실 칸 수","건물의 층수","한 층의 엘리베이터 수","동과 동 사이 거리"],"베이는 전면 발코니 쪽에 나란히 놓인 칸 수예요. 베이가 많을수록 햇빛 드는 방이 많아요.","관행",""],
+["hp","'계단식'과 '복도식' 아파트의 차이로 맞는 것은?",["계단식은 한 층 계단·승강기를 두세 세대가, 복도식은 긴 복도를 여러 세대가 함께 쓴다","계단식은 엘리베이터가 없다","복도식은 모두 새 아파트다","둘은 이름만 다르다"],"계단식은 한 층에 2~3세대가 계단·승강기를 함께 쓰고, 복도식은 긴 외부 복도를 여러 세대가 함께 써요.","관행",""],
+["hp","'용적률'이 높은 단지라는 것은?",["대지 면적에 비해 건물 연면적이 크다","녹지 비율이 높다","주차 대수가 많다","건물이 낮다"],"용적률은 대지 면적 대비 건물 바닥면적 합계(연면적) 비율이에요. 높을수록 같은 땅에 더 많이, 높게 지은 거예요.","국토의 계획 및 이용에 관한 법률 제78조",""],
+["hp","'건폐율'이란?",["대지 면적 중 건물이 덮고 있는 바닥 면적의 비율","건물 연면적의 비율","단지 안 녹지 비율","지하주차장 비율"],"건폐율은 땅 위에서 건물이 차지하는 바닥 면적 비율이에요. 낮을수록 동 사이가 넓고 빈 땅이 많아요.","국토의 계획 및 이용에 관한 법률 제77조",""],
+["ag","경매로 낙찰받은 뒤 매각대금은 언제까지 내야 할까?",["법원이 정한 대금지급기한까지","입찰 당일","1년 안에 아무 때나","잔금 날짜를 낙찰자가 정한다"],"매각허가결정이 확정되면 법원이 대금지급기한을 정해 알려 줘요. 보통 확정일부터 1개월 안이에요.","민사집행법 제142조",""],
+["ag","낙찰자가 기한까지 대금을 내지 않으면 입찰보증금은?",["돌려받지 못한다","전액 돌려받는다","절반만 돌려받는다","다음 경매에 그대로 쓸 수 있다"],"대금을 내지 않으면 재매각을 하고, 전 낙찰자는 낸 보증금을 돌려받지 못해요.","민사집행법 제138조",""],
+["ag","경매 첫 매각기일의 최저매각가격은 보통 무엇을 기준으로 할까?",["법원이 맡긴 감정평가액","공시가격","직전 실거래가","채권자가 원하는 금액"],"법원이 감정인에게 평가를 맡겨 나온 감정가가 첫 최저매각가격이 돼요.","민사집행법 제97조",""],
+["ag","서울 법원 경매에서 유찰되면 다음 최저가는 보통 얼마나 낮아질까?",["20%","50%","5%","그대로다"],"서울 지역 법원은 보통 한 번 유찰될 때마다 최저가를 20%씩 낮춰요. 법원마다 30%인 곳도 있어요.","법원경매정보","2026.12"],
+["ag","확정일자를 받은 세입자가 경매에서 보증금을 받으려면?",["배당요구 종기까지 배당요구를 해야 한다","아무것도 안 해도 자동으로 받는다","낙찰자에게 직접 청구만 하면 된다","경매가 끝난 뒤 신청한다"],"우선변제권이 있어도 정해진 기한(배당요구 종기)까지 법원에 배당요구를 해야 배당을 받아요.","민사집행법 제88조",""],
+["ag","'소액임차인 최우선변제'란?",["보증금이 일정 금액 이하인 세입자가 일정액을 다른 권리보다 먼저 받는 것","모든 세입자가 보증금 전액을 먼저 받는 것","집주인이 먼저 돈을 받는 것","낙찰자가 보증금을 대신 내주는 것"],"보증금이 지역별 기준 이하인 세입자는 일정액을 담보권보다도 먼저 받아요. 기준 금액은 지역과 시기마다 달라요.","주택임대차보호법 제8조",""],
+["ag","공매 입찰은 주로 어디서 할까?",["한국자산관리공사 온비드","법원 경매법정","청약홈","주민센터"],"공매는 한국자산관리공사(캠코)의 온비드에서 온라인으로 입찰해요.","한국자산관리공사",""],
+["ag","경매에서 '배당'이란?",["매각대금을 권리 순위대로 채권자들에게 나눠 주는 것","낙찰자에게 이자를 주는 것","떨어진 입찰자에게 위로금을 주는 것","세입자에게 이사비를 주는 것"],"낙찰자가 낸 대금을 법원이 권리 순위에 따라 채권자들에게 나눠 주는 절차예요.","민사집행법 제145조",""],
+["ag","경매 입찰 뒤 '매각허가결정'에 대한 설명으로 맞는 것은?",["법원이 절차에 문제가 없는지 보고 매각 허가 여부를 정한다","입찰 당일 소유권이 바로 넘어간다","채권자가 낙찰자를 고른다","세입자가 동의해야 허가된다"],"매각기일 뒤 정해진 매각결정기일에 법원이 절차를 살펴 허가 여부를 결정해요.","민사집행법 제126조",""],
+["ag","'유치권' 신고가 있는 경매 물건을 조심하는 이유는?",["공사대금 등을 받을 때까지 점유를 주장할 수 있어 낙찰자 부담이 생길 수 있어서","등기부에 꼭 나와서","세금이 두 배라서","입찰이 금지돼서"],"유치권은 등기부에 나오지 않고, 성립하면 낙찰자가 떠안을 수 있어 사실관계를 꼼꼼히 봐야 해요.","민법 제320조 · 민사집행법 제91조",""],
+["bu","아파트 분양 계약금은 보통 분양가의 몇 %일까?",["10% 안팎","50%","1%","계약금은 없다"],"계약금은 보통 분양가의 10~20%이고, 단지마다 입주자모집공고에서 정해요.","입주자모집공고 관행",""],
+["bu","'후분양'이란?",["공사가 상당 부분 진행된 뒤 분양하는 방식","입주 10년 뒤 분양하는 방식","분양권을 다시 파는 것","임대주택만 가리키는 말"],"후분양은 골조 공사 등이 일정 단계 이상 진행된 뒤 분양해요. 실물을 보고 고를 수 있는 대신 납부 기간이 짧아요.","주택공급에 관한 규칙",""],
+["bu","견본주택(모델하우스)을 볼 때 알아 둘 점은?",["전시된 마감재 중 유상 옵션이 섞여 있을 수 있다","전시품은 모두 기본으로 들어간다","실제 집과 층고가 항상 같다","분양가에 가구가 포함된다"],"견본주택에는 돈을 더 내야 하는 옵션이 함께 전시되는 경우가 많아요. 표시를 꼭 확인해요.","관행",""],
+["bu","입주자모집공고에서 확인할 수 없는 것은?",["다른 당첨자의 이름","분양가와 납부 일정","신청 자격과 공급 세대수","당첨자 발표일"],"모집공고에는 분양가·일정·자격·세대수 등이 나와요. 당첨자 개인정보는 공개되지 않아요.","주택공급에 관한 규칙 제21조",""],
+["bu","입주 때 중도금 대출은 보통 어떻게 정리될까?",["잔금일에 주택담보대출로 바꾸거나 갚는다","입주하면 자동으로 없어진다","건설사가 대신 갚는다","10년 뒤에 갚는다"],"집단 중도금대출은 입주(잔금) 때 담보대출로 바꾸거나 직접 갚아 정리해요.","관행",""],
+["bu","분양 광고의 '중도금 무이자'란?",["중도금 대출 이자를 사업주체가 대신 부담한다","중도금을 안 내도 된다","잔금이 없다","계약금이 없다"],"중도금은 그대로 내야 하고, 그 대출 이자만 시행사·건설사가 부담한다는 뜻이에요.","관행",""],
+["bu","'시행사'와 '시공사'의 차이로 맞는 것은?",["시행사는 사업을 기획·분양하고 시공사는 건물을 짓는다","시행사가 건물을 짓는다","둘은 같은 회사를 부르는 말이다","시공사가 땅을 산다"],"시행사는 땅 확보·인허가·분양을 맡고, 시공사는 공사를 맡아요. 브랜드는 보통 시공사 것이에요.","관행",""],
+["bu","분양권 거래에서 '프리미엄(P)'이란?",["분양가보다 더 얹어 주는 웃돈","분양가 할인액","입주 후 관리비","중개보수"],"분양권을 사고팔 때 분양가에 더해 주고받는 웃돈을 프리미엄이라고 해요.","관행",""],
+["bu","사전방문에서 찾은 하자는 어떻게 처리될까?",["사업주체가 정해진 기한 안에 보수해야 한다","입주자가 직접 고쳐야 한다","사진만 남기고 끝난다","입주를 거절해야만 고쳐 준다"],"사전방문 때 보수를 요청한 하자는 사업주체가 법에서 정한 기한 안에 고쳐야 해요.","주택법 제48조의2",""],
+["bu","약속한 입주일보다 입주가 늦어지면 계약자는?",["공급계약서에 따른 지체상금을 받을 수 있다","아무것도 받을 수 없다","분양가가 오른다","계약금을 잃는다"],"공급계약서의 입주 지연 조항에 따라 늦어진 기간만큼 지체상금을 받을 수 있어요.","주택공급계약서 표준약관",""],
+["im","대출을 끼고 산 임대주택의 실제 수익은?",["대출 이자만큼 줄어든다","대출과 상관없다","대출을 받을수록 항상 늘어난다","세금이 사라진다"],"월세에서 대출 이자를 빼야 실제로 남는 돈이에요. 금리가 오르면 수익이 더 줄어요.","관행",""],
+["im","임대 계약의 '렌트프리'란?",["초기 일정 기간 월세를 받지 않기로 하는 조건","보증금이 없는 계약","관리비가 없는 계약","중개보수 면제"],"주로 상가·오피스에서 쓰는 조건으로, 계약 초기 몇 달 월세를 면제해 줘요.","관행",""],
+["im","등록 임대주택의 임대료를 올릴 때 상한은?",["직전 임대료의 5% 이내","10% 이내","제한 없음","1% 이내"],"등록임대사업자는 임대료를 올릴 때 5% 이내로만 올릴 수 있어요.","민간임대주택에 관한 특별법 제44조","2026.12"],
+["im","월세 세액공제는 누가 받을 수 있을까?",["요건을 갖춘 세입자","집주인","공인중개사","관리사무소"],"무주택 등 요건을 갖춘 세입자가 연말정산이나 종합소득세 신고 때 월세 일부를 세액공제받아요.","조세특례제한법 제95조의2",""],
+["im","보증금을 높이고 월세를 낮추는 '반전세'의 특징은?",["월세 부담은 줄지만 맡기는 보증금이 커진다","보증금이 없다","월세가 늘어난다","세금이 없다"],"보증금 비중이 커져 월세는 줄지만, 돌려받아야 할 보증금 규모가 커져요.","관행",""],
+["im","임대 수요(공실 위험)와 거리가 먼 것은?",["집주인의 출신 학교","역·직장과의 거리","주변 임대 수요","집의 관리 상태"],"공실 위험은 교통, 일자리, 수요, 집 상태 같은 조건과 관련이 있어요.","관행",""],
+["im","'수익형'과 '차익형' 부동산의 차이로 맞는 것은?",["수익형은 꾸준한 임대료, 차익형은 팔 때 가격 상승을 주로 본다","수익형은 세금이 없다","차익형은 임대를 못 놓는다","둘은 같은 말이다"],"임대료를 꾸준히 받는 쪽이 수익형, 매도 차익을 주로 기대하는 쪽이 차익형이에요.","관행",""],
+["im","장기일반민간임대주택으로 등록하면 지켜야 하는 임대의무기간은?",["10년","2년","4년","20년"],"2020년 8월 이후 등록하는 장기일반민간임대주택은 10년 동안 임대해야 해요.","민간임대주택에 관한 특별법 제43조","2026.12"],
+["im","세입자가 바뀔 때마다 드는 비용이 아닌 것은?",["재산세","중개보수","도배·청소","비어 있는 동안 못 받는 월세"],"재산세는 세입자와 상관없이 매년 내요. 나머지는 세입자가 바뀔 때 생기는 비용이에요.","관행",""],
+["im","주택임대소득을 따질 때 '주택 수'는 누구 기준으로 셀까?",["본인과 배우자 소유 주택을 합친다","가족 전체를 합친다","본인 것만 센다","세입자 주택도 센다"],"주택임대소득 과세에서 주택 수는 부부가 가진 주택을 합쳐서 세요.","소득세법 제12조 · 시행령 제8조의2",""]
+);
 LRU.push(["ag","경매·공매","bolt","말소기준권리·인수·명도",1],["bu","분양권·입주","cal","대금·전매·하자",1],["hp","집 고르기","home","향·구조·관리비",1],["im","임대·수익","won","수익률·임대소득세",1]);
 // 단원 순서 = 사용자 여정: 집 보는 눈 → 첫 거주(전월세) → 계약 → 돈(대출·세금) → 내 집 마련(청약·분양권) → 명의 → 심화(재건축·임대·경매)
 // 앞 단원 개념(대항력·등기·LTV 등)을 뒤 단원이 쓰도록 쉬운 것부터 · 문제 진도는 문제 번호로 저장돼서 순서를 바꿔도 그대로예요
@@ -5922,7 +5961,7 @@ function lrBlock(i,ans,attr){const x=LRB[i],U=LRU.find(u=>u[0]===x[0]),ui=LRU.in
     ${done?`<div class="qzend" style="margin-top:16px;padding:16px 16px 12px;border-radius:16px;background:var(--panel)"><b style="display:flex;align-items:center;gap:6px;font-size:14px;color:${good?"var(--or2)":"var(--ink)"}">${good?ic("check",15,2.6)+" 정답이에요":"해설"}</b><div style="margin-top:6px;font-size:14.5px;line-height:1.7;word-break:keep-all">${lrHl(x[3])}</div><div class="xs" style="display:flex;align-items:center;gap:5px;margin-top:10px;padding-top:8px;border-top:1px solid var(--line)">${ic("note",12,2.2)} ${x[4]}${x[5]?` · ${x[5]} 기준`:""}</div></div>`:""}
   </div>`}
 function lrEntry(){const o=lrGet(),n=LRB.filter((_,i)=>o[i]===1).length,p=Math.round(n/LRB.length*100);
-  return `<button data-go="learn" style="display:flex;align-items:center;gap:12px;width:100%;margin-top:12px;padding:12px 14px;border-radius:16px;border:1px solid var(--line);background:var(--card);color:inherit;text-align:left"><span style="flex:none;width:44px;height:44px;border-radius:14px;background:color-mix(in srgb,var(--nv) 9%,var(--card));color:var(--nv);display:flex;align-items:center;justify-content:center">${ic("note",20,2.2)}</span><span style="flex:1;min-width:0"><b style="display:block;font-size:15px">부동산 기초</b><span class="xs">${lrDue().length?`<b style="color:var(--or2)">복습 ${lrDue().length}문제</b> · `:"청약·재건축·세금 ${LRU.length}단원 · "}${n}/${LRB.length} 완료</span></span><b class="num" style="flex:none;color:var(--or2)">${p}%</b><span style="flex:none;color:var(--line2)">›</span></button>`}
+  return `<button data-go="learn" style="display:flex;align-items:center;gap:12px;width:100%;margin-top:12px;padding:12px 14px;border-radius:16px;border:1px solid var(--line);background:var(--card);color:inherit;text-align:left"><span style="flex:none;width:44px;height:44px;border-radius:14px;background:color-mix(in srgb,var(--nv) 9%,var(--card));color:var(--nv);display:flex;align-items:center;justify-content:center">${ic("note",20,2.2)}</span><span style="flex:1;min-width:0"><b style="display:block;font-size:15px">부동산 기초</b><span class="xs">${lrDue().length?`<b style="color:var(--or2)">복습 ${lrDue().length}문제</b> · `:"${LRU.length}단원 · "}${n}/${LRB.length} 완료</span></span><b class="num" style="flex:none;color:var(--or2)">${p}%</b><span style="flex:none;color:var(--line2)">›</span></button>`}
 const LRS=5,lrChunks=u=>{const L=lrUnit(u),o=[];for(let k=0;k<L.length;k+=LRS)o.push(L.slice(k,k+LRS));return o};
 const lrStepOf=(u,o)=>{const K=lrChunks(u),k=K.findIndex(c=>c.some(([,i])=>o[i]!==1));return k<0?K.length-1:k};
 function lrNext(o){for(const u of LRU){const L=lrUnit(u[0]),d=lrDone(u[0],o);if(d>0&&d<L.length)return u}return LRU.find(u=>lrDone(u[0],o)<lrUnit(u[0]).length)||null}
@@ -5936,8 +5975,8 @@ function lrStat(u){const o=lrGet(),W=lrRv(),F=lrF(),X=lrX(),I=u?lrUnit(u).map(([
 const lrTop=t=>`<div class="top"><button class="back bk2" data-act="lrback0" aria-label="뒤로">${ic("back",18)}<span>부동산 기초</span></button><div class="brand">${t}</div><span style="width:40px"></span></div>`;
 // 오답·개념 노트 한 줄: 문제 → 정답 · 줄을 누르면 해설이 펼쳐져요
 const lrCard=(i,open,tag)=>{const x=LRB[i];return `<button data-lrno="${i}" aria-expanded="${open?"true":"false"}" style="display:block;width:100%;padding:14px 16px;border:0;border-top:1px solid var(--line);background:none;color:inherit;text-align:left">
-    <span style="display:flex;align-items:flex-start;gap:10px"><b style="flex:1;min-width:0;font-size:15px;line-height:1.5;word-break:keep-all">${tag?`<span class="num" style="margin-right:6px;color:var(--mute);font-weight:800">${tag}</span>`:""}${x[1]}</b><span style="flex:none;margin-top:2px;color:var(--mute);transition:transform .2s;transform:rotate(${open?90:-90}deg)">${ic("back",15,2.2)}</span></span>
-    <span style="display:flex;align-items:baseline;gap:8px;margin-top:6px;font-size:14px;line-height:1.55;word-break:keep-all"><span style="flex:none;font-size:12px;font-weight:800;color:#a8791f">정답</span><span style="color:var(--ink2);font-weight:600">${x[2][0]}</span></span>
+    <span style="display:flex;align-items:flex-start;gap:10px"><b style="flex:1;min-width:0;font-size:15px;line-height:1.5;word-break:keep-all;text-wrap:balance">${tag?`<span class="num" style="margin-right:6px;color:var(--mute);font-weight:800">${tag}</span>`:""}${qBr(x[1])}</b><span style="flex:none;margin-top:2px;color:var(--mute);transition:transform .2s;transform:rotate(${open?90:-90}deg)">${ic("back",15,2.2)}</span></span>
+    <span style="display:flex;align-items:baseline;gap:8px;margin-top:6px;font-size:14px;line-height:1.55;word-break:keep-all"><span style="flex:none;font-size:12px;font-weight:800;color:#a8791f">정답</span><span style="color:var(--ink2);font-weight:600;text-wrap:balance">${x[2][0]}</span></span>
     ${open?`<span style="display:block;margin-top:10px;padding:11px 12px;border-radius:10px;background:var(--panel);font-size:13.5px;line-height:1.65;font-weight:400;word-break:keep-all">${lrHl(x[3])}</span>`:""}</button>`};
 function vLrNote(){const st=lrStat(),t=S.wnt==="ov"?"ov":"wr",L=(t==="ov"?st.ov:st.wr).slice().reverse(),O=S.lrop||[];
   const tab=(k,l,n)=>`<button data-act="lrwnt" data-k="${k}" style="flex:1;min-height:40px;border:0;border-radius:10px;background:${t===k?"var(--card)":"none"};box-shadow:${t===k?"0 1px 4px rgba(16,26,48,.1)":"none"};color:${t===k?"var(--ink)":"var(--mute)"};font-size:14px;font-weight:800">${l} <span class="num">${n}</span></button>`;
@@ -5995,7 +6034,7 @@ function qzBoard(){if(me&&S.logged&&!S.qcrSent&&!DEMO()){S.qcrSent=1;setTimeout(
   const mb=k==="cq"?qcCnt():qzWkB(),mine2=mi<0&&mb&&L&&L.length?`<div style="position:relative;display:flex;align-items:center;gap:14px;padding:14px 18px;border-top:1px solid var(--line);background:color-mix(in srgb,var(--nv) 4%,var(--card))"><i style="position:absolute;left:0;top:10px;bottom:10px;width:3px;border-radius:0 3px 3px 0;background:var(--nv)"></i><b style="flex:none;width:28px;text-align:center;font-size:12px;font-weight:800;color:var(--nv)">나</b><span style="flex:1;min-width:0;font-size:14px;color:var(--ink2)">${k==="cq"?"내 정복 기록이면":"이번 주 내 기록이면"} <b style="color:var(--ink)">${L.filter(x=>+x.b>mb).length+1}위</b></span><span style="flex:none;display:flex;align-items:baseline;gap:2px"><b class="num" style="font-size:20px;line-height:1;font-weight:900;color:var(--ink2)">${mb}</b><span style="font-size:11.5px;font-weight:700;color:var(--mute)">${u}</span></span></div>`:"";
   const more=L&&L.length>3?`<button data-act="qzlall" style="display:flex;align-items:center;justify-content:center;gap:4px;width:100%;padding:13px 0;border:0;border-top:1px solid var(--line);background:none;color:var(--ink2);font-size:13.5px;font-weight:700">${S.qzlAll?"접기":`${L.length}명 모두 보기`}<span style="display:inline-block;font-size:11px;transform:rotate(${S.qzlAll?-90:90}deg)">›</span></button>`:"";
   return `<div style="margin-top:26px"><div style="display:flex;align-items:center;justify-content:space-between"><b style="display:inline-flex;align-items:center;gap:6px;font-size:16px">${ic("crown",16,2.2)} 서울 순위</b>${DEMO()?`<span class="xs" style="flex:none">샘플</span>`:""}</div>
-    <div style="display:flex;gap:4px;margin-top:12px;padding:4px;border-radius:12px;background:var(--panel)">${tab("wk","이번 주 최고 연속")}${tab("cq","정복한 동네")}</div>
+    <div style="display:flex;gap:4px;margin-top:12px;padding:4px;border-radius:12px;background:var(--panel)">${tab("wk","이번 주 연속왕")}${tab("cq","정복왕")}</div>
     <div style="margin-top:10px;border:1px solid var(--line);border-radius:18px;background:var(--card);overflow:hidden;box-shadow:0 6px 18px rgba(16,26,48,.06)">${L==null?`<div class="xs" style="padding:18px;text-align:center">불러오는 중…</div>`:(rows?rows+mine2+more:`<div class="xs" style="padding:18px;text-align:center">아직 기록이 없어요 · 첫 1위가 되어 보세요</div>`)}</div>
     ${note?`<div class="xs" style="margin-top:8px;text-align:center">${note}</div>`:""}</div>`}
 // 연속 도전 쉬어가기: 5연속 마디에서 하루 한 번, 주민에게만 동네 분위기 3문항 (연속 기록은 그대로)
@@ -6257,7 +6296,7 @@ function qzBurst(n,rec){try{document.querySelectorAll(".qzbs").forEach(x=>x.remo
   qzCele({big:n,lb:rec?"연속 신기록":"연속 정답",xp:n%3===0?"보너스 경험치 +2":"최고 기록 경신"})}catch(e){}}
 function qzHud(QD,Z,qdi,o){const st=qzAtt(),{lvn,xp,lp,best,done,ok}=o,need=qlvNeed(lvn)-xp,b0=Z.b0==null?best:Z.b0,hot=b0>0&&Z.n>b0;
   // 마디(3연속마다)·신기록: 점수판 가운데에 메달이 톡 나타났다 사라져요
-  const nrec=Z&&done&&ok&&Z.nr&&Z.n===Z.b0+1,unl=S.qunl&&!S.qunl.r&&!(Z&&done&&ok&&Z.conq)&&Date.now()>=S.qunl.t&&Date.now()-S.qunl.t<3000?(S.qunl.r=1,S.qunl.n):"",medal=(()=>{if(Z&&done&&ok&&Z.conq&&!Z.conqC&&Date.now()-(Z.mt||0)<1500){Z.conqC=1;const d=esc(String(S.dong||"").replace(/\(.*\)/,""));setTimeout(()=>qzCele({th:"conq",big:"정복",lb:d||"동네",xp:"서울 순위 '정복한 동네'에 올라요",ms:2800}),300)}else if(unl){const k=S.qunl&&S.qunl.k;setTimeout(()=>qzCele(k==="퀘스트"?{th:"week",big:"주간 완주",lb:"이번 주 퀘스트",xp:"출석 지킴권 1장 · 경험치 +50",ms:2800}:{th:"unl",big:/문제$/.test(unl)?unl:unl+" 문제",lb:"새 문제가 열렸어요",xp:"이제 이 문제도 나와요",ms:2600}),200)}return ""})();
+  const nrec=Z&&done&&ok&&Z.nr&&Z.n===Z.b0+1,unl=S.qunl&&!S.qunl.r&&!(Z&&done&&ok&&Z.conq)&&Date.now()>=S.qunl.t&&Date.now()-S.qunl.t<3000?(S.qunl.r=1,S.qunl.n):"",medal=(()=>{if(Z&&done&&ok&&Z.conq&&!Z.conqC&&Date.now()-(Z.mt||0)<1500){Z.conqC=1;const d=esc(String(S.dong||"").replace(/\(.*\)/,""));setTimeout(()=>qzCele({th:"conq",big:"정복",lb:d||"동네",xp:"서울 순위 '정복왕'에 올라요",ms:2800}),300)}else if(unl){const k=S.qunl&&S.qunl.k;setTimeout(()=>qzCele(k==="퀘스트"?{th:"week",big:"주간 완주",lb:"이번 주 퀘스트",xp:"출석 지킴권 1장 · 경험치 +50",ms:2800}:{th:"unl",big:/문제$/.test(unl)?unl:unl+" 문제",lb:"새 문제가 열렸어요",xp:"이제 이 문제도 나와요",ms:2600}),200)}return ""})();
   const sc=(lb,v,c,an,ex)=>`<span style="display:flex;flex-direction:column;align-items:center;min-width:54px"><span style="font-size:11.5px;font-weight:700;color:${c?"#a8791f":"var(--mute)"};white-space:nowrap">${lb}</span><b class="num ${an?"qzn":""}" style="margin-top:3px;font-size:22px;line-height:1;font-weight:900;color:${c?"#a8791f":"var(--ink)"}">${v}</b>${ex||""}</span>`,pn=Z.n%3,pf=Z.n>0&&pn===0,pips=`<span title="3연속마다 보너스" style="display:flex;gap:5px;margin-top:6px">${[0,1,2].map(i=>`<i${!pf&&i===pn?' class="pipnx"':pf?` class="pipfull" style="animation-delay:${i*.15}s;width:11px;height:11px;border-radius:50%;`:""}${pf?"":` style="width:11px;height:11px;border-radius:50%;`}background:${pf||i<pn?["#dcc183","#c79d4e","#a8791f"][i]:"color-mix(in srgb,var(--ink2) 14%,var(--card))"}"></i>`).join("")}</span>`;
   return `<div style="position:relative;padding:13px 14px 12px;border-radius:18px;background:var(--card);border:1px solid var(--line);color:var(--ink);box-shadow:0 4px 14px rgba(16,26,48,.06)">${medal}
     <div style="display:flex;align-items:flex-start;gap:10px"><span style="flex:1;min-width:0"><span style="display:block;font-size:11.5px;font-weight:700;color:${hot?"#a8791f":"var(--mute)"}">${hot?"신기록 중":"연속"}</span><span style="display:flex;align-items:center;gap:10px;margin-top:3px"><b class="num ${done&&ok?"qzn":""}" style="font-size:32px;line-height:1;font-weight:900;color:${hot?"#a8791f":"var(--nv)"}">${Z.n}</b>${pips.replace("margin-top:6px","")}</span></span>
@@ -6270,7 +6309,7 @@ function progCard(team){const o=qcGet(),{D}=qhexBuild(),cn=D.filter(g=>qcPct(g.d
   return `<div style="margin-top:14px;border:1px solid var(--line);border-radius:18px;background:var(--card);overflow:hidden">
     ${tm?row('data-act="qdmore"',"bolt",`${esc(tm.g)} 동네 대항전`,`${dn} · ${tm.sub}`,`${tm.r}위`,1):""}
     ${row('data-go="qmap"',"map","서울 정복 지도",`${dn} 정복률 ${cp}% · 정복 ${D.filter(g=>qcPct(g.d,o)>=QCON).length}곳`,`${cn}<span style="font-size:12px;color:var(--mute)">/${D.length}</span>`,!tm)}
-    ${row('data-go="learn"',"note","부동산 기초",rv?`<b style="color:var(--or2)">복습 ${rv}문제</b> · ${LRU.length}단원 ${ln}/${LRB.length}`:`청약·재건축·세금 ${LRU.length}단원 · ${ln}/${LRB.length}`,`${Math.round(ln/LRB.length*100)}%`,0)}
+    ${row('data-go="learn"',"note","부동산 기초",rv?`<b style="color:var(--or2)">복습 ${rv}문제</b> · ${LRU.length}단원 ${ln}/${LRB.length}`:`${LRU.length}단원 · ${ln}/${LRB.length}`,`${Math.round(ln/LRB.length*100)}%`,0)}
   </div>`}
 // 연속 도전 카드 안 맨 아래 한 줄: 오늘의 대장전 결과 (카드를 따로 두지 않아 화면이 넉넉해요)
 function qd5In(){const sv=qd5Done();if(!sv)return "";const c=sv.res.filter(Boolean).length;return `<button data-act="qd5res" style="display:flex;align-items:center;gap:8px;width:100%;margin-top:12px;padding:10px 0 0;border:0;border-top:1px solid var(--line);background:none;color:inherit;text-align:left"><b style="flex:none;font-size:13px">오늘의 대장전</b><b class="num" style="flex:none;font-size:13px;color:var(--or2)">${c}/${sv.res.length} 맞힘</b><span style="flex:1"></span><span style="flex:none;font-size:12.5px;color:var(--ink2)">결과 보기 ›</span></button>`}
@@ -6846,6 +6885,7 @@ document.addEventListener("click",async e=>{
   if(ds.dmrsave){const pk=ds.dmrsave,dk=ds.dk,t=cleanT(($("dmrin")||{}).value,CMMAX);if(t.length<2){toast("2자 이상 적어 주세요");return}if(STBAD.test(t)){toast("연락처, 링크, 욕설은 올릴 수 없어요");return}
     const f=()=>{const my=(DUEL[dk]||{}).my,p=my&&my.p||(ANON[dk]||{}).mine||(()=>{try{return JSON.parse(ls.get("dj2-anv")||"{}")[dk]}catch(e){return ""}})()||"";S.dmR="";S.dmRO=pk;saveDoc(d=>{d.dmc=d.dmc&&typeof d.dmc==="object"?d.dmc:{};d.dmc[pk+"#"+Date.now().toString(36)]={t,at:Date.now(),p};const ks=Object.keys(d.dmc);if(ks.length>100)delete d.dmc[ks[0]]});toast("답글을 달았어요")};if(!needLogin(f))f();return}
   if(ds.ddph!=null&&ds.k){const k=ds.k,t3=ds.ddph,y=scrollY;S.ddW=k;S.ddM=[k,t3];render();scrollTo(0,y);const i=$("ddmin");if(i){try{i.focus({preventScroll:true});i.setSelectionRange(i.value.length,i.value.length)}catch(_){}}return}
+  if(ds.lckok){const [c,q]=ds.lckok.split("|"),el=document.querySelector(`.lslr[data-lsl="${c}|${q}"]`);if(!el||el.classList.contains("unset"))return;lckSet(c,q,(+el.value-+el.min)/(+el.max-+el.min),1);return}
   if(ds.info){S.infoK=ds.info;ov="info";render();return}
   if(ds.ddtg){const i0=ds.ddtg.lastIndexOf("|"),k=ds.ddtg.slice(0,i0),t2=ds.ddtg.slice(i0+1),x=DUEL[k]||{},cur=S.ddTg&&S.ddTg[0]===k?S.ddTg[1]:myTags(k).slice(),i=cur.indexOf(t2);if(i>=0)cur.splice(i,1);else{cur.splice(0,cur.length,t2);S.ddPop=ds.ddtg}const v=($("ddmin")||{}).value;if(v!=null)S.ddM=[k,v];const pk=(x.my||{}).p||anonOf(k).mine,y=scrollY;
     // 이유는 누르는 순간 바로 남겨요 (로그인했을 때) · 한 줄은 선택
@@ -7421,7 +7461,7 @@ function hydrateMaps(){fit1();
     const id=el.dataset.id,gp=VIEWS&&VIEWS[id]&&VIEWS[id][4];
     if(gp&&el.parentElement&&!el.parentElement.querySelector(".gph"))el.insertAdjacentHTML("afterend",`<div class="gph"><img src="/api/gate/${gp}" alt="주민이 찍은 정문"><span>주민이 찍은 정문 · 탭하면 로드뷰</span></div>`);
     const rv=new k.maps.Roadview(el),cl=new k.maps.RoadviewClient();
-    el._rv=rv;el._seen=new Set();el._k=0;el._vp=null;{const rfx=()=>{try{if(el.isConnected&&el.offsetWidth)rv.relayout()}catch(_){}};setTimeout(rfx,400);setTimeout(rfx,1500);if(window.ResizeObserver){let t0=0;new ResizeObserver(()=>{clearTimeout(t0);t0=setTimeout(rfx,120)}).observe(el)}}if(isAdmin()&&!el.dataset.qpic)rvMini(k,el,rv,cl,la,ln);
+    el._rv=rv;el._seen=new Set();el._k=0;el._vp=null;{const rfx=()=>{try{if(el.isConnected&&el.offsetWidth)rv.relayout()}catch(_){}};setTimeout(rfx,400);setTimeout(rfx,1500);if(window.ResizeObserver){let t0=0;new ResizeObserver(()=>{clearTimeout(t0);t0=setTimeout(rfx,120)}).observe(el)}}if(isAdmin()&&(!el.dataset.qpic||el.dataset.mini))rvMini(k,el,rv,cl,la,ln);
     // 위성 사진은 로드뷰 위에 덮개로만 깔아요 → 로드뷰가 늦게라도 뜨면 덮개를 걷어요
     const host=el.parentElement,lab=t=>host&&host.querySelectorAll(".rvt-off").forEach(x=>{if(!x.dataset.t0)x.dataset.t0=x.textContent;x.textContent=t||x.dataset.t0});
     const skyOv=why=>{if(!el.isConnected||el._skyov)return;const d=document.createElement("div");d.className="kmap sky";d.dataset.done="1";d.style.cssText="position:absolute;inset:0;z-index:4;pointer-events:none";host.appendChild(d);el._skyov=d;new k.maps.StaticMap(d,{center:pos,level:3,mapTypeId:k.maps.MapTypeId.SKYVIEW});lab(why)};
@@ -7448,7 +7488,8 @@ function hydrateMaps(){fit1();
     // 저장해 둔 로드뷰 지점이 있으면 정문 찾기를 기다리지 않고 바로 열어요
     const fast=v&&v[0]?[v[0],{pan:v[1],tilt:v[2],zoom:v[3]},true]:pc[id]?[pc[id],null,false]:null;
     if(fast){if(!fast[2])usedCache.v=true;el._vp=fast[1];el._seen.add(fast[0]);rv.setPanoId(fast[0],pos)}
-    gateOf(id).then(g=>{el._gate=g;if(!el.isConnected)return;
+    // 처음 보는 단지: 정문 찾기(서버)가 0.5초 넘게 걸리면 기다리지 않고 단지 중심 쪽 로드뷰부터 열어요
+    const go1=g=>{el._gate=g;if(!el.isConnected)return;
       // 저장해 둔 로드뷰 지점(대표·이 폰 기억)이 카카오 쪽에서 바뀌어 안 열리면 6초 뒤 근처에서 다시 찾아요 (보여 주기만)
       const search=()=>{const C=el._cands(g);const step=()=>{if(el._k>=C.length){/* 마지막: 단지 중심 300m 안 아무 로드뷰 */cl.getNearestPanoId(pos,300,p=>{if(p&&!el._seen.has(p)){el._seen.add(p);rv.setPanoId(p,pos)}else{clearTimeout(to);skyOv("근처 로드뷰가 없어 위성 사진이에요")}});return}const c=C[el._k++];el._go([c[0],c[1]],c[2],step)};step()};
       const saved0=(p,isRep)=>{if(!first||!el.isConnected)return;if(!isRep){delete pc[id];try{ls.set(PK,JSON.stringify(pc))}catch(e){}}else{const pp=VIEWS._pp&&VIEWS._pp[id];
@@ -7456,14 +7497,16 @@ function hydrateMaps(){fit1();
           if(pp){cl.getNearestPanoId(new k.maps.LatLng(pp[0],pp[1]),30,np=>{if(np&&np!==p){el._seen.add(np);rv.setPanoId(np,pos)}else{if(isAdmin())toast("대표 로드뷰가 열리지 않아 근처에서 찾았어요 · 대표를 다시 골라 주세요");el._vp=null;search()}});return}
           if(isAdmin())toast("대표 로드뷰가 열리지 않아 근처에서 찾았어요 · 대표를 다시 골라 주세요");el._vp=null}search()};
       if(fast){if(first){const ms=Math.max(0,6000-(Date.now()-t0rv));setTimeout(()=>{if(!first||!el.isConnected)return;saved0(fast[0],fast[2])},ms)}}
-      else search()});
+      else search()};
+    let gd=false;const gt=fast?0:setTimeout(()=>{if(!gd){gd=true;go1(null)}},500);
+    gateOf(id).then(g=>{if(fast){go1(g);return}clearTimeout(gt);if(gd){el._gate=g;return}gd=true;go1(g)});
   };
   // 화면에 보이는(곧 보일) 로드뷰부터 열어요 · 아래쪽·옆으로 가려진 것은 다가오면 열어서 사진을 받는 순서를 앞당겨요
   els.forEach(el=>{if(!el.isConnected)return;if(el.dataset.rv&&!el.dataset.rvp&&!el.dataset.rvc&&!rvNear(el)){el.dataset.done="w";rvLater(el,one);return}one(el)})}).catch(()=>{kP=null;els.forEach(el=>{const h=el.parentElement;h&&h.querySelectorAll(".rvt-off").forEach(x=>x.textContent="지도를 불러오지 못했어요")})});
 }
 // 운영자: 대표 사진 고를 때 로드뷰 옆 작은 지도 · 단지(금색)와 지금 보는 위치·방향(파랑) · 지도를 누르면 그 근처 로드뷰로 이동
-function rvMini(k,el,rv,cl,la,ln){const host=el.parentElement;if(!host||host.querySelector(".rvmini")||host.offsetHeight<220)return;
-  const box=document.createElement("div");box.className="rvmini";box.style.cssText="position:absolute;left:10px;bottom:10px;width:128px;height:128px;border-radius:12px;overflow:hidden;z-index:9;border:2px solid #fff;box-shadow:0 2px 10px rgba(0,0,0,.35);background:#eee";
+function rvMini(k,el,rv,cl,la,ln){const host=el.parentElement;if(!host||host.querySelector(".rvmini")||(host.offsetHeight<220&&!el.dataset.mini))return;
+  const box=document.createElement("div");box.className="rvmini";const mz=host.offsetHeight<220?92:128;box.style.cssText="position:absolute;left:10px;bottom:10px;width:"+mz+"px;height:"+mz+"px;border-radius:12px;overflow:hidden;z-index:9;border:2px solid #fff;box-shadow:0 2px 10px rgba(0,0,0,.35);background:#eee";
   const big=document.createElement("button");big.textContent="⤢";big.setAttribute("aria-label","지도 크게");big.style.cssText="position:absolute;right:4px;top:4px;z-index:3;width:24px;height:24px;border:0;border-radius:6px;background:rgba(17,18,20,.75);color:#fff;font-size:14px;line-height:1";
   const mapEl=document.createElement("div");mapEl.style.cssText="position:absolute;inset:0";box.appendChild(mapEl);box.appendChild(big);host.appendChild(box);el._mini=box;
   const cpos=new k.maps.LatLng(la,ln),m=new k.maps.Map(mapEl,{center:cpos,level:3,draggable:true});
@@ -7527,7 +7570,7 @@ document.addEventListener("wheel",e=>{if(e.ctrlKey||Math.abs(e.deltaX)>Math.abs(
 {let D=null;document.addEventListener("pointerdown",e=>{if(e.pointerType!=="mouse"||e.button!==0)return;const h=hScr(e.target);if(!h||h.closest(".kmap"))return;D={h,x:e.clientX,l:h.scrollLeft,m:false}});
   document.addEventListener("pointermove",e=>{if(!D)return;const dx=e.clientX-D.x;if(!D.m&&Math.abs(dx)>5){D.m=true;D.h.style.cursor="grabbing";D.h.style.userSelect="none"}if(D.m)D.h.scrollLeft=D.l-dx});
   document.addEventListener("pointerup",()=>{if(!D)return;const m=D.m,h=D.h;h.style.cursor="";h.style.userSelect="";D=null;if(m)document.addEventListener("click",ev=>{ev.stopPropagation();ev.preventDefault()},{capture:true,once:true})})}
-function rvEl(id){return document.querySelector(`.kmap[data-id="${id}"]`)}
+function rvEl(id){return document.querySelector(`#ovl .kmap[data-id="${id}"]`)||document.querySelector(`.kmap[data-id="${id}"]`)}
 /* ---------- 시작 ---------- */
 const themeOf=()=>{const t=ls.get("dj2-theme")||"auto";return t==="auto"?(matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"):t};
 const applyTheme=()=>{document.documentElement.dataset.theme=themeOf()};applyTheme();
