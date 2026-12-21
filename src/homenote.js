@@ -273,10 +273,10 @@ export async function duelFlip(env, origin) {
       for (const uid of Wt[k]) if (!(H[loser] || []).includes(uid) && await once(env, `fl|${k}|${uid}|${slot0}`)) sent += await sendTo(env, uid, wm, origin).catch(() => 0) ? 1 : 0; }
     if (Wa[k]) { const ln = await nmOf(env, loser), day = Math.floor((Date.now() + 9 * 36e5) / 864e5), wpc = Math.round(wv / tot * 100);
       for (const [uid, pick] of Wa[k]) { if ((Wt[k] || []).includes(uid) || (H[loser] || []).includes(uid)) continue; if (!(await once(env, `fa|${uid}|${day}`))) continue;
-        const am = pick === winner ? { t: `내가 고른 ${wn}${josa(wn)} 역전했어요`, b: `vs ${ln} · ${wpc}% 대 ${100 - wpc}%`, u: `/#duel-${a}-${b}` } : { t: `내가 고른 ${ln}${josa(ln)} 역전당했어요`, b: `vs ${wn} · ${100 - wpc}% 대 ${wpc}%${gap <= 3 ? ` · 단 ${gap}표 차` : ""} · 친구에게 한 표 부탁하기`, u: `/?w=${loser}#duel-${a}-${b}` };
+        const am = pick === winner ? { t: `내가 고른 ${wn}${josa(wn)} 역전했어요`, b: `vs ${ln} · ${wpc}% 대 ${100 - wpc}%`, u: `/#duel-${a}-${b}` } : { t: `내가 고른 ${ln}${josa(ln)} 역전당했어요`, b: `vs ${wn} · ${100 - wpc}% 대 ${wpc}%${gap <= 3 ? ` · 단 ${gap}표 차` : ""} · 친구에게도 물어보세요`, u: `/?w=${loser}#duel-${a}-${b}` };
         sent += await sendTo(env, uid, am, origin).catch(() => 0) ? 1 : 0; } }
     if (!H[loser]) continue;
-    const msg = { t: `우리 단지가 맞대결에서 역전당했어요`, b: `vs ${wn} · ${pc}% 대 ${100 - pc}%${gap <= 3 ? ` · 단 ${gap}표 차` : ""} · 친구에게 한 표 부탁하기`, u: `/?w=${loser}#duel-${a}-${b}` };
+    const msg = { t: `우리 단지가 맞대결에서 역전당했어요`, b: `vs ${wn} · ${pc}% 대 ${100 - pc}%${gap <= 3 ? ` · 단 ${gap}표 차` : ""} · 친구에게도 물어보세요`, u: `/?w=${loser}#duel-${a}-${b}` };
     const slot = Math.floor(Date.now() / (3 * 36e5));
     for (const uid of H[loser]) if (await once(env, `fl|${k}|${uid}|${slot}`)) sent += await sendTo(env, uid, msg, origin).catch(() => 0) ? 1 : 0;
   }
