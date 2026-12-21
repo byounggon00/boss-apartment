@@ -294,7 +294,7 @@ export async function handleApi({ request, env, params, ctx }) {
     const g = String(url.searchParams.get("g") || "");
     if (!/^[가-힣]{2,4}구$/.test(g)) return json({ error: "g" }, 400);
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS news (g TEXT PRIMARY KEY, data TEXT, at INTEGER)").run();
-    const NK = g + "|v7", row = await env.DB.prepare("SELECT data, at FROM news WHERE g = ?").bind(NK).first(), dbg = url.searchParams.get("dbg") === "1";
+    const NK = g + "|v8", row = await env.DB.prepare("SELECT data, at FROM news WHERE g = ?").bind(NK).first(), dbg = url.searchParams.get("dbg") === "1";
     // 빈 결과는 20분만 기억해요 (기사가 없던 때의 빈 목록이 3시간 동안 남지 않게)
     if (!dbg && row && Date.now() - row.at < (row.data && row.data !== "[]" ? 3 * 3600e3 : 20 * 60e3)) return json({ L: JSON.parse(row.data || "[]") }, 200, { "cache-control": "public, max-age=600" });
     // 오래된 목록이 있으면 바로 돌려주고, 새 기사는 뒤에서 받아 둬요 (사용자가 기다리지 않게)
@@ -343,7 +343,7 @@ export async function handleApi({ request, env, params, ctx }) {
     // 최신순이 기본 · 이번 주 학군 기사만 맨 위로 올려요 (예전엔 교통 기사가 날짜와 상관없이 앞에 와서 오래된 기사가 위에 보였어요)
     // 2주 안 기사가 3개 넘으면 2주 안 것만, 모자라면 한 달 안까지
     const wk = Date.now() - 7 * 864e5, rk = (x) => x.c === "학군" && x.at >= wk ? 0 : 1; out.sort((a, b) => b.at - a.at);
-    const f14 = out.filter((x) => Date.now() - x.at < 14 * 864e5), L = (f14.length >= 3 ? f14 : out.filter((x) => Date.now() - x.at < 30 * 864e5)).slice(0, 20).sort((a, b) => rk(a) - rk(b) || b.at - a.at);
+    const w7 = out.filter((x) => Date.now() - x.at < 7 * 864e5), f14 = out.filter((x) => Date.now() - x.at < 14 * 864e5), L = (w7.length >= 3 ? w7 : f14.length >= 3 ? f14 : out.filter((x) => Date.now() - x.at < 30 * 864e5)).slice(0, 20).sort((a, b) => rk(a) - rk(b) || b.at - a.at);
     await env.DB.prepare("INSERT INTO news (g, data, at) VALUES (?, ?, ?) ON CONFLICT(g) DO UPDATE SET data = excluded.data, at = excluded.at").bind(NK, JSON.stringify(L), Date.now()).run();
     return json({ L }, 200, { "cache-control": "public, max-age=600" });
   }
