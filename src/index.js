@@ -1,5 +1,6 @@
 // 대장 아파트 Worker: /api/* 는 API, /p/:id 는 의견 받기 링크(카톡 미리보기용 제목을 붙여서), 나머지는 public 폴더의 정적 파일
-import { handleApi, pollMeta, dailyOps, qdNotify } from "./api.js";
+import { handleApi, pollMeta, dailyOps, qdNotify, adminPush } from "./api.js";
+import { nqGen, nqDay } from "./nq.js";
 import { runSync } from "./sync.js";
 import { runKapt } from "./kapt.js";
 import { runPresale } from "./presale.js";
@@ -201,6 +202,8 @@ export default {
     // 오늘의 대장전 알림: 낮 12시(한국) 열림 · 밤 9시 10분대(한국) 연속 기록 지키기 — 켠 사람만
     if (h === 3 && mi >= 3 && mi < 8) ctx.waitUntil(qdNotify(env, "https://" + (env.CANON || "daejang.app"), "open").catch(() => {}));
     if (h === 12 && mi >= 13 && mi < 18) ctx.waitUntil(qdNotify(env, "https://" + (env.CANON || "daejang.app"), "eve").catch(() => {}));
+    // 오늘의 상식: 새벽 5시(한국) 문제 초안 만들기 → 운영자에게 알림 (승인하면 아침 7시부터 보여요)
+    if (h === 20 && mi < 5) ctx.waitUntil(nqGen(env, nqDay(Date.now() + 36e5)).then((r) => adminPush(env, r.ok ? { t: "오늘의 상식 초안 " + r.n + "문제", b: "검토하고 승인해 주세요 · 운영 현황 화면", u: "/#opsadm" } : { t: "오늘의 상식 초안 실패", b: String(r.err || "").slice(0, 80), u: "/#opsadm" }, "nq|" + nqDay(Date.now() + 36e5))).catch(() => {}));
     // 학원(나이스): 한 달에 한 번 목록, 주소 좌표는 크론마다 조금씩 — 다 끝나면 아무 일도 안 해요
     ctx.waitUntil(runAca(env).catch(() => {}));
     // 맞대결 역전 알림: 낮 시간(한국 9시~밤 10시) 30분마다

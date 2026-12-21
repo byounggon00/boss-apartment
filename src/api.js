@@ -10,6 +10,7 @@ import { cached, bust } from "./blob.js";
 import { bldRun, bldJson } from "./bld.js";
 import { pushRoute, sendTo } from "./push.js";
 import { seoSave, guTerms } from "./seo.js";
+import { nqEnsure, nqGen, nqDay } from "./nq.js";
 
 // 다른 회원에게 내려줄 때 빼는 것: '공유 안 함' 임장 기록, 단지 비교 메모(나만 보기), 포인트 사용 내역
 function pubDoc(d) {
@@ -1261,6 +1262,32 @@ export async function handleApi({ request, env, params, ctx }) {
       // 다음 날 재방문: 어제 퀴즈를 연 기기 중 오늘도 연 비율
       const { results: R2 } = await env.DB.prepare("SELECT a.day, COUNT(*) u, SUM(CASE WHEN b.vid IS NOT NULL THEN 1 ELSE 0 END) back FROM qev a LEFT JOIN qev b ON b.vid = a.vid AND b.e = 'open' AND b.day = date(a.day, '+1 day') WHERE a.e = 'open' AND a.day >= ? GROUP BY a.day ORDER BY a.day DESC").bind(since).all();
       return json({ L: results || [], D1: R2 || [] });
+    }
+    return json({ error: "method" }, 405);
+  }
+  // 오늘의 상식: 공개는 승인된 것만 · 아침 7시(한국) 전에는 전날 것 · 운영자는 초안 보기·고치기·승인·다시 만들기
+  if (route === "nq") {
+    await nqEnsure(env);
+    const day = nqDay(), h = new Date(Date.now() + 9 * 36e5).getUTCHours();
+    if (method === "GET" && url.searchParams.get("adm")) {
+      if (!(await isAdmin(env, request))) return json({ error: "admin" }, 403);
+      const r = await env.DB.prepare("SELECT day, data, st, at, err FROM nq WHERE day = ?").bind(day).first();
+      return json({ day, st: r ? r.st : null, L: r ? JSON.parse(r.data || "[]") : [], err: r ? r.err : null, at: r ? r.at : 0 }, 200, { "cache-control": "no-store" });
+    }
+    if (method === "GET") {
+      const upto = h >= 7 ? day : nqDay(Date.now() - 864e5);
+      const r = await env.DB.prepare("SELECT day, data FROM nq WHERE st = 1 AND day <= ? ORDER BY day DESC LIMIT 1").bind(upto).first();
+      return json(r ? { day: r.day, L: JSON.parse(r.data || "[]") } : { day: null, L: [] }, 200, { "cache-control": "public, max-age=300" });
+    }
+    if (method === "POST") {
+      if (!(await isAdmin(env, request))) return json({ error: "admin" }, 403);
+      let b = {}; try { b = await request.json(); } catch {}
+      if (b.gen) return json(await nqGen(env, day));
+      const L = (Array.isArray(b.L) ? b.L : []).filter((x) => x && typeof x.q === "string" && Array.isArray(x.o) && x.o.length === 4).slice(0, 12)
+        .map((x) => ({ q: String(x.q).slice(0, 80), o: x.o.map((o) => String(o).slice(0, 40)), e: String(x.e || "").slice(0, 200), t: String(x.t || "").slice(0, 90), u: /^https?:\/\//.test(String(x.u || "")) ? String(x.u) : "", s: String(x.s || "").slice(0, 40) }));
+      if (!L.length) return json({ ok: 0, error: "empty" }, 400);
+      await env.DB.prepare("INSERT INTO nq (day, data, news, st, at) VALUES (?, ?, '[]', 1, ?) ON CONFLICT(day) DO UPDATE SET data = excluded.data, st = 1, at = excluded.at").bind(day, JSON.stringify(L), Date.now()).run();
+      return json({ ok: 1, n: L.length });
     }
     return json({ error: "method" }, 405);
   }
