@@ -1447,17 +1447,17 @@ export async function handleApi({ request, env, params, ctx }) {
   }
   // 정복 순위: 정복한 동 수 (누적) · 로그인 · Lv.3 이상
   if (route === "qcr") {
-    await env.DB.prepare("CREATE TABLE IF NOT EXISTS qcr (uid TEXT PRIMARY KEY, n INTEGER, lv INTEGER, d TEXT, at INTEGER)").run();
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS qcr2 (uid TEXT PRIMARY KEY, n INTEGER, lv INTEGER, d TEXT, at INTEGER)").run();
     if (method === "POST") {
       const s = await session(env, request); if (!s || s.provider === "guest") return json({ ok: 0 }, 401);
       let b = {}; try { b = await request.json(); } catch {}
       const n = Math.floor(+b.n || 0), lv = Math.floor(+b.lv || 0), d = String(b.d || "").slice(0, 30);
       if (n < 0 || n > 400 || lv < 2 || lv > 99) return json({ ok: 0 }, 400);
-      await env.DB.prepare("INSERT INTO qcr (uid, n, lv, d, at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (uid) DO UPDATE SET at = CASE WHEN excluded.n > n THEN excluded.at ELSE at END, n = MAX(n, excluded.n), lv = excluded.lv, d = excluded.d").bind(s.uid, n, lv, d, Date.now()).run();
+      await env.DB.prepare("INSERT INTO qcr2 (uid, n, lv, d, at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (uid) DO UPDATE SET at = CASE WHEN excluded.n > n THEN excluded.at ELSE at END, n = MAX(n, excluded.n), lv = excluded.lv, d = excluded.d").bind(s.uid, n, lv, d, Date.now()).run();
       return json({ ok: 1 });
     }
     if (method === "GET") {
-      const { results } = await env.DB.prepare("SELECT uid u, n b, lv, d FROM qcr WHERE n > 0 ORDER BY n DESC, at ASC LIMIT 30").all();
+      const { results } = await env.DB.prepare("SELECT uid u, n b, lv, d FROM qcr2 WHERE n > 0 ORDER BY n DESC, at ASC LIMIT 30").all();
       return json({ L: results || [] }, 200, { "cache-control": "no-store" });
     }
     return json({ error: "method" }, 405);
