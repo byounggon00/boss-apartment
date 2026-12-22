@@ -1200,26 +1200,31 @@ export async function handleApi({ request, env, params, ctx }) {
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS qd5 (day TEXT, dong TEXT, vid TEXT, c INTEGER, at INTEGER, PRIMARY KEY (day, dong, vid))").run();
     // 구 단위 비교용 열 (예전 표에는 없어서 한 번만 더해요)
     try { await env.DB.prepare("ALTER TABLE qd5 ADD COLUMN gu TEXT").run(); } catch {}
+    // 걸린 시간(ms) · 같은 점수면 빨리 푼 사람이 위
+    try { await env.DB.prepare("ALTER TABLE qd5 ADD COLUMN ms INTEGER").run(); } catch {}
     const day = new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 10);
     const agg = (results) => { const D = Array(11).fill(0); let n = 0, s = 0; for (const r of results || []) { const c = Math.max(0, Math.min(10, +r.c)); D[c] += +r.n; n += +r.n; s += c * +r.n; } return { n, avg: n ? Math.round(s / n * 10) / 10 : 0, D }; };
-    const stat = async (d, g) => {
+    const stat = async (d, g, me) => {
       const o = { day, ...agg((await env.DB.prepare("SELECT c, COUNT(*) n FROM qd5 WHERE day = ? AND dong = ? GROUP BY c").bind(day, d).all()).results) };
+      const bt = async (col, v) => me ? +((await env.DB.prepare(`SELECT COUNT(*) n FROM qd5 WHERE day = ? AND ${col} = ? AND (c > ? OR (c = ? AND ms IS NOT NULL AND ms < ?))`).bind(day, v, me.c, me.c, me.ms).first()) || {}).n || 0 : undefined;
+      if (me) o.bt = await bt("dong", d);
       // 동네 사람이 적을 때(10명 미만)는 같은 구 전체도 함께 보내요 · 가짜 숫자는 안 만들어요
-      if (g && o.n < 10) o.gu = { g, ...agg((await env.DB.prepare("SELECT c, COUNT(*) n FROM qd5 WHERE day = ? AND gu = ? GROUP BY c").bind(day, g).all()).results) };
+      if (g && o.n < 10) { o.gu = { g, ...agg((await env.DB.prepare("SELECT c, COUNT(*) n FROM qd5 WHERE day = ? AND gu = ? GROUP BY c").bind(day, g).all()).results) }; if (me) o.gu.bt = await bt("gu", g); }
       return o;
     };
     const okG = (g) => /^[가-힣]{2,5}구$/.test(g) ? g : "";
     if (method === "POST") {
       let b = {}; try { b = await request.json(); } catch {}
-      const d = String(b.d || "").slice(0, 30), g = okG(String(b.g || "")), vid = String(b.vid || ""), c = Math.floor(+b.c);
+      const d = String(b.d || "").slice(0, 30), g = okG(String(b.g || "")), vid = String(b.vid || ""), c = Math.floor(+b.c), ms = Number.isFinite(+b.ms) ? Math.max(0, Math.min(36e5, Math.floor(+b.ms))) : null;
       if (!d || !/^[a-z0-9]{8,24}$/.test(vid) || !(c >= 0 && c <= 10)) return json({ ok: 0 }, 400);
-      await env.DB.prepare("INSERT OR IGNORE INTO qd5 (day, dong, vid, c, at, gu) VALUES (?, ?, ?, ?, ?, ?)").bind(day, d, vid, c, Date.now(), g || null).run();
+      await env.DB.prepare("INSERT OR IGNORE INTO qd5 (day, dong, vid, c, at, gu, ms) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(day, d, vid, c, Date.now(), g || null, ms).run();
       if (Math.random() < 0.02) await env.DB.prepare("DELETE FROM qd5 WHERE at < ?").bind(Date.now() - 40 * 864e5).run();
-      return json({ ok: 1, ...(await stat(d, g)) });
+      return json({ ok: 1, ...(await stat(d, g, ms == null ? null : { c, ms })) });
     }
     if (method === "GET") {
       const d = String(url.searchParams.get("d") || "").slice(0, 30); if (!d) return json({ error: "d" }, 400);
-      return json(await stat(d, okG(String(url.searchParams.get("g") || ""))), 200, { "cache-control": "public, max-age=30" });
+      const mc = Math.floor(+url.searchParams.get("c")), mm = Math.floor(+url.searchParams.get("ms")), me = mc >= 0 && mc <= 10 && mm >= 0 && url.searchParams.has("ms") ? { c: mc, ms: Math.min(36e5, mm) } : null;
+      return json(await stat(d, okG(String(url.searchParams.get("g") || "")), me), 200, { "cache-control": me ? "no-store" : "public, max-age=30" });
     }
     return json({ error: "method" }, 405);
   }
