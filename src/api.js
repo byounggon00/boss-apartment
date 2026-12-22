@@ -1179,12 +1179,29 @@ export async function handleApi({ request, env, params, ctx }) {
     return json({ error: "method" }, 405);
   }
   // 오늘의 대장전: 같은 동네·같은 날 같은 문제 · 기기마다 한 번만 점수를 남기고, 동네 평균과 분포를 돌려줘요
+  // 오늘의 대장전 문제: 동네마다 그날 처음 만든 문제를 저장해 두고 모두 같은 문제를 풀어요
+  if (route === "qdset") {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS qdset (day TEXT, dong TEXT, qs TEXT, at INTEGER, PRIMARY KEY (day, dong))").run();
+    const day = new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 10);
+    const get = async (d) => { const r = await env.DB.prepare("SELECT qs FROM qdset WHERE day = ? AND dong = ?").bind(day, d).first(); try { return r ? JSON.parse(r.qs) : null; } catch { return null; } };
+    if (method === "GET") { const d = String(url.searchParams.get("d") || "").slice(0, 30); if (!d) return json({ error: "d" }, 400); return json({ day, qs: await get(d) }, 200, { "cache-control": "no-store" }); }
+    if (method === "POST") {
+      let b = {}; try { b = await request.json(); } catch {}
+      const d = String(b.d || "").replace(/[<>]/g, "").slice(0, 30), L = b.qs, raw = JSON.stringify(L || null);
+      const okQ = (q) => q && typeof q === "object" && /^[a-z]{2,5}$/.test(String(q.t || "")) && raw.length < 9000;
+      if (!d || !Array.isArray(L) || L.length < 5 || L.length > 12 || !L.every(okQ)) return json({ error: "bad" }, 400);
+      await env.DB.prepare("INSERT OR IGNORE INTO qdset (day, dong, qs, at) VALUES (?, ?, ?, ?)").bind(day, d, raw, Date.now()).run();
+      if (Math.random() < 0.02) await env.DB.prepare("DELETE FROM qdset WHERE at < ?").bind(Date.now() - 10 * 864e5).run();
+      return json({ day, qs: await get(d) });
+    }
+    return json({ error: "method" }, 405);
+  }
   if (route === "qd5") {
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS qd5 (day TEXT, dong TEXT, vid TEXT, c INTEGER, at INTEGER, PRIMARY KEY (day, dong, vid))").run();
     // 구 단위 비교용 열 (예전 표에는 없어서 한 번만 더해요)
     try { await env.DB.prepare("ALTER TABLE qd5 ADD COLUMN gu TEXT").run(); } catch {}
     const day = new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 10);
-    const agg = (results) => { const D = [0, 0, 0, 0, 0, 0, 0]; let n = 0, s = 0; for (const r of results || []) { const c = Math.max(0, Math.min(6, +r.c)); D[c] += +r.n; n += +r.n; s += c * +r.n; } return { n, avg: n ? Math.round(s / n * 10) / 10 : 0, D }; };
+    const agg = (results) => { const D = Array(11).fill(0); let n = 0, s = 0; for (const r of results || []) { const c = Math.max(0, Math.min(10, +r.c)); D[c] += +r.n; n += +r.n; s += c * +r.n; } return { n, avg: n ? Math.round(s / n * 10) / 10 : 0, D }; };
     const stat = async (d, g) => {
       const o = { day, ...agg((await env.DB.prepare("SELECT c, COUNT(*) n FROM qd5 WHERE day = ? AND dong = ? GROUP BY c").bind(day, d).all()).results) };
       // 동네 사람이 적을 때(10명 미만)는 같은 구 전체도 함께 보내요 · 가짜 숫자는 안 만들어요
@@ -1195,7 +1212,7 @@ export async function handleApi({ request, env, params, ctx }) {
     if (method === "POST") {
       let b = {}; try { b = await request.json(); } catch {}
       const d = String(b.d || "").slice(0, 30), g = okG(String(b.g || "")), vid = String(b.vid || ""), c = Math.floor(+b.c);
-      if (!d || !/^[a-z0-9]{8,24}$/.test(vid) || !(c >= 0 && c <= 6)) return json({ ok: 0 }, 400);
+      if (!d || !/^[a-z0-9]{8,24}$/.test(vid) || !(c >= 0 && c <= 10)) return json({ ok: 0 }, 400);
       await env.DB.prepare("INSERT OR IGNORE INTO qd5 (day, dong, vid, c, at, gu) VALUES (?, ?, ?, ?, ?, ?)").bind(day, d, vid, c, Date.now(), g || null).run();
       if (Math.random() < 0.02) await env.DB.prepare("DELETE FROM qd5 WHERE at < ?").bind(Date.now() - 40 * 864e5).run();
       return json({ ok: 1, ...(await stat(d, g)) });
@@ -1248,7 +1265,7 @@ export async function handleApi({ request, env, params, ctx }) {
       let b = {}; try { b = await request.json(); } catch {}
       const vid = String(b.vid || ""), E = b.E && typeof b.E === "object" ? b.E : {};
       if (!/^[a-z0-9]{8,24}$/.test(vid)) return json({ ok: 0 }, 400);
-      const OK = ["open", "q", "ok", "d5", "d5done", "share", "team", "map", "h2h", "more", "lrn", "learnopen"];
+      const OK = ["open", "q", "ok", "d5", "d5done", "share", "team", "map", "h2h", "more", "lrn", "learnopen", "trp"];
       const st = [];
       for (const [e, v] of Object.entries(E)) { const n = Math.min(500, Math.floor(+v || 0)); if ((OK.includes(e) || /^lu_[a-z]{2}$/.test(e)) && n > 0) st.push(env.DB.prepare("INSERT INTO qev (day, e, vid, n) VALUES (?, ?, ?, ?) ON CONFLICT (day, e, vid) DO UPDATE SET n = MIN(5000, n + excluded.n)").bind(day, e, vid, n)); }
       if (st.length) await env.DB.batch(st.slice(0, 10));
@@ -1357,6 +1374,8 @@ export async function handleApi({ request, env, params, ctx }) {
         let ev = vid; if (vid !== r.a_vid && vid !== r.b_vid && (r.a_uid || r.b_uid)) { const s3 = await session(env, request); if (s3 && s3.provider !== "guest") ev = eff(r, vid, s3.uid); }
         return json(pub(r, ev), 200, { "cache-control": "no-store" }); }
       const L = ids.split(",").filter((x) => /^[a-f0-9]{8}$/.test(x)).slice(0, 10); if (!L.length || !vid) return json({ L: [] });
+      // 처음엔 로그인 없이 풀었다가 나중에 가입했다면, 비어 있던 내 이름을 채워 둬요 (상대 화면에 '친구' 대신 이름이 보이게)
+      { const nk = String(url.searchParams.get("nk") || "").trim().slice(0, 20); if (nk) { const q = L.map(() => "?").join(","); for (const k of ["a", "b"]) await env.DB.prepare(`UPDATE vs SET ${k}_nick = ? WHERE ${k}_vid = ? AND (${k}_nick IS NULL OR ${k}_nick = '') AND id IN (${q})`).bind(nk, vid, ...L).run(); } }
       const { results } = await env.DB.prepare(`SELECT id, d, a_vid, a_nick, a_sc, b_nick, b_sc FROM vs WHERE (a_vid = ? OR b_vid = ?) AND id IN (${L.map(() => "?").join(",")})`).bind(vid, vid, ...L).all();
       return json({ L: (results || []).map((x) => { const m = x.a_vid === vid ? "a" : "b", open = x.a_sc != null && x.b_sc != null; return { id: x.id, d: x.d, mine: m, open, myd: (m === "a" ? x.a_sc : x.b_sc) != null, opd: (m === "a" ? x.b_sc : x.a_sc) != null, op: m === "a" ? x.b_nick || "" : x.a_nick || "", my: open ? (m === "a" ? x.a_sc : x.b_sc) : null, ops: open ? (m === "a" ? x.b_sc : x.a_sc) : null }; }) }, 200, { "cache-control": "no-store" });
     }
