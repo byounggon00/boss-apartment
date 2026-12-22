@@ -1131,9 +1131,9 @@ export async function handleApi({ request, env, params, ctx }) {
     return json({ error: "method" }, 405);
   }
   if (route === "lchk") {
-    const QS = ["kid", "quiet", "park", "light", "mgmt", "neigh", "shop", "pet", "ksafe", "kwalk", "kacad", "kpeer", "kcare", "ppre", "pbus", "mnight", "mstudy", "gsch", "gacad"];
+    const QS = ["kid", "quiet", "park", "light", "mgmt", "neigh", "shop", "pet", "ksafe", "kwalk", "kacad", "kpeer", "kcare", "ppre", "pbus", "mnight", "mstudy", "gsch", "gacad", "gnoent"];
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS lchk (cid TEXT, q TEXT, vid TEXT, v INTEGER, at INTEGER, ip TEXT, PRIMARY KEY (cid, q, vid))").run();
-    const KP = ["gsch", "gacad", "ksafe", "kwalk", "kacad", "kpeer", "kcare", "ppre", "pbus", "mnight", "mstudy"];
+    const KP = ["gsch", "gacad", "gnoent", "ksafe", "kwalk", "kacad", "kpeer", "kcare", "ppre", "pbus", "mnight", "mstudy"];
     if (method === "POST") {
       let b = {}; try { b = await request.json(); } catch {}
       const c = String(b.c || ""), q = String(b.q || ""), vid = String(b.vid || "");
@@ -1870,7 +1870,7 @@ export async function handleApi({ request, env, params, ctx }) {
 const snip = (t, n = 24) => { const x = String(t || "").replace(/\s+/g, " ").trim(); return x.length > n ? x.slice(0, n) + "…" : x; };
 const ukey = (u) => String(u || "").replace(/[^A-Za-z0-9_.-]/g, "").slice(0, 40);
 // 학부모 문항에 답이 3·10·30명 쌓이면, 먼저 답한 학부모(로그인 · 알림 켠 사람)에게 결과를 알려 줘요 · 같은 알림은 한 번만
-const KPL = { gsch: "초등학교가 걸어서 10분 안", gacad: "걸어서 다닐 학원가가 가깝다", ksafe: "아이 혼자 등교해도 안심된다", kwalk: "등하굣길 보도가 안전하다", kacad: "학원 혼자 다니기 편하다", kpeer: "또래 친구가 많다", kcare: "아이 맡길 곳이 가깝다", ppre: "어린이집·유치원이 가깝다", pbus: "등원 차량이 단지 앞에 온다", mnight: "학원 귀갓길이 안심된다", mstudy: "독서실·스터디카페가 가깝다" };
+const KPL = { gsch: "초등학교가 걸어서 10분 안", gacad: "걸어서 다닐 학원이 많다", gnoent: "유흥시설이 없어 안심된다", ksafe: "등하굣길이 안전하다", kwalk: "등하굣길 보도가 안전하다", kacad: "학원 혼자 다니기 편하다", kpeer: "또래 친구가 많다", kcare: "아이 맡길 곳이 가깝다", ppre: "어린이집·유치원이 가깝다", pbus: "등원 차량이 단지 앞에 온다", mnight: "학원 귀갓길이 안심된다", mstudy: "독서실·스터디카페가 가깝다" };
 let LNAMES = null;
 async function cidName(env, cid) {
   if (!LNAMES) { try { const t = await (await env.ASSETS.fetch(new Request("https://assets.local/data/core.js"))).text(); const i = t.indexOf("RAW=") + 4, R = JSON.parse(t.slice(i, t.indexOf(";", i))); LNAMES = Object.fromEntries(R.map((r) => [r[0], String(r[1]).replace(/\s*\(분양\)$/, "")])); } catch { LNAMES = {}; } }
@@ -1882,7 +1882,7 @@ export async function lchkNotify(env, cid, q, me, origin) {
   const n = +(r && r.n) || 0; if (![3, 10, 30].includes(n)) return 0;
   const pc = Math.round((+r.y || 0) / n * 100), nm = await cidName(env, cid);
   const { results } = await env.DB.prepare("SELECT DISTINCT uid FROM lchk WHERE cid = ? AND q = ? AND uid IS NOT NULL").bind(cid, q).all();
-  const msg = { t: `${nm || "우리 단지"} ${q === "gsch" || q === "gacad" ? "주민" : "학부모"} ${n}명이 답했어요`, b: `‘${KPL[q]}’ 그래요 ${pc}% · 다른 질문도 보러 가기`, u: "/#score-" + cid };
+  const msg = { t: `${nm || "우리 단지"} ${["gsch", "gacad", "gnoent", "ksafe", "kpeer"].includes(q) ? "주민" : "학부모"} ${n}명이 답했어요`, b: `‘${KPL[q]}’ 그래요 ${pc}% · 다른 질문도 보러 가기`, u: "/#score-" + cid };
   let sent = 0;
   for (const x of results || []) { if (!x.uid || x.uid === me) continue; if (await pushOnce(env, `lk|${cid}|${q}|${n}|${x.uid}`)) sent += await sendTo(env, x.uid, msg, origin).catch(() => 0) ? 1 : 0; }
   return sent;
