@@ -244,7 +244,7 @@ export async function handleApi({ request, env, params, ctx }) {
       const day = await env.DB.prepare("SELECT COUNT(*) AS n FROM chsub WHERE uid = ? AND at > ?").bind(uid, Date.now() - 864e5).first();
       if (day && day.n >= 5) return json({ error: "limit" }, 429);
       if (await env.DB.prepare("SELECT id FROM chsub WHERE u = ? AND g = ? AND d = ?").bind(u, g, d).first()) return json({ error: "dup" }, 409);
-      const id = rid(10); await env.DB.prepare("INSERT INTO chsub (id, g, d, k, n, u, uid, st, up, rp, at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?)").bind(id, g, d, k, n, u, uid, Date.now()).run();
+      const id = rid(6); await env.DB.prepare("INSERT INTO chsub (id, g, d, k, n, u, uid, st, up, rp, at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?)").bind(id, g, d, k, n, u, uid, Date.now()).run();
       return json({ ok: 1, id });
     }
     if ((route === "chsub/up" || route === "chsub/rp") && method === "POST") {
@@ -1270,7 +1270,7 @@ export async function handleApi({ request, env, params, ctx }) {
       let b = {}; try { b = await request.json(); } catch {}
       const vid = String(b.vid || ""), E = b.E && typeof b.E === "object" ? b.E : {};
       if (!/^[a-z0-9]{8,24}$/.test(vid)) return json({ ok: 0 }, 400);
-      const OK = ["open", "q", "ok", "d5", "d5done", "share", "team", "map", "h2h", "more", "lrn", "learnopen", "trp"];
+      const OK = ["open", "q", "ok", "d5", "d5done", "share", "team", "map", "h2h", "more", "lrn", "learnopen", "trp", "qkprev", "goalset"];
       const st = [];
       for (const [e, v] of Object.entries(E)) { const n = Math.min(500, Math.floor(+v || 0)); if ((OK.includes(e) || /^lu_[a-z]{2}$/.test(e)) && n > 0) st.push(env.DB.prepare("INSERT INTO qev (day, e, vid, n) VALUES (?, ?, ?, ?) ON CONFLICT (day, e, vid) DO UPDATE SET n = MIN(5000, n + excluded.n)").bind(day, e, vid, n)); }
       if (st.length) await env.DB.batch(st.slice(0, 10));
