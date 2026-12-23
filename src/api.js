@@ -553,8 +553,10 @@ export async function handleApi({ request, env, params, ctx }) {
   // 단지 → 역 도보 길: 카카오맵 도보 경로 API를 단지마다 한 번만 부르고 D1에 저장해 둬요 (지도에 점선으로 그려요)
   // 친구 도움 정복: 내가 못 깬 동네를 그 동네 친구에게 부탁 · 친구가 링크로 10문제를 풀어 9개 이상 맞히면 내 지도에 채워져요
   // 이름·연락처는 받지 않아요 (부탁 번호 · 동네 · 결과만)
-  if (route === "help" || route === "help/done") {
-    await env.DB.prepare("CREATE TABLE IF NOT EXISTS help (t TEXT PRIMARY KEY, d TEXT, at INTEGER, ok INTEGER DEFAULT 0, c INTEGER, n INTEGER, dat INTEGER)").run();
+  const HELPTRY = 3;
+  if (route === "help" || route === "help/done" || route === "help/name") {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS help (t TEXT PRIMARY KEY, d TEXT, at INTEGER, ok INTEGER DEFAULT 0, c INTEGER, n INTEGER, dat INTEGER, nm TEXT)").run();
+    for (const col of ["nm TEXT", "tr INTEGER DEFAULT 0", "rt TEXT"]) { try { await env.DB.prepare("ALTER TABLE help ADD COLUMN " + col).run(); } catch { /* 이미 있어요 */ } }
     const NS = { "cache-control": "no-store" };
     if (route === "help" && method === "POST") {
       let b; try { b = await request.json(); } catch { return json({ error: "bad" }, 400); }
@@ -582,19 +584,33 @@ export async function handleApi({ request, env, params, ctx }) {
       }
       const ts = String(url.searchParams.get("ts") || "").split(",").filter(x => /^[a-f0-9]{10}$/.test(x)).slice(0, 30);
       if (!ts.length) return json({ r: [] }, 200, NS);
-      const R = await env.DB.prepare(`SELECT t, ok FROM help WHERE t IN (${ts.map(() => "?").join(",")})`).bind(...ts).all();
-      return json({ r: (R.results || []).map(x => ({ t: x.t, ok: x.ok ? 1 : 0 })) }, 200, NS);
+      const R = await env.DB.prepare(`SELECT h.t, h.ok, h.nm, h.tr, h.c, h.rt, r.d AS rd, r.ok AS rok, r.at AS rat FROM help h LEFT JOIN help r ON r.t = h.rt WHERE h.t IN (${ts.map(() => "?").join(",")})`).bind(...ts).all();
+      // rt: 도와준 친구가 열어 둔 자기 부탁 (갚기용) · 지났거나 이미 채워졌으면 빼요
+      return json({ r: (R.results || []).map(x => ({ t: x.t, ok: x.ok ? 1 : 0, nm: x.nm || "", tr: x.tr || 0, c: x.ok ? null : (x.c == null ? null : x.c), ...(x.rt && x.rd && !x.rok && Date.now() - x.rat < 7 * 864e5 ? { rt: x.rt, rd: x.rd } : {}) })) }, 200, NS);
     }
     if (route === "help/done" && method === "POST") {
       let b; try { b = await request.json(); } catch { return json({ error: "bad" }, 400); }
       const t = String((b && b.t) || ""), c = +b.c, n = +b.n;
       if (!/^[a-f0-9]{10}$/.test(t) || !Number.isInteger(c) || !Number.isInteger(n) || n < 5 || n > 20 || c < 0 || c > n) return json({ error: "bad" }, 400);
-      const r = await env.DB.prepare("SELECT ok, at FROM help WHERE t = ?").bind(t).first();
+      const r = await env.DB.prepare("SELECT ok, at, tr FROM help WHERE t = ?").bind(t).first();
       if (!r || Date.now() - r.at > 7 * 864e5) return json({ error: "gone" }, 404, NS);
-      if (r.ok) return json({ ok: 1 }, 200, NS);
-      const ok = c >= n - 1 ? 1 : 0;
-      await env.DB.prepare("UPDATE help SET ok = ?, c = ?, n = ?, dat = ? WHERE t = ? AND ok = 0").bind(ok, c, n, Date.now(), t).run();
-      return json({ ok }, 200, NS);
+      if (r.ok) return json({ ok: 1, tr: r.tr || 1 }, 200, NS);
+      // 한 부탁에 세 번까지 도전할 수 있어요
+      if ((r.tr || 0) >= HELPTRY) return json({ ok: 0, tr: r.tr, max: 1 }, 200, NS);
+      const ok = c >= n - 1 ? 1 : 0, tr = (r.tr || 0) + 1;
+      const rt = ok && /^[a-f0-9]{10}$/.test(String(b.rt || "")) && b.rt !== t ? String(b.rt) : null;
+      await env.DB.prepare("UPDATE help SET ok = ?, c = ?, n = ?, dat = ?, tr = ?, rt = COALESCE(?, rt) WHERE t = ? AND ok = 0").bind(ok, c, n, Date.now(), tr, rt, t).run();
+      return json({ ok, tr, ...(tr >= HELPTRY && !ok ? { max: 1 } : {}) }, 200, NS);
+    }
+    // 도와준 친구가 이름을 남겨요 (선택 · 12자 · 통과한 부탁에만)
+    if (route === "help/name" && method === "POST") {
+      let b; try { b = await request.json(); } catch { return json({ error: "bad" }, 400); }
+      const t = String((b && b.t) || ""), nm = String((b && b.nm) || "").replace(/[<>"'`\\]/g, "").replace(/\s+/g, " ").trim().slice(0, 12);
+      if (!/^[a-f0-9]{10}$/.test(t) || !nm) return json({ error: "bad" }, 400);
+      const r = await env.DB.prepare("SELECT ok FROM help WHERE t = ?").bind(t).first();
+      if (!r || !r.ok) return json({ error: "no" }, 400, NS);
+      await env.DB.prepare("UPDATE help SET nm = ? WHERE t = ?").bind(nm, t).run();
+      return json({ ok: 1 }, 200, NS);
     }
     return json({ error: "method" }, 405);
   }
