@@ -1381,8 +1381,8 @@ export async function handleApi({ request, env, params, ctx }) {
       const L = ids.split(",").filter((x) => /^[a-f0-9]{8}$/.test(x)).slice(0, 10); if (!L.length || !vid) return json({ L: [] });
       // 처음엔 로그인 없이 풀었다가 나중에 가입했다면, 비어 있던 내 이름을 채워 둬요 (상대 화면에 '친구' 대신 이름이 보이게)
       { const nk = String(url.searchParams.get("nk") || "").trim().slice(0, 20); if (nk) { const q = L.map(() => "?").join(","); for (const k of ["a", "b"]) await env.DB.prepare(`UPDATE vs SET ${k}_nick = ? WHERE ${k}_vid = ? AND (${k}_nick IS NULL OR ${k}_nick = '') AND id IN (${q})`).bind(nk, vid, ...L).run(); } }
-      const { results } = await env.DB.prepare(`SELECT id, d, a_vid, a_nick, a_sc, b_nick, b_sc, at, bt FROM vs WHERE (a_vid = ? OR b_vid = ?) AND id IN (${L.map(() => "?").join(",")})`).bind(vid, vid, ...L).all();
-      return json({ L: (results || []).map((x) => { const m = x.a_vid === vid ? "a" : "b", open = x.a_sc != null && x.b_sc != null; return { id: x.id, d: x.d, mine: m, open, myd: (m === "a" ? x.a_sc : x.b_sc) != null, opd: (m === "a" ? x.b_sc : x.a_sc) != null, op: m === "a" ? x.b_nick || "" : x.a_nick || "", my: open ? (m === "a" ? x.a_sc : x.b_sc) : null, ops: open ? (m === "a" ? x.b_sc : x.a_sc) : null, t: +x.bt || +x.at || 0 }; }) }, 200, { "cache-control": "no-store" });
+      const { results } = await env.DB.prepare(`SELECT id, d, a_vid, b_vid, a_nick, a_sc, b_nick, b_sc, at, bt FROM vs WHERE (a_vid = ? OR b_vid = ?) AND id IN (${L.map(() => "?").join(",")})`).bind(vid, vid, ...L).all();
+      return json({ L: (results || []).map((x) => { const m = x.a_vid === vid ? "a" : "b", open = x.a_sc != null && x.b_sc != null; return { id: x.id, d: x.d, mine: m, open, myd: (m === "a" ? x.a_sc : x.b_sc) != null, opd: (m === "a" ? x.b_sc : x.a_sc) != null, op: m === "a" ? x.b_nick || "" : x.a_nick || "", my: open ? (m === "a" ? x.a_sc : x.b_sc) : null, ops: open ? (m === "a" ? x.b_sc : x.a_sc) : null, t: +x.bt || +x.at || 0, j: !!x.b_vid }; }) }, 200, { "cache-control": "no-store" });
     }
     if (method === "POST") {
       let b = {}; try { b = await request.json(); } catch {}
