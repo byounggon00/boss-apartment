@@ -56,6 +56,25 @@ export default {
         .on('meta[property="og:url"]', set(url.href))
         .transform(new Response(page.body, { status: 200, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } }));
     }
+    // /h/부탁 : 친구 도움 정복 링크. 카톡 미리보기에 동네 이름이 보이게
+    const hm = url.pathname.match(/^\/h\/([a-f0-9]{10})\/?$/);
+    if (hm) {
+      const page = await env.ASSETS.fetch(new Request(url.origin + "/", request));
+      let d = "";
+      try { const r = await env.DB.prepare("SELECT d FROM help WHERE t = ?").bind(hm[1]).first(); if (r) d = String(r.d).replace(/\(.*\)/, ""); } catch { /* 미리보기만 기본값 */ }
+      const title = d ? `${d} 10문제, 대신 깨 주실래요?` : "이 동네 10문제, 대신 깨 주실래요?";
+      const ga = (w) => (w && (w.charCodeAt(w.length - 1) - 0xac00) % 28 ? "이" : "가");
+      const desc = `9개 맞히면 친구의 서울 정복 지도에 ${d || "이 동네"}${d ? ga(d) : "가"} 채워져요 · 로그인 없이 1분`;
+      const set = (v) => ({ element: (e) => e.setAttribute("content", v) });
+      return new HTMLRewriter()
+        .on("title", { element: (e) => e.setInnerContent(title + " · 대장 아파트") })
+        .on('meta[property="og:title"]', set(title))
+        .on('meta[property="og:description"]', set(desc))
+        .on('meta[name="description"]', set(desc))
+        .on('meta[property="og:image"]', set(url.origin + "/og-help.png?v=20261223"))
+        .on('meta[property="og:url"]', set(url.href))
+        .transform(new Response(page.body, { status: 200, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } }));
+    }
     // /r/리포트 : 임장 리포트 공유 링크. 카톡 미리보기에 단지 이름이 보이게
     const rm = url.pathname.match(/^\/r\/([a-f0-9]{10})\/?$/);
     if (rm) {
