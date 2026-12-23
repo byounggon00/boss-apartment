@@ -1882,7 +1882,7 @@ export async function lchkNotify(env, cid, q, me, origin) {
   const n = +(r && r.n) || 0; if (![3, 10, 30].includes(n)) return 0;
   const pc = Math.round((+r.y || 0) / n * 100), nm = await cidName(env, cid);
   const { results } = await env.DB.prepare("SELECT DISTINCT uid FROM lchk WHERE cid = ? AND q = ? AND uid IS NOT NULL").bind(cid, q).all();
-  const msg = { t: `${nm || "우리 단지"} ${["gsch", "gacad", "gnoent", "ksafe", "kpeer"].includes(q) ? "주민" : "학부모"} ${n}명이 답했어요`, b: `‘${KPL[q]}’ 그래요 ${pc}% · 다른 질문도 보러 가기`, u: "/#score-" + cid };
+  const msg = { t: `${nm || "우리 단지"} ${["gsch", "gacad", "gnoent", "ksafe", "kpeer"].includes(q) ? "주민" : "학부모"} ${n}명이 답했어요`, b: `‘${KPL[q]}’ 맞아요 ${pc}% · 다른 질문도 보러 가기`, u: "/#score-" + cid };
   let sent = 0;
   for (const x of results || []) { if (!x.uid || x.uid === me) continue; if (await pushOnce(env, `lk|${cid}|${q}|${n}|${x.uid}`)) sent += await sendTo(env, x.uid, msg, origin).catch(() => 0) ? 1 : 0; }
   return sent;
