@@ -586,9 +586,8 @@ export async function handleApi({ request, env, params, ctx }) {
       }
       const ts = String(url.searchParams.get("ts") || "").split(",").filter(x => /^[a-f0-9]{10}$/.test(x)).slice(0, 30);
       if (!ts.length) return json({ r: [] }, 200, NS);
-      const R = await env.DB.prepare(`SELECT h.t, h.ok, h.nm, h.tr, h.c, h.rt, h.op, r.d AS rd, r.ok AS rok, r.at AS rat FROM help h LEFT JOIN help r ON r.t = h.rt WHERE h.t IN (${ts.map(() => "?").join(",")})`).bind(...ts).all();
-      // rt: 도와준 친구가 열어 둔 자기 부탁 (갚기용) · 지났거나 이미 채워졌으면 빼요
-      return json({ r: (R.results || []).map(x => ({ t: x.t, ok: x.ok ? 1 : 0, nm: x.nm || "", tr: x.tr || 0, op: x.op || 0, c: x.ok ? null : (x.c == null ? null : x.c), ...(x.rt && x.rd && !x.rok && Date.now() - x.rat < 7 * 864e5 ? { rt: x.rt, rd: x.rd } : {}) })) }, 200, NS);
+      const R = await env.DB.prepare(`SELECT t, ok, nm, tr, c, op FROM help WHERE t IN (${ts.map(() => "?").join(",")})`).bind(...ts).all();
+      return json({ r: (R.results || []).map(x => ({ t: x.t, ok: x.ok ? 1 : 0, nm: x.nm || "", tr: x.tr || 0, op: x.op || 0, c: x.ok ? null : (x.c == null ? null : x.c) })) }, 200, NS);
     }
     if (route === "help/done" && method === "POST") {
       let b; try { b = await request.json(); } catch { return json({ error: "bad" }, 400); }
@@ -600,8 +599,7 @@ export async function handleApi({ request, env, params, ctx }) {
       // 한 부탁에 세 번까지 도전할 수 있어요
       if ((r.tr || 0) >= HELPTRY) return json({ ok: 0, tr: r.tr, max: 1 }, 200, NS);
       const ok = c >= n - 1 ? 1 : 0, tr = (r.tr || 0) + 1;
-      const rt = ok && /^[a-f0-9]{10}$/.test(String(b.rt || "")) && b.rt !== t ? String(b.rt) : null;
-      await env.DB.prepare("UPDATE help SET ok = ?, c = ?, n = ?, dat = ?, tr = ?, rt = COALESCE(?, rt) WHERE t = ? AND ok = 0").bind(ok, c, n, Date.now(), tr, rt, t).run();
+      await env.DB.prepare("UPDATE help SET ok = ?, c = ?, n = ?, dat = ?, tr = ? WHERE t = ? AND ok = 0").bind(ok, c, n, Date.now(), tr, t).run();
       return json({ ok, tr, ...(tr >= HELPTRY && !ok ? { max: 1 } : {}) }, 200, NS);
     }
     // 도와준 친구가 이름을 남겨요 (선택 · 12자 · 통과한 부탁에만)
