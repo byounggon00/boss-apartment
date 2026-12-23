@@ -556,7 +556,7 @@ export async function handleApi({ request, env, params, ctx }) {
   const HELPTRY = 3;
   if (route === "help" || route === "help/done" || route === "help/name") {
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS help (t TEXT PRIMARY KEY, d TEXT, at INTEGER, ok INTEGER DEFAULT 0, c INTEGER, n INTEGER, dat INTEGER, nm TEXT)").run();
-    for (const col of ["nm TEXT", "tr INTEGER DEFAULT 0", "rt TEXT"]) { try { await env.DB.prepare("ALTER TABLE help ADD COLUMN " + col).run(); } catch { /* 이미 있어요 */ } }
+    for (const col of ["nm TEXT", "tr INTEGER DEFAULT 0", "rt TEXT", "op INTEGER DEFAULT 0"]) { try { await env.DB.prepare("ALTER TABLE help ADD COLUMN " + col).run(); } catch { /* 이미 있어요 */ } }
     const NS = { "cache-control": "no-store" };
     if (route === "help" && method === "POST") {
       let b; try { b = await request.json(); } catch { return json({ error: "bad" }, 400); }
@@ -580,13 +580,15 @@ export async function handleApi({ request, env, params, ctx }) {
         if (!/^[a-f0-9]{10}$/.test(t)) return json({ error: "bad" }, 400);
         const r = await env.DB.prepare("SELECT d, ok, at FROM help WHERE t = ?").bind(t).first();
         if (!r || Date.now() - r.at > 7 * 864e5) return json({ error: "gone" }, 404, NS);
+        // 친구가 링크를 열어 본 횟수 (누가 열었는지는 남기지 않아요)
+        await env.DB.prepare("UPDATE help SET op = COALESCE(op, 0) + 1 WHERE t = ?").bind(t).run();
         return json({ d: r.d, ok: r.ok ? 1 : 0 }, 200, NS);
       }
       const ts = String(url.searchParams.get("ts") || "").split(",").filter(x => /^[a-f0-9]{10}$/.test(x)).slice(0, 30);
       if (!ts.length) return json({ r: [] }, 200, NS);
-      const R = await env.DB.prepare(`SELECT h.t, h.ok, h.nm, h.tr, h.c, h.rt, r.d AS rd, r.ok AS rok, r.at AS rat FROM help h LEFT JOIN help r ON r.t = h.rt WHERE h.t IN (${ts.map(() => "?").join(",")})`).bind(...ts).all();
+      const R = await env.DB.prepare(`SELECT h.t, h.ok, h.nm, h.tr, h.c, h.rt, h.op, r.d AS rd, r.ok AS rok, r.at AS rat FROM help h LEFT JOIN help r ON r.t = h.rt WHERE h.t IN (${ts.map(() => "?").join(",")})`).bind(...ts).all();
       // rt: 도와준 친구가 열어 둔 자기 부탁 (갚기용) · 지났거나 이미 채워졌으면 빼요
-      return json({ r: (R.results || []).map(x => ({ t: x.t, ok: x.ok ? 1 : 0, nm: x.nm || "", tr: x.tr || 0, c: x.ok ? null : (x.c == null ? null : x.c), ...(x.rt && x.rd && !x.rok && Date.now() - x.rat < 7 * 864e5 ? { rt: x.rt, rd: x.rd } : {}) })) }, 200, NS);
+      return json({ r: (R.results || []).map(x => ({ t: x.t, ok: x.ok ? 1 : 0, nm: x.nm || "", tr: x.tr || 0, op: x.op || 0, c: x.ok ? null : (x.c == null ? null : x.c), ...(x.rt && x.rd && !x.rok && Date.now() - x.rat < 7 * 864e5 ? { rt: x.rt, rd: x.rd } : {}) })) }, 200, NS);
     }
     if (route === "help/done" && method === "POST") {
       let b; try { b = await request.json(); } catch { return json({ error: "bad" }, 400); }
