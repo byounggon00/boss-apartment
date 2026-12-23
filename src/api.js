@@ -551,6 +551,53 @@ export async function handleApi({ request, env, params, ctx }) {
     return json({ error: "method" }, 405);
   }
   // 단지 → 역 도보 길: 카카오맵 도보 경로 API를 단지마다 한 번만 부르고 D1에 저장해 둬요 (지도에 점선으로 그려요)
+  // 친구 도움 정복: 내가 못 깬 동네를 그 동네 친구에게 부탁 · 친구가 링크로 10문제를 풀어 9개 이상 맞히면 내 지도에 채워져요
+  // 이름·연락처는 받지 않아요 (부탁 번호 · 동네 · 결과만)
+  if (route === "help" || route === "help/done") {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS help (t TEXT PRIMARY KEY, d TEXT, at INTEGER, ok INTEGER DEFAULT 0, c INTEGER, n INTEGER, dat INTEGER)").run();
+    const NS = { "cache-control": "no-store" };
+    if (route === "help" && method === "POST") {
+      let b; try { b = await request.json(); } catch { return json({ error: "bad" }, 400); }
+      const d = String((b && b.d) || "");
+      if (!/^[가-힣0-9·.()\s]{2,20}$/.test(d)) return json({ error: "bad" }, 400);
+      // 같은 곳에서 하루 10번까지
+      await env.DB.prepare("CREATE TABLE IF NOT EXISTS helpn (k TEXT PRIMARY KEY, n INTEGER)").run();
+      const day = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+      const ipb = new TextEncoder().encode((request.headers.get("cf-connecting-ip") || "x") + "|help");
+      const hk = day + "|" + [...new Uint8Array(await crypto.subtle.digest("SHA-256", ipb))].slice(0, 8).map(x => x.toString(16).padStart(2, "0")).join("");
+      const cnt = await env.DB.prepare("SELECT n FROM helpn WHERE k = ?").bind(hk).first();
+      if (cnt && cnt.n >= 10) return json({ error: "limit" }, 429, NS);
+      await env.DB.prepare("INSERT INTO helpn (k, n) VALUES (?, 1) ON CONFLICT(k) DO UPDATE SET n = n + 1").bind(hk).run();
+      const t = [...crypto.getRandomValues(new Uint8Array(5))].map(x => x.toString(16).padStart(2, "0")).join("");
+      await env.DB.prepare("INSERT INTO help (t, d, at, ok) VALUES (?, ?, ?, 0)").bind(t, d, Date.now()).run();
+      return json({ t }, 200, NS);
+    }
+    if (route === "help" && method === "GET") {
+      const t = String(url.searchParams.get("t") || "");
+      if (t) {
+        if (!/^[a-f0-9]{10}$/.test(t)) return json({ error: "bad" }, 400);
+        const r = await env.DB.prepare("SELECT d, ok, at FROM help WHERE t = ?").bind(t).first();
+        if (!r || Date.now() - r.at > 7 * 864e5) return json({ error: "gone" }, 404, NS);
+        return json({ d: r.d, ok: r.ok ? 1 : 0 }, 200, NS);
+      }
+      const ts = String(url.searchParams.get("ts") || "").split(",").filter(x => /^[a-f0-9]{10}$/.test(x)).slice(0, 30);
+      if (!ts.length) return json({ r: [] }, 200, NS);
+      const R = await env.DB.prepare(`SELECT t, ok FROM help WHERE t IN (${ts.map(() => "?").join(",")})`).bind(...ts).all();
+      return json({ r: (R.results || []).map(x => ({ t: x.t, ok: x.ok ? 1 : 0 })) }, 200, NS);
+    }
+    if (route === "help/done" && method === "POST") {
+      let b; try { b = await request.json(); } catch { return json({ error: "bad" }, 400); }
+      const t = String((b && b.t) || ""), c = +b.c, n = +b.n;
+      if (!/^[a-f0-9]{10}$/.test(t) || !Number.isInteger(c) || !Number.isInteger(n) || n < 5 || n > 20 || c < 0 || c > n) return json({ error: "bad" }, 400);
+      const r = await env.DB.prepare("SELECT ok, at FROM help WHERE t = ?").bind(t).first();
+      if (!r || Date.now() - r.at > 7 * 864e5) return json({ error: "gone" }, 404, NS);
+      if (r.ok) return json({ ok: 1 }, 200, NS);
+      const ok = c >= n - 1 ? 1 : 0;
+      await env.DB.prepare("UPDATE help SET ok = ?, c = ?, n = ?, dat = ? WHERE t = ? AND ok = 0").bind(ok, c, n, Date.now(), t).run();
+      return json({ ok }, 200, NS);
+    }
+    return json({ error: "method" }, 405);
+  }
   if (route === "walk" && method === "GET") {
     const cid = String(url.searchParams.get("cid") || ""), P = s => String(url.searchParams.get(s) || "").split(",").map(Number);
     const a = P("a"), b = P("b"), ok = p => p.length === 2 && p[0] > 37.3 && p[0] < 37.75 && p[1] > 126.7 && p[1] < 127.3;
