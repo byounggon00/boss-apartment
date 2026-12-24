@@ -838,6 +838,21 @@ export async function handleApi({ request, env, params, ctx }) {
       if (r && r.uid !== uid && r.uid !== "admin") await env.DB.prepare("INSERT OR IGNORE INTO dphv (id, vid, wk) VALUES (?, ?, ?)").bind(id, String(vid).slice(0, 40), dwk(Date.now())).run();
       return json({ ok: 1 }, 200, setPv ? { "set-cookie": setPv } : {});
     }
+    // 서울 풍경(공공 사진) 좋아요: id 는 'sp' + 사진 주소 해시 · 올린 사람이 없어 알림은 없어요
+    if (route === "dph/like" && method === "GET") {
+      const id = String(url.searchParams.get("id") || "");
+      if (!/^sp[a-z0-9]{1,16}$/.test(id)) return json({ error: "id" }, 400);
+      const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM dphl WHERE id = ?").bind(id).first(), m = uid ? await env.DB.prepare("SELECT 1 FROM dphl WHERE id = ? AND uid = ?").bind(id, uid).first() : null;
+      return json({ lk: (n && n.n) || 0, ml: !!m }, 200, { "cache-control": "no-store" });
+    }
+    if (route === "dph/like" && method === "POST" && /^sp[a-z0-9]{1,16}$/.test(String(url.searchParams.get("sp") || ""))) {
+      if (!uid) return json({ error: "login" }, 401);
+      const id = String(url.searchParams.get("sp")); let b = {}; try { b = await request.json(); } catch {}
+      if (b.on) await env.DB.prepare("INSERT OR IGNORE INTO dphl (id, uid, at) VALUES (?, ?, ?)").bind(id, uid, Date.now()).run();
+      else await env.DB.prepare("DELETE FROM dphl WHERE id = ? AND uid = ?").bind(id, uid).run();
+      const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM dphl WHERE id = ?").bind(id).first();
+      return json({ lk: (n && n.n) || 0, ml: !!b.on });
+    }
     if (route === "dph/like" && method === "POST") {
       if (!uid) return json({ error: "login" }, 401);
       let b = {}; try { b = await request.json(); } catch {}
