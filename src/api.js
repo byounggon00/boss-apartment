@@ -784,13 +784,18 @@ export async function handleApi({ request, env, params, ctx }) {
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS dphr (id TEXT, uid TEXT, at INTEGER, PRIMARY KEY (id, uid))").run();
     // 운영자가 올리는 공공 사진(공공누리 등): 출처를 함께 저장해 화면에 표시해요
     try { await env.DB.prepare("ALTER TABLE dph ADD COLUMN src TEXT").run(); } catch {}
+    // 올린 사람 닉네임(화면에 'OO님 사진') · 사진 본 사람 수(큰 화면으로 연 사람만, 주마다 한 사람 한 번)
+    try { await env.DB.prepare("ALTER TABLE dph ADD COLUMN nk TEXT").run(); } catch {}
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS dphv (id TEXT, vid TEXT, wk INTEGER, PRIMARY KEY (id, vid, wk))").run();
     const DMAX = 3, okD = (x) => typeof x === "string" && x.length >= 2 && x.length <= 20 && /^[가-힣0-9·.()]+$/.test(x);
     const s = await session(env, request), uid = s && s.provider !== "guest" ? s.uid : null;
     if (route === "dph" && method === "GET") {
       const d = url.searchParams.get("d") || "";
       if (!okD(d)) return json({ error: "d" }, 400);
-      const { results } = await env.DB.prepare("SELECT id, uid, at, cap, src FROM dph WHERE d = ? AND hid = 0 ORDER BY at DESC LIMIT 60").bind(d).all();
-      return json({ L: (results || []).map((r) => ({ id: r.id, at: r.at, cap: r.cap || "", src: r.src || "", mine: !!uid && r.uid === uid })) }, 200, { "cache-control": "no-store" });
+      const { results } = await env.DB.prepare("SELECT id, uid, at, cap, src, nk FROM dph WHERE d = ? AND hid = 0 ORDER BY at DESC LIMIT 60").bind(d).all();
+      // 예전 사진은 닉네임이 비어 있어요: 한 번 찾아서 채워 둬요
+      for (const r of results || []) if (!r.nk && !r.src && r.uid && r.uid !== "admin") { const dc = await docOf(env, r.uid); r.nk = String(dc.nick || "").slice(0, 12); if (r.nk) await env.DB.prepare("UPDATE dph SET nk = ? WHERE id = ?").bind(r.nk, r.id).run(); }
+      return json({ L: (results || []).map((r) => ({ id: r.id, at: r.at, cap: r.cap || "", src: r.src || "", nk: r.src ? "" : r.nk || "", mine: !!uid && r.uid === uid })) }, 200, { "cache-control": "no-store" });
     }
     if (route === "dph" && method === "POST" && url.searchParams.get("src")) {
       // 운영자 전용: 출처(라이선스·작가)를 꼭 적어야 올라가요 · 주민 확인·장수 제한 없음
@@ -817,8 +822,25 @@ export async function handleApi({ request, env, params, ctx }) {
       const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM dph WHERE d = ? AND uid = ?").bind(d, uid).first();
       if (n && n.n >= DMAX) return json({ error: "limit" }, 429);
       const id = rid(10);
-      await env.DB.prepare("INSERT INTO dph (id, d, uid, at, cap, img) VALUES (?, ?, ?, ?, ?, ?)").bind(id, d, uid, Date.now(), cap, buf).run();
+      await env.DB.prepare("INSERT INTO dph (id, d, uid, at, cap, img, nk) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(id, d, uid, Date.now(), cap, buf, String(doc.nick || "").slice(0, 12)).run();
       return json({ id });
+    }
+    const dwk = (t) => Math.floor((t + 9 * 36e5 - 4 * 864e5) / (7 * 864e5));
+    if (route === "dph/view" && method === "POST") {
+      let b = {}; try { b = await request.json(); } catch {}
+      const id = String(b.id || "");
+      if (!/^[a-f0-9]{20}$/.test(id)) return json({ error: "id" }, 400);
+      let vid = uid ? "u" + uid : cookie(request, "pv"), setPv = null;
+      if (!vid || (!uid && !/^[a-f0-9]{16}$/.test(vid))) { vid = rid(8); setPv = setCookie("pv", vid, 365 * 86400); }
+      const r = await env.DB.prepare("SELECT uid FROM dph WHERE id = ? AND hid = 0").bind(id).first();
+      if (r && r.uid !== uid && r.uid !== "admin") await env.DB.prepare("INSERT OR IGNORE INTO dphv (id, vid, wk) VALUES (?, ?, ?)").bind(id, String(vid).slice(0, 40), dwk(Date.now())).run();
+      return json({ ok: 1 }, 200, setPv ? { "set-cookie": setPv } : {});
+    }
+    if (route === "dph/mine" && method === "GET") {
+      if (!uid) return json({ L: [] });
+      const w = dwk(Date.now());
+      const { results } = await env.DB.prepare("SELECT d.id, d.d, d.cap, (SELECT COUNT(*) FROM dphv v WHERE v.id = d.id AND v.wk = ?) AS w, (SELECT COUNT(*) FROM dphv v WHERE v.id = d.id AND v.wk = ?) AS lw, (SELECT COUNT(*) FROM dphv v WHERE v.id = d.id) AS t FROM dph d WHERE d.uid = ? AND d.hid = 0 ORDER BY d.at DESC LIMIT 20").bind(w, w - 1, uid).all();
+      return json({ L: results || [], wk: w }, 200, { "cache-control": "private, no-store" });
     }
     if (route === "dph/rp" && method === "POST") {
       if (!uid) return json({ error: "login" }, 401);

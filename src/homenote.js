@@ -195,6 +195,8 @@ export async function weeklyDigest(env, origin) {
       if (I.vox) parts.push(`맞대결 인기 1위 ${await nmOf(env, I.vox)}`);
       if (I.n && !(hc && parts.length && parts[0].includes("새 거래"))) parts.push(`새 거래 ${I.n}건${I.mk ? ` · 최고 ${await nmOf(env, I.mk)} ${won(I.mx)}` : ""}`);
     }
+    // 내가 올린 동네 사진을 지난주 몇 명이 봤는지 (본 사람이 있을 때만 맨 앞에)
+    try { const lw = Math.floor((Date.now() + 9 * 36e5 - 4 * 864e5) / (7 * 864e5)) - 1, pv = await env.DB.prepare("SELECT COUNT(*) n FROM dphv v JOIN dph d ON d.id = v.id WHERE d.uid = ? AND d.hid = 0 AND v.wk = ?").bind(r.uid, lw).first(); if (pv && pv.n) parts.unshift(`내 동네 사진을 ${pv.n.toLocaleString()}명이 봤어요`); } catch { /* 사진 표가 아직 없어요 */ }
     if (!parts.length) continue;
     const msg = { t: `지난주 ${dn || "우리 단지"} 소식`, b: parts.slice(0, 2).join(" · "), u: "/#weekly" };
     if (await once(env, `wk|${tag}|${r.uid}`)) out.sent += (await sendTo(env, r.uid, msg, origin).catch(() => 0)) ? 1 : 0;
