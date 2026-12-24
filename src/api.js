@@ -845,6 +845,39 @@ export async function handleApi({ request, env, params, ctx }) {
     }
     return json({ error: "method" }, 405);
   }
+  // 동네 사진첩 첫 칸: 서울 풍경 사진(포토코리아 · 공공누리 1유형). 하루 한 번만 API를 부르고 결과를 캐시해요
+  // 동네 사진으로 저장하지 않아요. 화면에 '서울 풍경'과 출처를 함께 표시해요
+  if (route === "seoulph" || route === "seoulph/img") {
+    const okU = (u) => { try { const x = new URL(u); return x.protocol === "https:" && /(^|\.)visitkorea\.or\.kr$/.test(x.hostname); } catch { return false; } };
+    if (route === "seoulph/img") {
+      const u = String(url.searchParams.get("u") || "").replace(/^http:/, "https:");
+      if (!okU(u) || !/\.(jpe?g|png)$/i.test(new URL(u).pathname)) return json({ error: "u" }, 400);
+      const r = await fetch(u, { cf: { cacheTtl: 604800, cacheEverything: true } }).catch(() => null);
+      if (!r || !r.ok || !/^image\//.test(r.headers.get("content-type") || "")) return json({ error: "fetch" }, 502);
+      return new Response(r.body, { headers: { "content-type": r.headers.get("content-type"), "cache-control": "public, max-age=604800" } });
+    }
+    const ck = new Request("https://daejang.app/__cache/seoulph-v1"), cache = caches.default;
+    const hit = await cache.match(ck).catch(() => null);
+    if (hit) return hit;
+    if (!env.TOUR_KEY) return json({ L: [] }, 200, { "cache-control": "public, max-age=600" });
+    const key = String(env.TOUR_KEY).trim(), ek = /%[0-9A-Fa-f]{2}/.test(key) ? key : encodeURIComponent(key);
+    const seen = new Set(), L = [];
+    for (const kw of ["서울 전경", "서울 야경", "서울 도심"]) {
+      const r = await fetch(`https://apis.data.go.kr/B551011/PhotoGalleryService1/gallerySearchList1?serviceKey=${ek}&numOfRows=60&pageNo=1&MobileOS=ETC&MobileApp=daejang&arrange=A&_type=json&keyword=${encodeURIComponent(kw)}`).catch(() => null);
+      if (!r) continue;
+      let j = null; try { j = await r.json(); } catch {}
+      let it = j && j.response && j.response.body && j.response.body.items && j.response.body.items.item; if (!it) continue; if (!Array.isArray(it)) it = [it];
+      for (const x of it) {
+        const u = String((x && x.galWebImageUrl) || "").replace(/^http:/, "https:");
+        if (!okU(u) || seen.has(u)) continue;
+        if (!/서울/.test(String(x.galTitle || "") + String(x.galPhotographyLocation || "") + String(x.galSearchKeyword || ""))) continue;
+        seen.add(u); L.push({ t: String(x.galTitle || "").slice(0, 40), u, by: String(x.galPhotographer || "").slice(0, 30) });
+      }
+    }
+    const res = json({ L: L.slice(0, 120) }, 200, { "cache-control": "public, max-age=" + (L.length ? 86400 : 600) });
+    if (L.length) await cache.put(ck, res.clone()).catch(() => {});
+    return res;
+  }
   // 운영자 전용: 한국관광공사 포토코리아(공공누리 1유형) 사진 검색 · 키는 Cloudflare 비밀값 TOUR_KEY 에만 있어요
   // 자동으로 올리지 않아요. 운영자가 후보를 보고 골라서 기존 '사진 올리기'(출처 필수)로 올려요
   if (route === "tourph" || route === "tourph/img") {
