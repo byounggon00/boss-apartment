@@ -52,7 +52,7 @@ export default {
         .on('meta[property="og:title"]', set(title))
         .on('meta[property="og:description"]', set(desc))
         .on('meta[name="description"]', set(desc))
-        .on('meta[property="og:image"]', set(url.origin + "/og-poll.png?v=20261211g"))
+        .on('meta[property="og:image"]', set(url.origin + "/og-poll.png?v=20261224b"))
         .on('meta[property="og:url"]', set(url.href))
         .transform(new Response(page.body, { status: 200, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } }));
     }
@@ -62,16 +62,16 @@ export default {
       const page = await env.ASSETS.fetch(new Request(url.origin + "/", request));
       let d = "";
       try { const r = await env.DB.prepare("SELECT d FROM help WHERE t = ?").bind(hm[1]).first(); if (r) d = String(r.d).replace(/\(.*\)/, ""); } catch { /* 미리보기만 기본값 */ }
-      const title = d ? `${d} 10문제, 대신 깨 주실래요?` : "이 동네 10문제, 대신 깨 주실래요?";
+      const title = d ? `${d} 10문제, 대신 풀어 주실래요?` : "이 동네 10문제, 대신 풀어 주실래요?";
       const ga = (w) => (w && (w.charCodeAt(w.length - 1) - 0xac00) % 28 ? "이" : "가");
-      const desc = `9개 맞히면 친구의 서울 정복 지도에 ${d || "이 동네"}${d ? ga(d) : "가"} 채워져요 · 로그인 없이 1분`;
+      const desc = `9개 맞히면 친구 지도에 ${d || "이 동네"}${d ? ga(d) : "가"} 채워져요 · 로그인 없이 1분`;
       const set = (v) => ({ element: (e) => e.setAttribute("content", v) });
       return new HTMLRewriter()
         .on("title", { element: (e) => e.setInnerContent(title + " · 대장 아파트") })
         .on('meta[property="og:title"]', set(title))
         .on('meta[property="og:description"]', set(desc))
         .on('meta[name="description"]', set(desc))
-        .on('meta[property="og:image"]', set(url.origin + "/og-help.png?v=20261223"))
+        .on('meta[property="og:image"]', set(url.origin + "/og-help.png?v=20261224b"))
         .on('meta[property="og:url"]', set(url.href))
         .transform(new Response(page.body, { status: 200, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } }));
     }
@@ -121,7 +121,7 @@ export default {
     // /q : '30초 맞춤 대장 찾기' 초대 링크 (해시 주소는 카톡이 예전 미리보기를 오래 붙잡고 있어서 경로로 보내요)
     if (/^\/q\/?$/.test(url.pathname)) {
       const page = await env.ASSETS.fetch(new Request(url.origin + "/", request));
-      const title = "나한테 맞는 대장 아파트는?", desc = "집값 말고 살기 좋은 순서로 · 5가지 고르면 30초 만에 Top 3", img = `${url.origin}/og-q.png?v=20261214a`;
+      const title = "나한테 맞는 대장 아파트는?", desc = "집값 말고 살기 좋은 순서로 · 5가지 고르면 30초 만에 Top 3", img = `${url.origin}/og-q.png?v=20261224b`;
       const set = (v) => ({ element: (e) => e.setAttribute("content", v) });
       return new HTMLRewriter()
         .on("title", { element: (e) => e.setInnerContent(title) })
@@ -160,7 +160,7 @@ export default {
       const n = +zm[1], dn = dong.replace(/\(.*\)/, "").replace(/[<>"&]/g, ""), nk = nick.replace(/[<>"&]/g, "").slice(0, 16);
       const title = n > 0 ? `${nk ? nk + "님은 " : ""}${dn} 문제 ${n}연속 정답` : `${dn} 대장전 · 우리 동네 얼마나 알아요?`;
       const desc = n > 0 ? `${n + 1}연속이면 기록을 넘어요 · 동네 문제 맞히기 대장전` : "동네 문제 맞히고 연속 기록 세우기 · 대장전";
-      const img = `${url.origin}/og-quiz.png?v=20261219a`, qe = (x) => encodeURIComponent(x).replace(/[!'()*~_.]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase()), h = n > 0 ? `qc-${n}_${qe(dong)}_${qe(nick)}` : `qd-${encodeURIComponent(dong)}`;
+      const img = `${url.origin}/og-quiz.png?v=20261224b`, qe = (x) => encodeURIComponent(x).replace(/[!'()*~_.]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase()), h = n > 0 ? `qc-${n}_${qe(dong)}_${qe(nick)}` : `qd-${encodeURIComponent(dong)}`;
       const set = (v) => ({ element: (e) => e.setAttribute("content", v) });
       return new HTMLRewriter()
         .on("head", { element: (e) => e.prepend(`<script>history.replaceState(null,"","/#${h}")</script>`, { html: true }) })
@@ -181,7 +181,7 @@ export default {
       if (!r) return page;
       const nk = String(r.a_nick || "").replace(/[<>"&]/g, "").slice(0, 16), dn = String(r.d || "").replace(/\(.*\)/, "").replace(/[<>"&]/g, "");
       const title = nk ? `${nk}님이 1:1 대결을 신청했어요` : "1:1 대결 신청이 왔어요", desc = `${dn} 문제 10개로 승부 · 둘 다 풀면 점수가 공개돼요`;
-      const img = `${url.origin}/og-quiz.png?v=20261219a`, set = (v) => ({ element: (e) => e.setAttribute("content", v) });
+      const img = `${url.origin}/og-quiz.png?v=20261224b`, set = (v) => ({ element: (e) => e.setAttribute("content", v) });
       return new HTMLRewriter()
         .on("head", { element: (e) => e.prepend(`<script>history.replaceState(null,"","/#vs-${vm[1]}")</script>`, { html: true }) })
         .on("title", { element: (e) => e.setInnerContent(title) })

@@ -776,6 +776,61 @@ export async function handleApi({ request, env, params, ctx }) {
   }
 
   // 임장 체크리스트 사진: 640px로 줄인 jpg 를 D1에 저장. 아무도 추측할 수 없는 id 로만 열려요 (내 기록·내가 공유한 리포트에서만 링크가 보임)
+  // 동네 사진첩: 그 동네 주민(우리 집·우리 동네를 등록한 사람)만 올려요 · 한 사람이 동네마다 3장 · 신고 3번이면 자동으로 가려요
+  // 사진은 앱에서 1080px로 줄이고(EXIF 위치 정보도 지워짐) D1에 저장해요. 별도 저장소 설정 없이 동작
+  if (route === "dph" || route.startsWith("dph/")) {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS dph (id TEXT PRIMARY KEY, d TEXT, uid TEXT, at INTEGER, cap TEXT, img BLOB, rp INTEGER DEFAULT 0, hid INTEGER DEFAULT 0)").run();
+    await env.DB.prepare("CREATE INDEX IF NOT EXISTS dph_d ON dph (d, at)").run();
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS dphr (id TEXT, uid TEXT, at INTEGER, PRIMARY KEY (id, uid))").run();
+    const DMAX = 3, okD = (x) => typeof x === "string" && x.length >= 2 && x.length <= 20 && /^[가-힣0-9·.()]+$/.test(x);
+    const s = await session(env, request), uid = s && s.provider !== "guest" ? s.uid : null;
+    if (route === "dph" && method === "GET") {
+      const d = url.searchParams.get("d") || "";
+      if (!okD(d)) return json({ error: "d" }, 400);
+      const { results } = await env.DB.prepare("SELECT id, uid, at, cap FROM dph WHERE d = ? AND hid = 0 ORDER BY at DESC LIMIT 60").bind(d).all();
+      return json({ L: (results || []).map((r) => ({ id: r.id, at: r.at, cap: r.cap || "", mine: !!uid && r.uid === uid })) }, 200, { "cache-control": "no-store" });
+    }
+    if (route === "dph" && method === "POST") {
+      if (!uid) return json({ error: "login" }, 401);
+      const d = url.searchParams.get("d") || "", cap = String(url.searchParams.get("cap") || "").replace(/\s+/g, " ").trim().slice(0, 30);
+      if (!okD(d)) return json({ error: "d" }, 400);
+      const doc = await docOf(env, uid), cid = url.searchParams.get("cid") || "";
+      const res = (doc.dhome && doc.dhome.dong === d) || (doc.home && cid && doc.home.cid === cid);
+      if (!res) return json({ error: "resident" }, 403);
+      if ((request.headers.get("content-type") || "").split(";")[0] !== "image/jpeg") return json({ error: "type" }, 415);
+      const buf = await request.arrayBuffer();
+      if (buf.byteLength < 1000 || buf.byteLength > 400000) return json({ error: "size" }, 413);
+      const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM dph WHERE d = ? AND uid = ?").bind(d, uid).first();
+      if (n && n.n >= DMAX) return json({ error: "limit" }, 429);
+      const id = rid(10);
+      await env.DB.prepare("INSERT INTO dph (id, d, uid, at, cap, img) VALUES (?, ?, ?, ?, ?, ?)").bind(id, d, uid, Date.now(), cap, buf).run();
+      return json({ id });
+    }
+    if (route === "dph/rp" && method === "POST") {
+      if (!uid) return json({ error: "login" }, 401);
+      let b = {}; try { b = await request.json(); } catch {}
+      const id = String(b.id || "");
+      if (!/^[a-f0-9]{20}$/.test(id)) return json({ error: "id" }, 400);
+      const r = await env.DB.prepare("INSERT OR IGNORE INTO dphr (id, uid, at) VALUES (?, ?, ?)").bind(id, uid, Date.now()).run();
+      if (r.meta && r.meta.changes) await env.DB.prepare("UPDATE dph SET rp = rp + 1, hid = CASE WHEN rp + 1 >= 3 THEN 1 ELSE hid END WHERE id = ?").bind(id).run();
+      return json({ ok: 1 });
+    }
+    const id = route.slice(4);
+    if (/^[a-f0-9]{20}$/.test(id)) {
+      if (method === "GET") {
+        const r = await env.DB.prepare("SELECT img, hid FROM dph WHERE id = ?").bind(id).first().catch(() => null);
+        if (!r || !r.img || r.hid) return json({ error: "not found" }, 404);
+        return new Response(new Uint8Array(r.img), { headers: { "content-type": "image/jpeg", "cache-control": "public, max-age=86400" } });
+      }
+      if (method === "DELETE") {
+        if (!uid) return json({ error: "login" }, 401);
+        if (await isAdmin(env, request)) await env.DB.prepare("DELETE FROM dph WHERE id = ?").bind(id).run();
+        else await env.DB.prepare("DELETE FROM dph WHERE id = ? AND uid = ?").bind(id, uid).run();
+        return json({ ok: 1 });
+      }
+    }
+    return json({ error: "method" }, 405);
+  }
   if (route === "iph" && method === "POST") {
     const s = await session(env, request);
     if (!s) return json({ error: "login" }, 401);
