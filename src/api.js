@@ -782,13 +782,27 @@ export async function handleApi({ request, env, params, ctx }) {
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS dph (id TEXT PRIMARY KEY, d TEXT, uid TEXT, at INTEGER, cap TEXT, img BLOB, rp INTEGER DEFAULT 0, hid INTEGER DEFAULT 0)").run();
     await env.DB.prepare("CREATE INDEX IF NOT EXISTS dph_d ON dph (d, at)").run();
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS dphr (id TEXT, uid TEXT, at INTEGER, PRIMARY KEY (id, uid))").run();
+    // 운영자가 올리는 공공 사진(공공누리 등): 출처를 함께 저장해 화면에 표시해요
+    try { await env.DB.prepare("ALTER TABLE dph ADD COLUMN src TEXT").run(); } catch {}
     const DMAX = 3, okD = (x) => typeof x === "string" && x.length >= 2 && x.length <= 20 && /^[가-힣0-9·.()]+$/.test(x);
     const s = await session(env, request), uid = s && s.provider !== "guest" ? s.uid : null;
     if (route === "dph" && method === "GET") {
       const d = url.searchParams.get("d") || "";
       if (!okD(d)) return json({ error: "d" }, 400);
-      const { results } = await env.DB.prepare("SELECT id, uid, at, cap FROM dph WHERE d = ? AND hid = 0 ORDER BY at DESC LIMIT 60").bind(d).all();
-      return json({ L: (results || []).map((r) => ({ id: r.id, at: r.at, cap: r.cap || "", mine: !!uid && r.uid === uid })) }, 200, { "cache-control": "no-store" });
+      const { results } = await env.DB.prepare("SELECT id, uid, at, cap, src FROM dph WHERE d = ? AND hid = 0 ORDER BY at DESC LIMIT 60").bind(d).all();
+      return json({ L: (results || []).map((r) => ({ id: r.id, at: r.at, cap: r.cap || "", src: r.src || "", mine: !!uid && r.uid === uid })) }, 200, { "cache-control": "no-store" });
+    }
+    if (route === "dph" && method === "POST" && url.searchParams.get("src")) {
+      // 운영자 전용: 출처(라이선스·작가)를 꼭 적어야 올라가요 · 주민 확인·장수 제한 없음
+      if (!(await isAdmin(env, request))) return json({ error: "admin" }, 403);
+      const d = url.searchParams.get("d") || "", cap = String(url.searchParams.get("cap") || "").replace(/\s+/g, " ").trim().slice(0, 30), src = String(url.searchParams.get("src") || "").replace(/\s+/g, " ").trim().slice(0, 80);
+      if (!okD(d) || src.length < 4) return json({ error: "d" }, 400);
+      if ((request.headers.get("content-type") || "").split(";")[0] !== "image/jpeg") return json({ error: "type" }, 415);
+      const buf = await request.arrayBuffer();
+      if (buf.byteLength < 1000 || buf.byteLength > 400000) return json({ error: "size" }, 413);
+      const id = rid(10);
+      await env.DB.prepare("INSERT INTO dph (id, d, uid, at, cap, img, src) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(id, d, "admin", Date.now(), cap, buf, src).run();
+      return json({ id });
     }
     if (route === "dph" && method === "POST") {
       if (!uid) return json({ error: "login" }, 401);
