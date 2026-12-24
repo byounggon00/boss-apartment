@@ -556,7 +556,7 @@ export async function handleApi({ request, env, params, ctx }) {
   const HELPTRY = 3;
   if (route === "help" || route === "help/done" || route === "help/name") {
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS help (t TEXT PRIMARY KEY, d TEXT, at INTEGER, ok INTEGER DEFAULT 0, c INTEGER, n INTEGER, dat INTEGER, nm TEXT)").run();
-    for (const col of ["nm TEXT", "tr INTEGER DEFAULT 0", "rt TEXT", "op INTEGER DEFAULT 0"]) { try { await env.DB.prepare("ALTER TABLE help ADD COLUMN " + col).run(); } catch { /* 이미 있어요 */ } }
+    for (const col of ["nm TEXT", "tr INTEGER DEFAULT 0", "rt TEXT", "op INTEGER DEFAULT 0", "uid TEXT", "huid TEXT"]) { try { await env.DB.prepare("ALTER TABLE help ADD COLUMN " + col).run(); } catch { /* 이미 있어요 */ } }
     const NS = { "cache-control": "no-store" };
     if (route === "help" && method === "POST") {
       let b; try { b = await request.json(); } catch { return json({ error: "bad" }, 400); }
@@ -571,7 +571,9 @@ export async function handleApi({ request, env, params, ctx }) {
       if (cnt && cnt.n >= 10) return json({ error: "limit" }, 429, NS);
       await env.DB.prepare("INSERT INTO helpn (k, n) VALUES (?, 1) ON CONFLICT(k) DO UPDATE SET n = n + 1").bind(hk).run();
       const t = [...crypto.getRandomValues(new Uint8Array(5))].map(x => x.toString(16).padStart(2, "0")).join("");
-      await env.DB.prepare("INSERT INTO help (t, d, at, ok) VALUES (?, ?, ?, 0)").bind(t, d, Date.now()).run();
+      // 로그인한 사람이면 부탁한 사람(uid)을 남겨요: 친구가 채워 주면 알림 · 친구끼리 정복 비교에만 써요
+      const ss = await session(env, request).catch(() => null), ru = ss && ss.provider !== "guest" ? ss.uid : null;
+      await env.DB.prepare("INSERT INTO help (t, d, at, ok, uid) VALUES (?, ?, ?, 0, ?)").bind(t, d, Date.now(), ru).run();
       return json({ t }, 200, NS);
     }
     if (route === "help" && method === "GET") {
@@ -584,6 +586,14 @@ export async function handleApi({ request, env, params, ctx }) {
         await env.DB.prepare("UPDATE help SET op = COALESCE(op, 0) + 1 WHERE t = ?").bind(t).run();
         return json({ d: r.d, ok: r.ok ? 1 : 0 }, 200, NS);
       }
+      // 친구끼리 정복 비교: 내가 보낸 부탁을 채워 준 친구(fs) · 내가 도와준 부탁의 주인(fh) — 로그인한 사람끼리, 정복 동네 수만
+      if (url.searchParams.has("fs") || url.searchParams.has("fh")) {
+        const ss = await session(env, request).catch(() => null); if (!ss || ss.provider === "guest") return json({ s: [], h: [] }, 200, NS);
+        const tk = (k) => String(url.searchParams.get(k) || "").split(",").filter((x) => /^[a-f0-9]{10}$/.test(x)).slice(0, 30);
+        await env.DB.prepare("CREATE TABLE IF NOT EXISTS qcr2 (uid TEXT PRIMARY KEY, n INTEGER, lv INTEGER, d TEXT, at INTEGER)").run();
+        const pick = async (L, mine, other) => { if (!L.length) return []; const R = await env.DB.prepare(`SELECT h.t t, q.n n FROM help h JOIN qcr2 q ON q.uid = h.${other} WHERE h.t IN (${L.map(() => "?").join(",")}) AND h.${mine} = ? AND h.ok = 1 AND h.${other} IS NOT NULL AND h.${other} <> ?`).bind(...L, ss.uid, ss.uid).all(); return (R.results || []).map((x) => ({ t: x.t, n: x.n || 0 })); };
+        return json({ s: await pick(tk("fs"), "uid", "huid"), h: await pick(tk("fh"), "huid", "uid") }, 200, NS);
+      }
       const ts = String(url.searchParams.get("ts") || "").split(",").filter(x => /^[a-f0-9]{10}$/.test(x)).slice(0, 30);
       if (!ts.length) return json({ r: [] }, 200, NS);
       const R = await env.DB.prepare(`SELECT t, ok, nm, tr, c, op FROM help WHERE t IN (${ts.map(() => "?").join(",")})`).bind(...ts).all();
@@ -593,13 +603,19 @@ export async function handleApi({ request, env, params, ctx }) {
       let b; try { b = await request.json(); } catch { return json({ error: "bad" }, 400); }
       const t = String((b && b.t) || ""), c = +b.c, n = +b.n;
       if (!/^[a-f0-9]{10}$/.test(t) || !Number.isInteger(c) || !Number.isInteger(n) || n < 5 || n > 20 || c < 0 || c > n) return json({ error: "bad" }, 400);
-      const r = await env.DB.prepare("SELECT ok, at, tr FROM help WHERE t = ?").bind(t).first();
+      const r = await env.DB.prepare("SELECT ok, at, tr, uid, d FROM help WHERE t = ?").bind(t).first();
       if (!r || Date.now() - r.at > 7 * 864e5) return json({ error: "gone" }, 404, NS);
       if (r.ok) return json({ ok: 1, tr: r.tr || 1 }, 200, NS);
       // 한 부탁에 세 번까지 도전할 수 있어요
       if ((r.tr || 0) >= HELPTRY) return json({ ok: 0, tr: r.tr, max: 1 }, 200, NS);
       const ok = c >= n - 1 ? 1 : 0, tr = (r.tr || 0) + 1;
-      await env.DB.prepare("UPDATE help SET ok = ?, c = ?, n = ?, dat = ?, tr = ? WHERE t = ? AND ok = 0").bind(ok, c, n, Date.now(), tr, t).run();
+      const hs = await session(env, request).catch(() => null), hu = hs && hs.provider !== "guest" ? hs.uid : null;
+      const up = await env.DB.prepare("UPDATE help SET ok = ?, c = ?, n = ?, dat = ?, tr = ?, huid = COALESCE(huid, ?) WHERE t = ? AND ok = 0").bind(ok, c, n, Date.now(), tr, hu, t).run();
+      // 채워지면 부탁한 사람에게 알림 (알림을 켠 기기만 · 한 부탁에 한 번)
+      if (ok && r.uid && up.meta && up.meta.changes && (await pushOnce(env, "hd|" + t))) {
+        const dn = String(r.d || "").replace(/\(.*\)/, "");
+        await sendTo(env, r.uid, { t: `친구가 ${dn}${/[가-힣]$/.test(dn) && (dn.charCodeAt(dn.length - 1) - 0xac00) % 28 ? "을" : "를"} 채워 줬어요`, b: "서울 정복 지도에 금색 칸이 생겼어요", u: "/#qmap" }, "https://" + (env.CANON || "daejang.app")).catch(() => 0);
+      }
       return json({ ok, tr, ...(tr >= HELPTRY && !ok ? { max: 1 } : {}) }, 200, NS);
     }
     // 도와준 친구가 이름을 남겨요 (선택 · 12자 · 통과한 부탁에만)
