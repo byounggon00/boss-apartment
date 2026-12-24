@@ -845,6 +845,41 @@ export async function handleApi({ request, env, params, ctx }) {
     }
     return json({ error: "method" }, 405);
   }
+  // 운영자 전용: 한국관광공사 포토코리아(공공누리 1유형) 사진 검색 · 키는 Cloudflare 비밀값 TOUR_KEY 에만 있어요
+  // 자동으로 올리지 않아요. 운영자가 후보를 보고 골라서 기존 '사진 올리기'(출처 필수)로 올려요
+  if (route === "tourph" || route === "tourph/img") {
+    if (!(await isAdmin(env, request))) return json({ error: "admin" }, 403);
+    if (!env.TOUR_KEY) return json({ error: "nokey" }, 503);
+    const okU = (u) => { try { const x = new URL(u); return /(^|\.)visitkorea\.or\.kr$/.test(x.hostname); } catch { return false; } };
+    if (route === "tourph/img") {
+      const u = String(url.searchParams.get("u") || "").replace(/^http:/, "https:");
+      if (!okU(u)) return json({ error: "u" }, 400);
+      const r = await fetch(u, { cf: { cacheTtl: 86400 } }).catch(() => null);
+      if (!r || !r.ok) return json({ error: "fetch" }, 502);
+      const ct = r.headers.get("content-type") || "image/jpeg";
+      if (!/^image\//.test(ct)) return json({ error: "type" }, 415);
+      return new Response(r.body, { headers: { "content-type": ct, "cache-control": "private, max-age=3600" } });
+    }
+    const q = String(url.searchParams.get("q") || "").trim().slice(0, 30);
+    if (q.length < 2) return json({ error: "q" }, 400);
+    const pg = Math.max(1, Math.min(20, parseInt(url.searchParams.get("p") || "1", 10) || 1));
+    const key = String(env.TOUR_KEY).trim(), ek = /%[0-9A-Fa-f]{2}/.test(key) ? key : encodeURIComponent(key);
+    const api = `https://apis.data.go.kr/B551011/PhotoGalleryService1/gallerySearchList1?serviceKey=${ek}&numOfRows=30&pageNo=${pg}&MobileOS=ETC&MobileApp=daejang&arrange=A&_type=json&keyword=${encodeURIComponent(q)}`;
+    const r = await fetch(api).catch(() => null);
+    if (!r) return json({ error: "fetch" }, 502);
+    const txt = await r.text();
+    let j = null; try { j = JSON.parse(txt); } catch {}
+    if (!j) return json({ error: "api", msg: (txt.match(/<returnAuthMsg>([^<]+)/) || txt.match(/<errMsg>([^<]+)/) || [])[1] || txt.slice(0, 120) }, 502);
+    const body = j.response && j.response.body, hd = j.response && j.response.header;
+    if (hd && hd.resultCode && hd.resultCode !== "0000") return json({ error: "api", msg: hd.resultMsg || hd.resultCode }, 502);
+    let it = body && body.items && body.items.item; if (!it) it = []; if (!Array.isArray(it)) it = [it];
+    const L = it.filter((x) => x && x.galWebImageUrl && okU(x.galWebImageUrl)).map((x) => ({
+      t: String(x.galTitle || "").slice(0, 60), u: String(x.galWebImageUrl).replace(/^http:/, "https:"),
+      loc: String(x.galPhotographyLocation || "").slice(0, 60), by: String(x.galPhotographer || "").slice(0, 30),
+      mon: String(x.galPhotographyMonth || ""), kw: String(x.galSearchKeyword || "").slice(0, 120),
+    }));
+    return json({ L, n: (body && body.totalCount) || L.length, p: pg }, 200, { "cache-control": "private, no-store" });
+  }
   if (route === "iph" && method === "POST") {
     const s = await session(env, request);
     if (!s) return json({ error: "login" }, 401);
