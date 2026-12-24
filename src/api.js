@@ -787,15 +787,17 @@ export async function handleApi({ request, env, params, ctx }) {
     // 올린 사람 닉네임(화면에 'OO님 사진') · 사진 본 사람 수(큰 화면으로 연 사람만, 주마다 한 사람 한 번)
     try { await env.DB.prepare("ALTER TABLE dph ADD COLUMN nk TEXT").run(); } catch {}
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS dphv (id TEXT, vid TEXT, wk INTEGER, PRIMARY KEY (id, vid, wk))").run();
+    // 좋아요: 로그인한 사람만 · 사진마다 한 사람 한 번 (댓글은 없어요)
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS dphl (id TEXT, uid TEXT, at INTEGER, PRIMARY KEY (id, uid))").run();
     const DMAX = 3, okD = (x) => typeof x === "string" && x.length >= 2 && x.length <= 20 && /^[가-힣0-9·.()]+$/.test(x);
     const s = await session(env, request), uid = s && s.provider !== "guest" ? s.uid : null;
     if (route === "dph" && method === "GET") {
       const d = url.searchParams.get("d") || "";
       if (!okD(d)) return json({ error: "d" }, 400);
-      const { results } = await env.DB.prepare("SELECT id, uid, at, cap, src, nk FROM dph WHERE d = ? AND hid = 0 ORDER BY at DESC LIMIT 60").bind(d).all();
+      const { results } = await env.DB.prepare("SELECT id, uid, at, cap, src, nk, (SELECT COUNT(*) FROM dphl l WHERE l.id = dph.id) AS lk, (SELECT COUNT(*) FROM dphl l WHERE l.id = dph.id AND l.uid = ?) AS ml FROM dph WHERE d = ? AND hid = 0 ORDER BY at DESC LIMIT 60").bind(uid || "-", d).all();
       // 예전 사진은 닉네임이 비어 있어요: 한 번 찾아서 채워 둬요
       for (const r of results || []) if (!r.nk && !r.src && r.uid && r.uid !== "admin") { const dc = await docOf(env, r.uid); r.nk = String(dc.nick || "").slice(0, 12); if (r.nk) await env.DB.prepare("UPDATE dph SET nk = ? WHERE id = ?").bind(r.nk, r.id).run(); }
-      return json({ L: (results || []).map((r) => ({ id: r.id, at: r.at, cap: r.cap || "", src: r.src || "", nk: r.src ? "" : r.nk || "", mine: !!uid && r.uid === uid })) }, 200, { "cache-control": "no-store" });
+      return json({ L: (results || []).map((r) => ({ id: r.id, at: r.at, cap: r.cap || "", src: r.src || "", nk: r.src ? "" : r.nk || "", lk: r.lk || 0, ml: !!r.ml, mine: !!uid && r.uid === uid })) }, 200, { "cache-control": "no-store" });
     }
     if (route === "dph" && method === "POST" && url.searchParams.get("src")) {
       // 운영자 전용: 출처(라이선스·작가)를 꼭 적어야 올라가요 · 주민 확인·장수 제한 없음
@@ -836,10 +838,36 @@ export async function handleApi({ request, env, params, ctx }) {
       if (r && r.uid !== uid && r.uid !== "admin") await env.DB.prepare("INSERT OR IGNORE INTO dphv (id, vid, wk) VALUES (?, ?, ?)").bind(id, String(vid).slice(0, 40), dwk(Date.now())).run();
       return json({ ok: 1 }, 200, setPv ? { "set-cookie": setPv } : {});
     }
+    if (route === "dph/like" && method === "POST") {
+      if (!uid) return json({ error: "login" }, 401);
+      let b = {}; try { b = await request.json(); } catch {}
+      const id = String(b.id || ""), on = !!b.on;
+      if (!/^[a-f0-9]{20}$/.test(id)) return json({ error: "id" }, 400);
+      const ph = await env.DB.prepare("SELECT uid, d FROM dph WHERE id = ? AND hid = 0").bind(id).first();
+      if (!ph) return json({ error: "gone" }, 404);
+      if (on) {
+        const r = await env.DB.prepare("INSERT OR IGNORE INTO dphl (id, uid, at) VALUES (?, ?, ?)").bind(id, uid, Date.now()).run();
+        // 올린 사람에게 알림: 사진마다 3시간에 한 번만 (그사이 좋아요는 모아서 숫자로)
+        if (r.meta && r.meta.changes && ph.uid && ph.uid !== uid && ph.uid !== "admin") {
+          try {
+            await env.DB.prepare("CREATE TABLE IF NOT EXISTS push_log (k TEXT PRIMARY KEY, at INTEGER)").run();
+            const lk = "dphl|" + id, last = await env.DB.prepare("SELECT at FROM push_log WHERE k = ?").bind(lk).first(), now = Date.now();
+            if (!last || now - last.at > 3 * 3600e3) {
+              await env.DB.prepare("INSERT INTO push_log (k, at) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET at = excluded.at").bind(lk, now).run();
+              const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM dphl WHERE id = ?").bind(id).first(), dn = String(ph.d || "").replace(/\(.*\)/, "");
+              const job = sendTo(env, ph.uid, { t: "내 동네 사진에 좋아요가 왔어요", b: `${dn} 사진 · 좋아요 ${(n && n.n) || 1}개`, u: "/#home" }, new URL(request.url).origin).catch(() => {});
+              if (ctx && ctx.waitUntil) ctx.waitUntil(job); else await job;
+            }
+          } catch { /* 알림 실패는 좋아요에 영향 없어요 */ }
+        }
+      } else await env.DB.prepare("DELETE FROM dphl WHERE id = ? AND uid = ?").bind(id, uid).run();
+      const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM dphl WHERE id = ?").bind(id).first();
+      return json({ lk: (n && n.n) || 0, ml: on });
+    }
     if (route === "dph/mine" && method === "GET") {
       if (!uid) return json({ L: [] });
       const w = dwk(Date.now());
-      const { results } = await env.DB.prepare("SELECT d.id, d.d, d.cap, (SELECT COUNT(*) FROM dphv v WHERE v.id = d.id AND v.wk = ?) AS w, (SELECT COUNT(*) FROM dphv v WHERE v.id = d.id AND v.wk = ?) AS lw, (SELECT COUNT(*) FROM dphv v WHERE v.id = d.id) AS t FROM dph d WHERE d.uid = ? AND d.hid = 0 ORDER BY d.at DESC LIMIT 20").bind(w, w - 1, uid).all();
+      const { results } = await env.DB.prepare("SELECT d.id, d.d, d.cap, (SELECT COUNT(*) FROM dphv v WHERE v.id = d.id AND v.wk = ?) AS w, (SELECT COUNT(*) FROM dphv v WHERE v.id = d.id AND v.wk = ?) AS lw, (SELECT COUNT(*) FROM dphv v WHERE v.id = d.id) AS t, (SELECT COUNT(*) FROM dphl l WHERE l.id = d.id) AS lk FROM dph d WHERE d.uid = ? AND d.hid = 0 ORDER BY d.at DESC LIMIT 20").bind(w, w - 1, uid).all();
       return json({ L: results || [], wk: w }, 200, { "cache-control": "private, no-store" });
     }
     if (route === "dph/rp" && method === "POST") {
