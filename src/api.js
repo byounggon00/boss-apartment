@@ -2228,7 +2228,7 @@ export async function commNotify(env, me, od, nd, origin) {
 }
 
 // 오늘의 대장전 알림 (크론에서 하루 두 번)
-// - open: 낮 12시(한국) · 알림을 켠 사람 중 오늘 아직 안 푼 사람에게 "오늘의 대장전이 열렸어요"
+// - open: 낮 12시(한국) · 알림을 켠 사람 중 오늘 아직 안 푼 사람에게 "오늘의 대장전 10문제" (판은 자정에 바뀌어요)
 // - eve:  밤 9시(한국) · 어제까지 2일 이상 이어 왔는데 오늘 아직 안 푼 사람에게만 "오늘 안 풀면 끊겨요"
 // 같은 사람에게 하루 한 번만 (push_log), 한 번에 400명까지
 export async function qdNotify(env, origin, kind) {
@@ -2246,7 +2246,7 @@ export async function qdNotify(env, origin, kind) {
     const dn = String(r.dong || "").replace(/\(.*\)/, ""), u = r.dong ? "/#qd-" + encodeURIComponent(r.dong) : "/#quiz", alive = r.last === yd && +r.st >= 1;
     const msg = kind === "eve"
       ? { t: `${+r.st}일 연속 기록이 끊기기 전에`, b: `${dn ? dn + " " : ""}대장전 · 한 문제만 풀어도 ${+r.st + 1}일째예요`, u }
-      : { t: "대장전 이어서 풀어요", b: alive ? `${dn ? dn + " · " : ""}${+r.st + 1}일째 이어가기` : `${dn ? dn + " · " : ""}멈춘 곳부터 이어져요`, u };
+      : { t: "오늘의 대장전 10문제", b: alive ? `${dn ? dn + " · " : ""}풀면 ${+r.st + 1}일째 연속이에요` : `${dn ? dn + " · " : ""}아직 오늘 판을 안 풀었어요`, u };
     sent += (await sendTo(env, r.uid, msg, origin).catch(() => 0)) ? 1 : 0;
   }
   if (Math.random() < 0.1) await env.DB.prepare("DELETE FROM push_log WHERE k LIKE 'qd|%' AND at < ?").bind(Date.now() - 7 * 864e5).run();
