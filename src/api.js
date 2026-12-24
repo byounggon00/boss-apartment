@@ -1123,7 +1123,10 @@ export async function handleApi({ request, env, params, ctx }) {
   // 좌표는 앱이 갖고 있어서, 운영자 화면이 10곳씩 보내면 서버가 카카오 장소 검색으로 세어 저장해요
   if (route === "life") {
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS life (id TEXT PRIMARY KEY, mt INTEGER, hp INTEGER, pk INTEGER, at INTEGER)").run();
-    if (method === "GET") return new Response(await cached(env, "life", 600e3, async () => { const { results } = await env.DB.prepare("SELECT id, mt, hp, pk FROM life").all(); const o = {}; for (const r of results) o[r.id] = [r.mt, r.hp, r.pk]; return JSON.stringify(o); }), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=300" } });
+    // 어린이집·유치원(카카오 분류 PS3): cc = 500m 안 개수, cn = 가장 가까운 곳까지 m (1km 안에 없으면 1000)
+    try { await env.DB.prepare("ALTER TABLE life ADD COLUMN cc INTEGER").run(); } catch {}
+    try { await env.DB.prepare("ALTER TABLE life ADD COLUMN cn INTEGER").run(); } catch {}
+    if (method === "GET") return new Response(await cached(env, "life", 600e3, async () => { const { results } = await env.DB.prepare("SELECT id, mt, hp, pk, cc, cn FROM life").all(); const o = {}; for (const r of results) o[r.id] = [r.mt, r.hp, r.pk, r.cc ?? null, r.cn ?? null]; return JSON.stringify(o); }), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=300" } });
     if (method === "POST") {
       if (!(await isAdmin(env, request))) return json({ error: "admin only" }, 403);
       if (!env.KAKAO_REST_KEY) return json({ error: "KAKAO_REST_KEY 없음" }, 500);
@@ -1135,16 +1138,19 @@ export async function handleApi({ request, env, params, ctx }) {
       for (const x of L) {
         try {
           const xy = `x=${x.lng}&y=${x.lat}`;
-          const [m, h, p] = await Promise.all([
+          const [m, h, p, c1, c5] = await Promise.all([
             get(`category.json?category_group_code=MT1&${xy}&radius=3000&sort=distance&size=1`),
             get(`category.json?category_group_code=HP8&${xy}&radius=500&size=1`),
             get(`keyword.json?query=${encodeURIComponent("공원")}&${xy}&radius=2000&sort=distance&size=15`),
+            get(`category.json?category_group_code=PS3&${xy}&radius=1000&sort=distance&size=1`),
+            get(`category.json?category_group_code=PS3&${xy}&radius=500&size=1`),
           ]);
+          const cn = c1.documents && c1.documents[0] ? +c1.documents[0].distance : 1000, cc = c5.meta ? +c5.meta.total_count || 0 : 0;
           const mt = m.documents && m.documents[0] ? +m.documents[0].distance : 3000;
           const hp = h.meta ? +h.meta.total_count || 0 : 0;
           const pd = (p.documents || []).find((d) => /공원/.test(d.category_name || "") && !/주차|테마파크|놀이공원|묘지|공원묘원/.test(d.category_name + d.place_name));
           const pk = pd ? +pd.distance : 2000;
-          rows.push(env.DB.prepare("INSERT INTO life (id, mt, hp, pk, at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET mt = excluded.mt, hp = excluded.hp, pk = excluded.pk, at = excluded.at").bind(x.id, mt, hp, pk, Date.now()));
+          rows.push(env.DB.prepare("INSERT INTO life (id, mt, hp, pk, cc, cn, at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET mt = excluded.mt, hp = excluded.hp, pk = excluded.pk, cc = excluded.cc, cn = excluded.cn, at = excluded.at").bind(x.id, mt, hp, pk, cc, cn, Date.now()));
           done.push(x.id);
         } catch (e) { errs.push(x.id + ": " + String(e.message || e).slice(0, 80)); }
       }
