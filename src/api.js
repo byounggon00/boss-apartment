@@ -247,7 +247,9 @@ export async function handleApi({ request, env, params, ctx }) {
             let it = j && j.response && j.response.body && j.response.body.items && j.response.body.items.item;
             it = Array.isArray(it) ? it : it ? [it] : [];
             T = it.map((x) => ({ id: "t" + x.contentid, t: String(x.title || "").slice(0, 60), s: +x.eventstartdate || 0, e: +x.eventenddate || 0, pl: String(x.addr1 || "").replace(/^서울특별시\s*/, "").slice(0, 40), src: "tour" })).filter((x) => x.t && x.e >= today);
-            await cache.put(ck, new Response(JSON.stringify(T), { headers: { "cache-control": "max-age=21600" } }));
+            // 정상 응답일 때만 6시간 저장 (승인 전·오류 응답이 남아 계속 비어 보이지 않게)
+            const okH = j && j.response && j.response.header && String(j.response.header.resultCode) === "0000";
+            if (okH) await cache.put(ck, new Response(JSON.stringify(T), { headers: { "cache-control": "max-age=21600" } }));
           } catch { T = []; }
         }
       }
