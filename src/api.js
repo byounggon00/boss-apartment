@@ -234,7 +234,7 @@ export async function handleApi({ request, env, params, ctx }) {
     if (method === "GET" && !url.searchParams.get("tour")) {
       const g = String(url.searchParams.get("g") || ""), d = String(url.searchParams.get("d") || "");
       if (!GUC[g] || !okD(d)) return json({ L: [] });
-      let ts = env.TOUR_KEY ? "cache" : "no TOUR_KEY";
+      let ts = (env.TOUR_KEY ? "cache" : "no TOUR_KEY") + (env.SEOUL_KEY ? " +seoul" : " · no SEOUL_KEY");
       const fest = async (gc) => { let T = [];
         const ck = new Request(`https://daejang.app/__cache/fest4-${gc}-${today}`), cache = caches.default;
         let hit = await cache.match(ck);
@@ -257,14 +257,62 @@ export async function handleApi({ request, env, params, ctx }) {
           } catch (e) { T = []; ts = "error " + String(e && e.message || e).slice(0, 80); }
         }
         return T; };
-      let T = env.TOUR_KEY ? await fest(GUC[g]) : [];
+      // 서울시 문화행사 정보(서울문화포털 · 열린데이터광장): 하루 한 번 서울 전체를 받아 자치구별로 나눠 둠
+      let SEO = null;
+      const seoulAll = async () => {
+        if (SEO) return SEO;
+        if (!env.SEOUL_KEY) return (SEO = {});
+        const ck = new Request(`https://daejang.app/__cache/seoul1-${today}`), cache = caches.default, hit = await cache.match(ck);
+        if (hit) return (SEO = await hit.json());
+        const M = {}, tday = String(today).replace(/(\d{4})(\d{2})(\d{2})/, "$1-$2-$3"), key = encodeURIComponent(String(env.SEOUL_KEY).trim());
+        const ymd = (v) => +String(v || "").slice(0, 10).replace(/-/g, "") || 0, clean = (v) => String(v || "").replace(/<br\s*\/?>/gi, " ").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
+        let ok = false;
+        try {
+          for (let a = 1; a <= 3001; a += 1000) {
+            const r = await fetch(`http://openapi.seoul.go.kr:8088/${key}/json/culturalEventInfo/${a}/${a + 999}/%20/%20/${tday}`);
+            const j = await r.json().catch(() => null), b = j && j.culturalEventInfo;
+            if (!b) break; ok = true;
+            for (const x of b.row || []) {
+              const gu = String(x.GUNAME || "").trim(); if (!GUC[gu]) continue;
+              const sd = ymd(x.STRTDATE), ed = ymd(x.END_DATE); if (!x.TITLE || !ed || ed < today) continue;
+              const days = sd ? (Date.UTC(+String(ed).slice(0, 4), +String(ed).slice(4, 6) - 1, +String(ed).slice(6, 8)) - Date.UTC(+String(sd).slice(0, 4), +String(sd).slice(4, 6) - 1, +String(sd).slice(6, 8))) / 864e5 : 0;
+              if (days > 90) continue; // 상설 전시처럼 오래 이어지는 건 '소식'이 아니라서 빼요
+              let la = +x.LAT || 0, lo = +x.LOT || 0; if (la > 100) [la, lo] = [lo, la];
+              (M[gu] = M[gu] || []).push({ id: "s" + (String(x.TITLE).length * 7 + sd + ed + gu.charCodeAt(0)).toString(36) + String(x.TITLE).slice(0, 4), t: clean(x.TITLE).slice(0, 60), s: sd, e: ed, pl: clean(x.PLACE).slice(0, 40), img: String(x.MAIN_IMG || "").replace(/^http:/, "https:").slice(0, 300), mx: lo, my: la, ov: clean(x.PROGRAM || x.ETC_DESC).slice(0, 300), hp: String(x.ORG_LINK || x.HMPG_ADDR || "").trim().slice(0, 300), fee: String(x.IS_FREE || "").trim() === "무료" ? "무료" : "", cat: clean(x.CODENAME).slice(0, 12), src: "seoul" });
+            }
+            if (!(b.list_total_count > a + 999)) break;
+          }
+        } catch {}
+        for (const k in M) M[k] = M[k].sort((p, q) => Math.max(p.s, today) - Math.max(q.s, today) || p.e - q.e).slice(0, 15);
+        if (ok) await cache.put(ck, new Response(JSON.stringify(M), { headers: { "cache-control": "max-age=21600" } }));
+        return (SEO = M);
+      };
+      const nt = (v) => String(v || "").replace(/[\s\[\]()「」『』<>〈〉'"·:.,!?-]/g, "").slice(0, 14);
+      const pick = async (gu) => {
+        const [A, B] = await Promise.all([env.TOUR_KEY ? fest(GUC[gu]).catch(() => []) : [], seoulAll().then((M) => M[gu] || []).catch(() => [])]);
+        const out = [...A]; for (const x of B) if (!out.some((y) => nt(y.t) === nt(x.t))) out.push(x); return out;
+      };
+      const HAS = env.TOUR_KEY || env.SEOUL_KEY;
+      let T = HAS ? await pick(g) : [];
       // 우리 구에 행사가 없으면 가까운 구 행사를 '근처 소식'으로 (가까운 순 2곳까지 · 3개)
       const NB = { 종로구: ["중구", "성북구", "서대문구", "동대문구"], 중구: ["종로구", "용산구", "성동구", "동대문구"], 용산구: ["중구", "마포구", "성동구", "동작구"], 성동구: ["광진구", "동대문구", "중구", "용산구"], 광진구: ["성동구", "동대문구", "중랑구", "송파구"], 동대문구: ["성북구", "중랑구", "성동구", "종로구"], 중랑구: ["동대문구", "노원구", "광진구", "성북구"], 성북구: ["종로구", "동대문구", "강북구", "중랑구"], 강북구: ["성북구", "도봉구", "노원구"], 도봉구: ["강북구", "노원구"], 노원구: ["도봉구", "강북구", "중랑구"], 은평구: ["서대문구", "종로구", "마포구"], 서대문구: ["마포구", "종로구", "은평구", "중구"], 마포구: ["서대문구", "용산구", "영등포구", "은평구"], 양천구: ["강서구", "구로구", "영등포구"], 강서구: ["양천구", "마포구", "영등포구"], 구로구: ["양천구", "금천구", "영등포구"], 금천구: ["구로구", "관악구", "영등포구"], 영등포구: ["동작구", "마포구", "구로구", "양천구"], 동작구: ["관악구", "영등포구", "서초구", "용산구"], 관악구: ["동작구", "금천구", "서초구"], 서초구: ["강남구", "동작구", "관악구"], 강남구: ["서초구", "송파구", "성동구"], 송파구: ["강남구", "강동구", "광진구"], 강동구: ["송파구", "광진구"] };
-      if (env.TOUR_KEY && !T.length) { const out = []; for (const ng of (NB[g] || []).slice(0, 3)) { if (out.length >= 3) break; const X = await fest(GUC[ng]); for (const x of X) if (out.length < 3 && !out.some((y) => y.id === x.id)) out.push({ ...x, nb: ng }); } T = out; }
+      if (HAS && !T.length) {
+        // 붙은 구 전부 → 그래도 없으면 한 칸 더 바깥 구까지 (병렬 · 각 구별 캐시)
+        const seen = new Set([g]), out = [];
+        let ring = (NB[g] || []).filter((x) => GUC[x]);
+        for (let step = 0; step < 2 && ring.length && out.length < 3; step++) {
+          ring.forEach((x) => seen.add(x));
+          const R = await Promise.all(ring.map((ng) => pick(ng).catch(() => [])));
+          ring.forEach((ng, k) => { for (const x of R[k]) if (out.length < 3 && !out.some((y) => y.id === x.id)) out.push({ ...x, nb: ng }); });
+          ring = [...new Set(ring.flatMap((x) => NB[x] || []))].filter((x) => GUC[x] && !seen.has(x)).slice(0, 6);
+        }
+        T = out;
+      }
       const { results } = await env.DB.prepare("SELECT id, d, t, s, e, pl, u, uid, st FROM dnews WHERE g = ? AND (d = ? OR d = '') AND e >= ? AND (st = 1 OR uid = ?) ORDER BY s ASC LIMIT 20").bind(g, d, today, uid || "-").all();
       const U = results.map((x) => ({ id: x.id, t: x.t, s: x.s, e: x.e, pl: x.pl, u: x.u, src: "user", pend: x.st !== 1, mine: x.uid === uid }));
       const L = [...U, ...T].sort((a, b) => Math.max(a.s, today) - Math.max(b.s, today) || a.e - b.e).slice(0, 20);
-      return json({ L, today, ts }, 200, { "cache-control": "no-store" });
+      const seoul = !env.SEOUL_KEY ? "no SEOUL_KEY" : SEO ? "ok " + Object.values(SEO).reduce((n, v) => n + v.length, 0) : "-";
+      return json({ L, today, ts, seoul }, 200, { "cache-control": "no-store" });
     }
     // 행사 자세히: 관광공사 공통정보(소개·홈페이지) · 하루 캐시
     if (method === "GET" && route === "dnews" && url.searchParams.get("tour")) {
