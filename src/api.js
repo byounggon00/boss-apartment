@@ -231,34 +231,58 @@ export async function handleApi({ request, env, params, ctx }) {
     }
     const GUC = { 종로구: "110", 중구: "140", 용산구: "170", 성동구: "200", 광진구: "215", 동대문구: "230", 중랑구: "260", 성북구: "290", 강북구: "305", 도봉구: "320", 노원구: "350", 은평구: "380", 서대문구: "410", 마포구: "440", 양천구: "470", 강서구: "500", 구로구: "530", 금천구: "545", 영등포구: "560", 동작구: "590", 관악구: "620", 서초구: "650", 강남구: "680", 송파구: "710", 강동구: "740" };
     const okD = (x) => typeof x === "string" && x.length >= 2 && x.length <= 20 && /^[가-힣0-9·.()]+$/.test(x);
-    if (method === "GET") {
+    if (method === "GET" && !url.searchParams.get("tour")) {
       const g = String(url.searchParams.get("g") || ""), d = String(url.searchParams.get("d") || "");
       if (!GUC[g] || !okD(d)) return json({ L: [] });
-      let T = [], ts = env.TOUR_KEY ? "cache" : "no TOUR_KEY";
-      if (env.TOUR_KEY) {
-        const ck = new Request(`https://daejang.app/__cache/fest-${GUC[g]}-${today}`), cache = caches.default;
+      let ts = env.TOUR_KEY ? "cache" : "no TOUR_KEY";
+      const fest = async (gc) => { let T = [];
+        const ck = new Request(`https://daejang.app/__cache/fest4-${gc}-${today}`), cache = caches.default;
         let hit = await cache.match(ck);
-        if (hit) T = await hit.json();
+        if (hit) { const o = await hit.json(); T = o.T || []; ts = "cache " + (o.ts || ""); }
         else {
           try {
             const key = String(env.TOUR_KEY).trim(), ek = /%[0-9A-Fa-f]{2}/.test(key) ? key : encodeURIComponent(key);
-            const r = await fetch(`https://apis.data.go.kr/B551011/KorService2/searchFestival2?serviceKey=${ek}&numOfRows=30&pageNo=1&MobileOS=ETC&MobileApp=daejang&_type=json&arrange=A&eventStartDate=${today}&lDongRegnCd=11&lDongSignguCd=${GUC[g]}`);
+            const r = await fetch(`https://apis.data.go.kr/B551011/KorService2/searchFestival2?serviceKey=${ek}&numOfRows=30&pageNo=1&MobileOS=ETC&MobileApp=daejang&_type=json&arrange=A&eventStartDate=${today}&lDongRegnCd=11&lDongSignguCd=${gc}`);
             const raw = await r.text().catch(() => ""); let j = null; try { j = JSON.parse(raw); } catch { j = null; }
             const xm = !j && (raw.match(/<returnAuthMsg>([^<]*)/) || raw.match(/<resultMsg>([^<]*)/) || raw.match(/<errMsg>([^<]*)/));
             let it = j && j.response && j.response.body && j.response.body.items && j.response.body.items.item;
             it = Array.isArray(it) ? it : it ? [it] : [];
-            T = it.map((x) => ({ id: "t" + x.contentid, t: String(x.title || "").slice(0, 60), s: +x.eventstartdate || 0, e: +x.eventenddate || 0, pl: String(x.addr1 || "").replace(/^서울특별시\s*/, "").slice(0, 40), src: "tour" })).filter((x) => x.t && x.e >= today);
+            T = it.map((x) => ({ id: "t" + x.contentid, t: String(x.title || "").slice(0, 60), s: +x.eventstartdate || 0, e: +x.eventenddate || 0, pl: String(x.addr1 || "").replace(/^서울특별시\s*/, "").slice(0, 40), img: String(x.firstimage || "").replace(/^http:/, "https:").slice(0, 300), mx: +x.mapx || 0, my: +x.mapy || 0, src: "tour" })).filter((x) => x.t && x.e >= today && !(x.s && x.e && (Date.UTC(+String(x.e).slice(0,4), +String(x.e).slice(4,6) - 1, +String(x.e).slice(6,8)) - Date.UTC(+String(x.s).slice(0,4), +String(x.s).slice(4,6) - 1, +String(x.s).slice(6,8))) > 90 * 864e5));
+            // 1년 내내 하는 상설 공연·행사(90일 넘게 이어지는 것)는 '소식'이 아니라서 빼요
             // 정상 응답일 때만 6시간 저장 (승인 전·오류 응답이 남아 계속 비어 보이지 않게)
             const okH = j && j.response && j.response.header && String(j.response.header.resultCode) === "0000";
             ts = okH ? "ok" : (j && j.response && j.response.header && (j.response.header.resultCode + " " + (j.response.header.resultMsg || ""))) || (j && (j.resultMsg || j.message)) || (xm && xm[1]) || ("http " + r.status);
-            if (okH) await cache.put(ck, new Response(JSON.stringify(T), { headers: { "cache-control": "max-age=21600" } }));
+            // 정상 응답만 저장 · 결과가 있으면 6시간, 비어 있으면 30분 (새 행사가 금방 보이게)
+            if (okH) await cache.put(ck, new Response(JSON.stringify({ T, ts: "ok " + T.length }), { headers: { "cache-control": `max-age=${T.length ? 21600 : 1800}` } }));
           } catch (e) { T = []; ts = "error " + String(e && e.message || e).slice(0, 80); }
         }
-      }
+        return T; };
+      let T = env.TOUR_KEY ? await fest(GUC[g]) : [];
+      // 우리 구에 행사가 없으면 가까운 구 행사를 '근처 소식'으로 (가까운 순 2곳까지 · 3개)
+      const NB = { 종로구: ["중구", "성북구", "서대문구", "동대문구"], 중구: ["종로구", "용산구", "성동구", "동대문구"], 용산구: ["중구", "마포구", "성동구", "동작구"], 성동구: ["광진구", "동대문구", "중구", "용산구"], 광진구: ["성동구", "동대문구", "중랑구", "송파구"], 동대문구: ["성북구", "중랑구", "성동구", "종로구"], 중랑구: ["동대문구", "노원구", "광진구", "성북구"], 성북구: ["종로구", "동대문구", "강북구", "중랑구"], 강북구: ["성북구", "도봉구", "노원구"], 도봉구: ["강북구", "노원구"], 노원구: ["도봉구", "강북구", "중랑구"], 은평구: ["서대문구", "종로구", "마포구"], 서대문구: ["마포구", "종로구", "은평구", "중구"], 마포구: ["서대문구", "용산구", "영등포구", "은평구"], 양천구: ["강서구", "구로구", "영등포구"], 강서구: ["양천구", "마포구", "영등포구"], 구로구: ["양천구", "금천구", "영등포구"], 금천구: ["구로구", "관악구", "영등포구"], 영등포구: ["동작구", "마포구", "구로구", "양천구"], 동작구: ["관악구", "영등포구", "서초구", "용산구"], 관악구: ["동작구", "금천구", "서초구"], 서초구: ["강남구", "동작구", "관악구"], 강남구: ["서초구", "송파구", "성동구"], 송파구: ["강남구", "강동구", "광진구"], 강동구: ["송파구", "광진구"] };
+      if (env.TOUR_KEY && !T.length) { const out = []; for (const ng of (NB[g] || []).slice(0, 3)) { if (out.length >= 3) break; const X = await fest(GUC[ng]); for (const x of X) if (out.length < 3 && !out.some((y) => y.id === x.id)) out.push({ ...x, nb: ng }); } T = out; }
       const { results } = await env.DB.prepare("SELECT id, d, t, s, e, pl, u, uid, st FROM dnews WHERE g = ? AND (d = ? OR d = '') AND e >= ? AND (st = 1 OR uid = ?) ORDER BY s ASC LIMIT 20").bind(g, d, today, uid || "-").all();
       const U = results.map((x) => ({ id: x.id, t: x.t, s: x.s, e: x.e, pl: x.pl, u: x.u, src: "user", pend: x.st !== 1, mine: x.uid === uid }));
       const L = [...U, ...T].sort((a, b) => Math.max(a.s, today) - Math.max(b.s, today) || a.e - b.e).slice(0, 20);
       return json({ L, today, ts }, 200, { "cache-control": "no-store" });
+    }
+    // 행사 자세히: 관광공사 공통정보(소개·홈페이지) · 하루 캐시
+    if (method === "GET" && route === "dnews" && url.searchParams.get("tour")) {
+      const id = String(url.searchParams.get("tour") || "").replace(/\D/g, "").slice(0, 12);
+      if (!id || !env.TOUR_KEY) return json({ error: "id" }, 400);
+      const ck = new Request(`https://daejang.app/__cache/festd-${id}`), cache = caches.default, hit = await cache.match(ck);
+      if (hit) return json(await hit.json(), 200, { "cache-control": "no-store" });
+      try {
+        const key = String(env.TOUR_KEY).trim(), ek = /%[0-9A-Fa-f]{2}/.test(key) ? key : encodeURIComponent(key);
+        const r = await fetch(`https://apis.data.go.kr/B551011/KorService2/detailCommon2?serviceKey=${ek}&MobileOS=ETC&MobileApp=daejang&_type=json&contentId=${id}`);
+        const j = await r.json().catch(() => null);
+        let it = j && j.response && j.response.body && j.response.body.items && j.response.body.items.item; it = Array.isArray(it) ? it[0] : it;
+        if (!it) return json({ error: "none" }, 404);
+        const hp = (String(it.homepage || "").match(/href=["']?(https?:\/\/[^"' >]+)/) || String(it.homepage || "").match(/(https?:\/\/[^\s"'<>]+)/) || [])[1] || "";
+        const out = { ov: String(it.overview || "").replace(/<br\s*\/?>/gi, " ").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim().slice(0, 300), hp: hp.slice(0, 300), img: String(it.firstimage || "").replace(/^http:/, "https:").slice(0, 300) };
+        await cache.put(ck, new Response(JSON.stringify(out), { headers: { "cache-control": "max-age=86400" } }));
+        return json(out, 200, { "cache-control": "no-store" });
+      } catch { return json({ error: "net" }, 502); }
     }
     if (method === "POST") {
       if (!uid) return json({ error: "login" }, 401);
