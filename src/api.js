@@ -880,6 +880,13 @@ export async function handleApi({ request, env, params, ctx }) {
       await env.DB.prepare("INSERT INTO dph (id, d, uid, at, cap, img, src) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(id, d, "admin", Date.now(), cap, buf, src).run();
       return json({ id });
     }
+    // 올리기 전 미리 확인: 캡션을 쓰기 전에 사람이 나온 사진인지 알려줘요 (저장하지 않아요)
+    if (route === "dph/check" && method === "POST") {
+      if (!uid) return json({ error: "login" }, 401);
+      const buf = await request.arrayBuffer();
+      if (buf.byteLength < 1000 || buf.byteLength > 400000) return json({ error: "size" }, 413);
+      return json({ pc: await personCheck(env, buf) }, 200, { "cache-control": "no-store" });
+    }
     if (route === "dph" && method === "POST") {
       if (!uid) return json({ error: "login" }, 401);
       const d = url.searchParams.get("d") || "", cap = String(url.searchParams.get("cap") || "").replace(/\s+/g, " ").trim().slice(0, 30);
