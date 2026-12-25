@@ -262,28 +262,29 @@ export async function handleApi({ request, env, params, ctx }) {
       const seoulAll = async () => {
         if (SEO) return SEO;
         if (!env.SEOUL_KEY) return (SEO = {});
-        const ck = new Request(`https://daejang.app/__cache/seoul1-${today}`), cache = caches.default, hit = await cache.match(ck);
+        const ck = new Request(`https://daejang.app/__cache/seoul2-${today}`), cache = caches.default, hit = await cache.match(ck);
         if (hit) return (SEO = await hit.json());
         const M = {}, tday = String(today).replace(/(\d{4})(\d{2})(\d{2})/, "$1-$2-$3"), key = encodeURIComponent(String(env.SEOUL_KEY).trim());
         const ymd = (v) => +String(v || "").slice(0, 10).replace(/-/g, "") || 0, clean = (v) => String(v || "").replace(/<br\s*\/?>/gi, " ").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
-        let ok = false;
+        let ok = false; const Dg = { tot: 0, rows: 0, gu: 0, end: 0, long: 0, kept: 0, ex: "" };
         try {
           for (let a = 1; a <= 3001; a += 1000) {
             const r = await fetch(`http://openapi.seoul.go.kr:8088/${key}/json/culturalEventInfo/${a}/${a + 999}/%20/%20/${tday}`);
             const j = await r.json().catch(() => null), b = j && j.culturalEventInfo;
-            if (!b) break; ok = true;
+            if (!b) { Dg.ex = String((j && j.RESULT && (j.RESULT.CODE + " " + j.RESULT.MESSAGE)) || "http " + r.status).slice(0, 80); break; } ok = true; Dg.tot = b.list_total_count || 0; Dg.rows += (b.row || []).length; if (!Dg.ex && b.row && b.row[0]) Dg.ex = String(b.row[0].STRTDATE || "").slice(0, 10) + "~" + String(b.row[0].END_DATE || "").slice(0, 10);
             for (const x of b.row || []) {
-              const gu = String(x.GUNAME || "").trim(); if (!GUC[gu]) continue;
-              const sd = ymd(x.STRTDATE), ed = ymd(x.END_DATE); if (!x.TITLE || !ed || ed < today) continue;
+              const gu = String(x.GUNAME || "").trim(); if (!GUC[gu]) { Dg.gu++; continue; }
+              const sd = ymd(x.STRTDATE), ed = ymd(x.END_DATE); if (!x.TITLE || !ed || ed < today) { Dg.end++; continue; }
               const days = sd ? (Date.UTC(+String(ed).slice(0, 4), +String(ed).slice(4, 6) - 1, +String(ed).slice(6, 8)) - Date.UTC(+String(sd).slice(0, 4), +String(sd).slice(4, 6) - 1, +String(sd).slice(6, 8))) / 864e5 : 0;
-              if (days > 90) continue; // 상설 전시처럼 오래 이어지는 건 '소식'이 아니라서 빼요
+              if (days > 90) { Dg.long++; continue; } // 상설 전시처럼 오래 이어지는 건 '소식'이 아니라서 빼요
               let la = +x.LAT || 0, lo = +x.LOT || 0; if (la > 100) [la, lo] = [lo, la];
-              (M[gu] = M[gu] || []).push({ id: "s" + (String(x.TITLE).length * 7 + sd + ed + gu.charCodeAt(0)).toString(36) + String(x.TITLE).slice(0, 4), t: clean(x.TITLE).slice(0, 60), s: sd, e: ed, pl: clean(x.PLACE).slice(0, 40), img: String(x.MAIN_IMG || "").replace(/^http:/, "https:").slice(0, 300), mx: lo, my: la, ov: clean(x.PROGRAM || x.ETC_DESC).slice(0, 300), hp: String(x.ORG_LINK || x.HMPG_ADDR || "").trim().slice(0, 300), fee: String(x.IS_FREE || "").trim() === "무료" ? "무료" : "", cat: clean(x.CODENAME).slice(0, 12), src: "seoul" });
+              Dg.kept++; (M[gu] = M[gu] || []).push({ id: "s" + (String(x.TITLE).length * 7 + sd + ed + gu.charCodeAt(0)).toString(36) + String(x.TITLE).slice(0, 4), t: clean(x.TITLE).slice(0, 60), s: sd, e: ed, pl: clean(x.PLACE).slice(0, 40), img: String(x.MAIN_IMG || "").replace(/^http:/, "https:").slice(0, 300), mx: lo, my: la, ov: clean(x.PROGRAM || x.ETC_DESC).slice(0, 300), hp: String(x.ORG_LINK || x.HMPG_ADDR || "").trim().slice(0, 300), fee: String(x.IS_FREE || "").trim() === "무료" ? "무료" : "", cat: clean(x.CODENAME).slice(0, 12), src: "seoul" });
             }
             if (!(b.list_total_count > a + 999)) break;
           }
         } catch {}
-        for (const k in M) M[k] = M[k].sort((p, q) => Math.max(p.s, today) - Math.max(q.s, today) || p.e - q.e).slice(0, 15);
+        M._d = Dg;
+        for (const k in M) if (k !== "_d") M[k] = M[k].sort((p, q) => Math.max(p.s, today) - Math.max(q.s, today) || p.e - q.e).slice(0, 15);
         if (ok) await cache.put(ck, new Response(JSON.stringify(M), { headers: { "cache-control": "max-age=21600" } }));
         return (SEO = M);
       };
@@ -311,7 +312,7 @@ export async function handleApi({ request, env, params, ctx }) {
       const { results } = await env.DB.prepare("SELECT id, d, t, s, e, pl, u, uid, st FROM dnews WHERE g = ? AND (d = ? OR d = '') AND e >= ? AND (st = 1 OR uid = ?) ORDER BY s ASC LIMIT 20").bind(g, d, today, uid || "-").all();
       const U = results.map((x) => ({ id: x.id, t: x.t, s: x.s, e: x.e, pl: x.pl, u: x.u, src: "user", pend: x.st !== 1, mine: x.uid === uid }));
       const L = [...U, ...T].sort((a, b) => Math.max(a.s, today) - Math.max(b.s, today) || a.e - b.e).slice(0, 20);
-      const seoul = !env.SEOUL_KEY ? "no SEOUL_KEY" : SEO ? "ok " + Object.values(SEO).reduce((n, v) => n + v.length, 0) : "-";
+      const seoul = !env.SEOUL_KEY ? "no SEOUL_KEY" : SEO ? "ok " + Object.entries(SEO).filter(([k]) => k !== "_d").reduce((n, [, v]) => n + v.length, 0) + " " + JSON.stringify(SEO._d || {}) : "-";
       return json({ L, today, ts, seoul }, 200, { "cache-control": "no-store" });
     }
     // 행사 자세히: 관광공사 공통정보(소개·홈페이지) · 하루 캐시
