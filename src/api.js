@@ -1100,13 +1100,13 @@ export async function handleApi({ request, env, params, ctx }) {
       if (!r || !r.ok || !/^image\//.test(r.headers.get("content-type") || "")) return json({ error: "fetch" }, 502);
       return new Response(r.body, { headers: { "content-type": r.headers.get("content-type"), "cache-control": "public, max-age=604800" } });
     }
-    const ck = new Request("https://daejang.app/__cache/seoulph-v1"), cache = caches.default;
+    const ck = new Request("https://daejang.app/__cache/seoulph-v2"), cache = caches.default;
     const hit = await cache.match(ck).catch(() => null);
     if (hit) return hit;
     if (!env.TOUR_KEY) return json({ L: [] }, 200, { "cache-control": "public, max-age=600" });
     const key = String(env.TOUR_KEY).trim(), ek = /%[0-9A-Fa-f]{2}/.test(key) ? key : encodeURIComponent(key);
     const seen = new Set(), L = [];
-    for (const kw of ["서울 전경", "서울 야경", "서울 도심"]) {
+    for (const kw of ["서울 전경", "서울 야경", "서울 스카이라인", "한강 야경"]) {
       const r = await fetch(`https://apis.data.go.kr/B551011/PhotoGalleryService1/gallerySearchList1?serviceKey=${ek}&numOfRows=60&pageNo=1&MobileOS=ETC&MobileApp=daejang&arrange=A&_type=json&keyword=${encodeURIComponent(kw)}`).catch(() => null);
       if (!r) continue;
       let j = null; try { j = await r.json(); } catch {}
@@ -1115,6 +1115,8 @@ export async function handleApi({ request, env, params, ctx }) {
         const u = String((x && x.galWebImageUrl) || "").replace(/^http:/, "https:");
         if (!okU(u) || seen.has(u)) continue;
         if (!/서울/.test(String(x.galTitle || "") + String(x.galPhotographyLocation || "") + String(x.galSearchKeyword || ""))) continue;
+        // 동네 사진첩엔 인물 사진을 넣지 않아요: 사람이 많이 나올 만한 거리·골목·시장·축제 사진은 빼고 전경·야경 위주로
+        if (/거리|골목|길|시장|축제|행사|공연|체험|사람|인파|시민|관광객|카페|맛집|한옥마을|북촌|익선|인사동|명동|홍대|이태원/.test(String(x.galTitle || "") + " " + String(x.galSearchKeyword || ""))) continue;
         seen.add(u); L.push({ t: String(x.galTitle || "").slice(0, 40), u, by: String(x.galPhotographer || "").slice(0, 30) });
       }
     }
