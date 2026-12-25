@@ -888,8 +888,12 @@ export async function handleApi({ request, env, params, ctx }) {
       if ((request.headers.get("content-type") || "").split(";")[0] !== "image/jpeg") return json({ error: "type" }, 415);
       const buf = await request.arrayBuffer();
       if (buf.byteLength < 1000 || buf.byteLength > 400000) return json({ error: "size" }, 413);
-      const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM dph WHERE d = ? AND uid = ?").bind(d, uid).first();
+      // 하루 3장까지 (한국 시간 자정에 다시 열려요) · 한 동네에 한 사람이 보이는 사진은 30장까지
+      const day0 = Math.floor((Date.now() + 9 * 3600e3) / 864e5) * 864e5 - 9 * 3600e3;
+      const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM dph WHERE d = ? AND uid = ? AND at >= ?").bind(d, uid, day0).first();
       if (n && n.n >= DMAX) return json({ error: "limit" }, 429);
+      const nt = await env.DB.prepare("SELECT COUNT(*) AS n FROM dph WHERE d = ? AND uid = ? AND hid = 0").bind(d, uid).first();
+      if (nt && nt.n >= 30) return json({ error: "total" }, 409);
       // 인물 사진 거르기 (Workers AI 물체 찾기): 사람이 크게 나오면 막고, 애매하면 올리되 운영자 확인 목록(rp=1)에 넣어요
       // 멀리 작게 지나가는 행인은 통과 · AI가 없거나 실패하면 그냥 올리고 신고로 걸러요
       const pc = await personCheck(env, buf);
