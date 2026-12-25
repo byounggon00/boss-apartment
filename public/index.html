@@ -1577,13 +1577,14 @@ function lossPrompt(c){const ds=Object.values(DUEL).filter(d=>!d.tid&&(d.a===c.i
 /* ---------- 단지 상세 커뮤니티: 주민 목소리(투표·이야기·현장 질문 탭) + 기록 + 전문가 리포트 ---------- */
 // 주민 체크: 장점 문항에 한 번씩 답해요 · 10명 이상 답하고 60% 넘게 "맞아요"인 것만 장점으로 보여요
 // 분위기 질문은 동네 4문항만 (단지 쪽은 주민 점수 평가의 단지 항목과 겹쳐서 뺐어요 · 예전 답은 서버에 그대로)
-const LCQALL=[["kid","동네에 아이들 뛰어놀 곳이 많아요","kid","아이들이<br>뛰어놀기 좋아요"],["quiet","단지가 밤에 조용해요","moon","밤에<br>조용해요"],["park","단지 주차가 편해요","car","주차가<br>편해요"],["light","동네 밤길이 밝아요","sun","밤길이<br>밝아요"],["mgmt","단지 관리가 잘 돼요","check","관리가<br>잘 돼요"],["neigh","단지 이웃이 친절해요","heart","이웃이<br>친절해요"],["shop","동네에서 걸어서 장 보기 편해요","cart","걸어서<br>장 보기 편해요"],["pet","동네에 반려견 산책길이 좋아요","paw","반려견<br>산책하기 좋아요"],["gnoent","근처에 유흥시설이 없어 안심돼요","moon","유흥시설 없어<br>안심돼요"]],LCMIN=1,LCPCT=60;
+const LCQALL=[["kid","아이 키우기 좋은 동네예요","kid","아이 키우기<br>좋아요"],["quiet","단지가 밤에 조용해요","moon","밤에<br>조용해요"],["park","단지 주차가 편해요","car","주차가<br>편해요"],["light","밤에 혼자 걸어도 안심돼요","sun","밤길이<br>안심돼요"],["dquiet","동네가 조용한 편이에요","moon","동네가<br>조용해요"],["mgmt","단지 관리가 잘 돼요","check","관리가<br>잘 돼요"],["neigh","단지 이웃이 친절해요","heart","이웃이<br>친절해요"],["shop","걸어서 장 보기 편해요","cart","걸어서<br>장 보기 편해요"],["pet","동네에 반려견 산책길이 좋아요","paw","반려견<br>산책하기 좋아요"],["gnoent","근처에 유흥시설이 없어 안심돼요","moon","유흥시설 없어<br>안심돼요"]],LCMIN=1,LCPCT=60;
 // 정문에서 역까지 실제로 걸어서 몇 분: 지도 직선거리 계산을 주민 실측으로 보강해요
 const WKQ=["wk","정문에서 역까지 걸어서 몇 분?","qtrain"],WKV=[3,5,7,10,15,20];
 const LCK={};function lckLoad(c,f){if(!c||(LCK[c]&&!f))return LCK[c];LCK[c]=LCK[c]||{S:null,M:{}};fetch("/api/lchk?c="+encodeURIComponent(c)+"&vid="+VID).then(r=>r.ok?r.json():null).then(j=>{if(j){LCK[c].S=j.S||{};LCK[c].M={...(j.M||{}),...LCK[c].P}}else LCK[c].S={};if(S.screen==="score-"+c||c===(myHome()||{}).id||c===ls.get("dj2-lch")||/^dn/.test(c))render()}).catch(()=>{LCK[c].S={}});return LCK[c]}
 function lckDemo(c){let h=0;for(const ch of c)h=(h*31+ch.charCodeAt(0))>>>0;const o={};LCQ.forEach(([q],i)=>{const n=12+((h>>i)&15),p=.35+(((h>>(i+3))&7)/10);o[q]=[Math.min(n,Math.round(n*p)),n]});return o}
-// 동네 분위기: 단지 주민 체크 중 동네 문항(아이들·밤길·장 보기·반려견)만 동네 전체 단지 답을 합쳐요
-const LCDQ=["kid","light","pet","gnoent"],LCKD={},LCQ=LCQALL.filter(x=>LCDQ.includes(x[0]));
+// 동네 분위기: 동네 문항만 동네 전체 단지 답을 합쳐요
+// 동네 분위기 4문항: 밤길 안심 · 조용함 · 걸어서 장보기 · 아이 키우기 (산책·유흥 문항은 화면에서만 내림 · 예전 답은 서버에 그대로)
+const LCDQ=["light","dquiet","shop","kid"],LCKD={},LCQ=LCQALL.filter(x=>LCDQ.includes(x[0]));
 // 단지를 안 고른 동네 주민 답: 동네 이름으로 만든 열쇠에 모아 동네 분위기에 함께 합쳐요
 const dnKey=d=>{let h=5381;for(const ch of String(d))h=((h*33)^ch.charCodeAt(0))>>>0;return "dn"+h.toString(36)};
 // 답을 고친 뒤: 지난 결과를 그대로 보여 주면서 뒤에서 새로 받아요 (칸이 사라졌다 나타나지 않게)
@@ -1591,7 +1592,7 @@ function lckdStale(d){if(d&&LCKD[d])LCKD[d].re=1}
 function lckdLoad(d){if(!d)return null;const old=LCKD[d];if(old&&!(old.re&&old.S))return old.S?old:null;if(old)old.re=0;else LCKD[d]={S:null};const cs=[dnKey(d),...C.filter(c=>c.dong===d&&!c.plan).sort((a,b)=>(b.units||0)-(a.units||0)).slice(0,89).map(c=>c.id)];
   fetch("/api/lchk?cs="+cs.join(",")).then(r=>r.ok?r.json():null).then(j=>{const S0=(j&&j.S)||{};if(DEMO()){const D0=lckDemo(dnKey(d));Object.keys(D0).forEach(q=>{const a=S0[q]||[0,0];S0[q]=[a[0]+D0[q][0],a[1]+D0[q][1]]})}LCKD[d]={S:S0,k:(j&&j.k)||0,u:(j&&j.u)||0};if(S.screen==="home"){const y=scrollY;render();scrollTo(0,y)}}).catch(()=>{if(!old)LCKD[d]={S:{},k:0,u:0}});return old&&old.S?old:null}
 // 구 안 동네끼리 분위기 비교: 답이 10명 이상 모인 동네끼리만 순위 · 3곳 이상일 때 · 상위 3위만 보여줘요 (꼴찌는 표시 안 해요)
-const LCGU={},MGMIN=10,MGNM={kid:"아이 놀기 좋음",light:"밤길 밝음",pet:"산책하기 좋음",gnoent:"유흥시설 없음"};
+const LCGU={},MGMIN=10,MGNM={kid:"아이 키우기 좋음",light:"밤길 안심",dquiet:"조용함",shop:"걸어서 장보기"};
 function moodGuLoad(g){if(!g)return null;if(LCGU[g])return LCGU[g].R?LCGU[g]:null;LCGU[g]={R:null};const ds=[...new Set(C.filter(c=>c.gu===g&&!c.plan).map(c=>c.dong))];
   if(DEMO()){const R={};ds.forEach(d=>R[d]=lckDemo(dnKey(d)));LCGU[g]={R};return LCGU[g]}
   const D={};ds.forEach(d=>D[d]=[dnKey(d),...C.filter(c=>c.dong===d&&!c.plan).sort((a,b)=>(b.units||0)-(a.units||0)).slice(0,89).map(c=>c.id)]);
@@ -1614,7 +1615,7 @@ const LCKA={};function lckaLoad(d){if(!d)return null;if(LCKA[d])return LCKA[d].S
 // 막대는 회색에서 시작해 축 색으로 진해지는 그라데이션 · 문항마다 학군(--cs)·교통(--ct)·단지(--cd) 중 가까운 축의 색
 // 막대는 단색 (원래 색보다 살짝 연하게) · 예전엔 회색→색 그라데이션이었어요
 const grad=c=>`color-mix(in srgb,${c} 82%,var(--card))`;
-const LCAX={kid:"--cs",light:"--ct",shop:"--ct",pet:"--cd",quiet:"--cd",park:"--cd",mgmt:"--cd",neigh:"--cd",ksafe:"--cs",kwalk:"--cs",kacad:"--cs",kpeer:"--cs",kcare:"--cs",ppre:"--cs",pbus:"--cs",mnight:"--cs",mstudy:"--cs"},lcCol=q=>LCDQ.includes(q)?"#9a6a0a":`var(${LCAX[q]||"--cd"})`;// 동네 문항은 모두 금색(노란 머리줄과 같은 계열) · 단지 문항은 단지 파랑
+const LCAX={kid:"--cs",light:"--ct",shop:"--ct",dquiet:"--cd",pet:"--cd",quiet:"--cd",park:"--cd",mgmt:"--cd",neigh:"--cd",ksafe:"--cs",kwalk:"--cs",kacad:"--cs",kpeer:"--cs",kcare:"--cs",ppre:"--cs",pbus:"--cs",mnight:"--cs",mstudy:"--cs"},lcCol=q=>LCDQ.includes(q)?"#9a6a0a":`var(${LCAX[q]||"--cd"})`;// 동네 문항은 모두 금색(노란 머리줄과 같은 계열) · 단지 문항은 단지 파랑
 const lckBar=(pc,col,w)=>`<span style="flex:none;display:block;width:${w};height:6px;border-radius:3px;background:var(--panel);overflow:hidden"><i style="display:block;height:100%;width:${pc}%;border-radius:3px;background:${/gradient/.test(col)?col:grad(col)}"></i></span>`;
 function lckTile(x,pc,n,i,fb,nar,mn){const ok=n>=(mn||LCMIN),hi=ok&&pc>=LCPCT,ac=lcCol(x[0]),col=hi?ac:"color-mix(in srgb,var(--ink2) 38%,var(--card))";
   return `<div style="display:flex;align-items:center;gap:10px;padding:11px 0;border-top:1px solid color-mix(in srgb,var(--line) 70%,transparent)">
@@ -2507,7 +2508,7 @@ function dongCover(d){if(!d)return "";const dn=esc(String(d).replace(/\(.*\)/,""
   let D=lckdLoad(d),demo=false;if(D&&DEMO()&&!Object.keys(D.S).length){const q=lckDemo("d"+d);D={S:{},u:0};LCDQ.forEach(k=>{D.S[k]=[q[k][0]*2,q[k][1]*2];D.u=Math.max(D.u,q[k][1]*2)});demo=true}
   const M=D?LCQ.map(x=>{const r=D.S[x[0]]||[0,0];return [x,r[1]?Math.round(r[0]/r[1]*100):0,r[1]]}).sort((a,b)=>(b[2]>=1)-(a[2]>=1)||b[1]-a[1]):[];
   // 주민이 가장 많이 꼽은 1개 = 금색 링 · 나머지는 오른쪽에 가로 막대 (주민 데이터 = 금색, 아이콘은 곤색)
-  const MN={kid:"아이 놀기 좋음",light:"밤길 밝음",pet:"산책하기 좋음",gnoent:"유흥시설 없음"},nm=x=>MN[x[0]]||x[3].replace("<br>"," ");
+  const MN={kid:"아이 키우기 좋음",light:"밤길 안심",dquiet:"조용함",shop:"걸어서 장보기"},nm=x=>MN[x[0]]||x[3].replace("<br>"," ");
   // 구 안 순위가 있으면 가장 높은 순위 항목을 링에 크게 (가운데 "구 1위") · 없으면 가장 많이 꼽은 항목(가운데 %)
   const MR=moodRank(d),TR=MR.length?M.find(z=>z[0][0]===MR[0][0]&&z[2]>=1):null,ok0=M[0]&&M[0][2]>=1,T=TR||(ok0?M[0]:null),TRk=TR?MR[0]:null,rest=(T?M.filter(z=>z!==T):M).slice(0,3),r=34,RL=2*Math.PI*r;
   // 맨 위 한 줄: 금색 육각형 배지(구 안 순위 또는 %) + 항목 이름 · 아래: 나머지 항목을 같은 너비의 막대로
@@ -3257,12 +3258,13 @@ function ddHotPairs(sc){const M={};for(const k of Object.keys(DVHOT||{})){const 
   const near=c=>sc.d?c.dong===sc.d||c.gu===DGUM[sc.d]:sc.g?c.gu===sc.g:true;
   return Object.values(M).map(([a,b])=>{const n=ddPairN(a,b),x=duelOf(a,b),h=(DVHOT||{})[dKey(a,b,"")]||{},va=(x.v[a]||0)+(h[a]||0),gap=n?Math.abs(va/n-.5):1;
     const w=n>0&&n<MSMIN?10+n:n>=6&&gap<=.1?8-gap*10:0;const nr=near(CID[a])&&near(CID[b]);return {p:[CID[a],CID[b]],n,nr,w:w+(nr?5:0),t:n<MSMIN?`${MSMIN-n}표면 순위`:"접전"}}).filter(x=>sc.d||sc.g?x.nr&&x.w>5:x.w>0).sort((a,b)=>b.w-a.w)}
-function ddMix(){const sc=ddScope(),day=kstDay();let st={};try{st=JSON.parse(ls.get("dj2-ddset5")||"{}")}catch(e){}if(st.day!==day)st={day,m:{}};
+function ddMix(){const sc=ddScope(),day=kstDay();let st={};try{st=JSON.parse(ls.get("dj2-ddset6")||"{}")}catch(e){}if(st.day!==day)st={day,m:{}};
   const sv=st.m[sc.k+(S.ddNoMine?"|nm":"")],ok=sv&&sv.ps&&(sv.h||!DVHOTOK||sv.ps.some(([a,b])=>ddVoted(dKey(a,b,"")))),keep=ok?sv.ps.map(([a,b,t])=>CID[a]&&CID[b]?(DDTAG[dKey(a,b,"")]=t,[CID[a],CID[b]]):null).filter(Boolean):[];if(keep.length>=2)return keep;
   const out=[],used=new Set(),add=(pr,t)=>{if(!pr||out.length>=3)return false;const k=dKey(pr[0].id,pr[1].id,"");if(used.has(k)||ddVoted(k))return false;used.add(k);out.push([pr[0],pr[1],t||""]);return true};
   // 먼저 "새 아파트냐, 초품아냐"처럼 서로 다른 장점이 갈리는 쌍만 · 모자라면 나머지로 채워요
   const MP=S.ddNoMine?[]:ddMinePairs(),HP=DVHOTOK?ddHotPairs(sc).filter(x=>!S.ddNoMine||!sc.d||x.p[0].dong===sc.d||x.p[1].dong===sc.d):[],SP=ddScopePairs(sc),GP=sc.d?ddScopePairs({k:"gu",g:DGUM[sc.d]}):[],FP=famPairs();
-  for(const strict of [1,0]){const ok=pr=>!strict||/냐, /.test(ddTitle(pr[0],pr[1])||"");
+  // 2: 서로 다른 장점이 갈리는 쌍 → 1: 막상막하까지 → 0: 한쪽이 다 앞서는 쌍(더 새 아파트이면서 더 대단지 등)은 정말 모자랄 때만
+  for(const strict of [2,1,0]){const ok=pr=>{if(!strict)return true;const t=ddTitle(pr[0],pr[1])||"";return strict===2?/냐, /.test(t):!!t};
     if(!out.some(x=>MP.some(m=>m.p[0]===x[0]&&m.p[1]===x[1])))for(const x of MP)if(ok(x.p)&&add(x.p,x.t))break;
     for(const x of HP)if(ok(x.p)&&add(x.p,x.t))break;
     for(const pr of SP)if(out.length<3&&ok(pr))add(pr,sc.k==="seoul"?"서울 화제":"");
@@ -3270,7 +3272,7 @@ function ddMix(){const sc=ddScope(),day=kstDay();let st={};try{st=JSON.parse(ls.
     for(const pr of FP)if(out.length<3&&ok(pr))add(pr,"서울 화제");
     if(out.length>=3)break}
   if(!out.length)return famPairs().slice(0,3);
-  st.m[sc.k+(S.ddNoMine?"|nm":"")]={h:DVHOTOK,ps:out.map(([a,b,t])=>[a.id,b.id,t])};ls.set("dj2-ddset5",JSON.stringify(st));
+  st.m[sc.k+(S.ddNoMine?"|nm":"")]={h:DVHOTOK,ps:out.map(([a,b,t])=>[a.id,b.id,t])};ls.set("dj2-ddset6",JSON.stringify(st));
   out.forEach(([a,b,t])=>DDTAG[dKey(a.id,b.id,"")]=t);return out.map(([a,b])=>[a,b])}
 // 투표 뒤에 궁금한 것: 시세 차이 · 고른 이유 요약 · 결과 바뀌면 알림
 // 항목별 세부: 학군·교통·단지 안의 항목을 양쪽 나란히 (맞대결 화면에서 펼쳐요)
@@ -3620,7 +3622,7 @@ function swBlock(c){
 function myDongSec(){const h=myHome(),d=(h&&h.dong)||myDh();if(!d)return "";const dn=esc(String(d).replace(/\(.*\)/,"")),g=(C.find(c=>c.dong===d)||{}).gu||"";
   // 한눈에 세 가지(대장 · 분위기 · 사진)만 나란히 + 지금 할 일 한 줄
   const R0=rankDong(d).filter(r=>r.ok!==false&&r.lr),ld=R0[0];
-  let mv="",ms="";try{const D=lckdLoad(d);if(D&&D.S){const M=LCQ.map(x=>{const r=D.S[x[0]]||[0,0];return [x,r[1]?Math.round(r[0]/r[1]*100):0,r[1]]}).filter(z=>z[2]>=1).sort((a,b)=>b[1]-a[1]),MR=moodRank(d),MN={kid:"아이 놀기",light:"밤길 밝음",pet:"산책 좋음",gnoent:"유흥시설 없음"};
+  let mv="",ms="";try{const D=lckdLoad(d);if(D&&D.S){const M=LCQ.map(x=>{const r=D.S[x[0]]||[0,0];return [x,r[1]?Math.round(r[0]/r[1]*100):0,r[1]]}).filter(z=>z[2]>=1).sort((a,b)=>b[1]-a[1]),MR=moodRank(d),MN={kid:"아이 키우기",light:"밤길 안심",dquiet:"조용함",shop:"장보기 편함"};
     const T=(MR.length&&M.find(z=>z[0][0]===MR[0][0]))||M[0];if(T){const rk=MR.find(z=>z[0]===T[0][0]);mv=MN[T[0][0]]||"";ms=rk?`${esc(g.replace(/구$/,""))}구 ${rk[1]}위`:`주민 ${T[1]}%`}}}catch(e){}
   const P=dphLoad(d)||{},pn=P.n||((P.l||[]).length),MP=myPhLoad().L||[],pw=MP.reduce((t,x)=>t+(x.w||0),0);
   const cell=(attrs,lab,val,sub,first)=>`<button ${attrs} style="flex:1;min-width:0;padding:4px 10px;border:0;${first?"":"border-left:1px solid var(--line);"}background:none;color:inherit;text-align:left"><span class="xs" style="display:block">${lab}</span><b style="display:block;margin-top:3px;font-size:15.5px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${val}</b><span class="xs" style="display:block;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;${/위$/.test(sub)?"color:#9a6a0a;font-weight:700":""}">${sub}</span></button>`;

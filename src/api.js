@@ -1597,13 +1597,13 @@ export async function handleApi({ request, env, params, ctx }) {
     return json({ error: "method" }, 405);
   }
   if (route === "lchk") {
-    const QS = ["kid", "quiet", "park", "light", "mgmt", "neigh", "shop", "pet", "ksafe", "kwalk", "kacad", "kpeer", "kcare", "ppre", "pbus", "mnight", "mstudy", "gsch", "gacad", "gnoent"];
+    const QS = ["kid", "dquiet", "quiet", "park", "light", "mgmt", "neigh", "shop", "pet", "ksafe", "kwalk", "kacad", "kpeer", "kcare", "ppre", "pbus", "mnight", "mstudy", "gsch", "gacad", "gnoent"];
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS lchk (cid TEXT, q TEXT, vid TEXT, v INTEGER, at INTEGER, ip TEXT, PRIMARY KEY (cid, q, vid))").run();
     const KP = ["gsch", "gacad", "gnoent", "ksafe", "kwalk", "kacad", "kpeer", "kcare", "ppre", "pbus", "mnight", "mstudy"];
     // 구 안 동네끼리 분위기 비교: 동네마다 단지 목록을 받아 동네 문항을 합쳐요 (동네 30곳 · 동네마다 단지 90곳까지 · 10분 캐시)
     if (method === "POST" && url.searchParams.get("gu") === "1") {
       let b = {}; try { b = await request.json(); } catch {}
-      const D = b && typeof b.D === "object" ? b.D : {}, ks = Object.keys(D).slice(0, 30), DQ = ["kid", "light", "shop", "pet", "gnoent"];
+      const D = b && typeof b.D === "object" ? b.D : {}, ks = Object.keys(D).slice(0, 30), DQ = ["kid", "light", "shop", "dquiet"];
       const ck = "https://daejang.app/__cache/lchkgu-" + [...new TextEncoder().encode(JSON.stringify(ks.map(k => [k, (D[k] || []).length])))].reduce((h, x) => ((h * 31) ^ x) >>> 0, 7).toString(36);
       const hit = await caches.default.match(ck); if (hit) return hit;
       const R = {};
@@ -1638,7 +1638,7 @@ export async function handleApi({ request, env, params, ctx }) {
       const cs = String(url.searchParams.get("cs") || "").split(",").filter(x => /^[A-Za-z0-9_-]{2,30}$/.test(x)).slice(0, 90);
       if (cs.length) {
         // p=1: 동네 학부모 문항(등하굣길·학원·또래 등) · 아니면 동네 분위기 문항
-        const DQ = url.searchParams.get("p") === "1" ? KP : url.searchParams.get("a") === "1" ? QS : ["kid", "light", "shop", "pet", "gnoent"];
+        const DQ = url.searchParams.get("p") === "1" ? KP : url.searchParams.get("a") === "1" ? QS : ["kid", "light", "shop", "dquiet"];
         const { results } = await env.DB.prepare(`SELECT cid, q, vid, v, at FROM lchk WHERE q IN (${DQ.map(x => "'" + x + "'").join(",")}) AND cid IN (${cs.map(() => "?").join(",")}) LIMIT 30000`).bind(...cs).all();
         const last = {}; for (const r of results || []) { const k = r.vid + "|" + r.q; if (!last[k] || r.at > last[k].at) last[k] = r; }
         const S = {}, K = new Set(), U = new Set();
