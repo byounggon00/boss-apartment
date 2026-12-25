@@ -234,7 +234,7 @@ export async function handleApi({ request, env, params, ctx }) {
     if (method === "GET") {
       const g = String(url.searchParams.get("g") || ""), d = String(url.searchParams.get("d") || "");
       if (!GUC[g] || !okD(d)) return json({ L: [] });
-      let T = [];
+      let T = [], ts = env.TOUR_KEY ? "cache" : "no TOUR_KEY";
       if (env.TOUR_KEY) {
         const ck = new Request(`https://daejang.app/__cache/fest-${GUC[g]}-${today}`), cache = caches.default;
         let hit = await cache.match(ck);
@@ -243,20 +243,22 @@ export async function handleApi({ request, env, params, ctx }) {
           try {
             const key = String(env.TOUR_KEY).trim(), ek = /%[0-9A-Fa-f]{2}/.test(key) ? key : encodeURIComponent(key);
             const r = await fetch(`https://apis.data.go.kr/B551011/KorService2/searchFestival2?serviceKey=${ek}&numOfRows=30&pageNo=1&MobileOS=ETC&MobileApp=daejang&_type=json&arrange=A&eventStartDate=${today}&lDongRegnCd=11&lDongSignguCd=${GUC[g]}`);
-            const j = r.ok ? await r.json().catch(() => null) : null;
+            const raw = await r.text().catch(() => ""); let j = null; try { j = JSON.parse(raw); } catch { j = null; }
+            const xm = !j && (raw.match(/<returnAuthMsg>([^<]*)/) || raw.match(/<resultMsg>([^<]*)/) || raw.match(/<errMsg>([^<]*)/));
             let it = j && j.response && j.response.body && j.response.body.items && j.response.body.items.item;
             it = Array.isArray(it) ? it : it ? [it] : [];
             T = it.map((x) => ({ id: "t" + x.contentid, t: String(x.title || "").slice(0, 60), s: +x.eventstartdate || 0, e: +x.eventenddate || 0, pl: String(x.addr1 || "").replace(/^서울특별시\s*/, "").slice(0, 40), src: "tour" })).filter((x) => x.t && x.e >= today);
             // 정상 응답일 때만 6시간 저장 (승인 전·오류 응답이 남아 계속 비어 보이지 않게)
             const okH = j && j.response && j.response.header && String(j.response.header.resultCode) === "0000";
+            ts = okH ? "ok" : (j && j.response && j.response.header && (j.response.header.resultCode + " " + (j.response.header.resultMsg || ""))) || (j && (j.resultMsg || j.message)) || (xm && xm[1]) || ("http " + r.status);
             if (okH) await cache.put(ck, new Response(JSON.stringify(T), { headers: { "cache-control": "max-age=21600" } }));
-          } catch { T = []; }
+          } catch (e) { T = []; ts = "error " + String(e && e.message || e).slice(0, 80); }
         }
       }
       const { results } = await env.DB.prepare("SELECT id, d, t, s, e, pl, u, uid, st FROM dnews WHERE g = ? AND (d = ? OR d = '') AND e >= ? AND (st = 1 OR uid = ?) ORDER BY s ASC LIMIT 20").bind(g, d, today, uid || "-").all();
       const U = results.map((x) => ({ id: x.id, t: x.t, s: x.s, e: x.e, pl: x.pl, u: x.u, src: "user", pend: x.st !== 1, mine: x.uid === uid }));
       const L = [...U, ...T].sort((a, b) => Math.max(a.s, today) - Math.max(b.s, today) || a.e - b.e).slice(0, 20);
-      return json({ L, today }, 200, { "cache-control": "no-store" });
+      return json({ L, today, ts }, 200, { "cache-control": "no-store" });
     }
     if (method === "POST") {
       if (!uid) return json({ error: "login" }, 401);
