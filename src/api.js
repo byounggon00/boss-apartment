@@ -789,6 +789,8 @@ export async function handleApi({ request, env, params, ctx }) {
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS dphv (id TEXT, vid TEXT, wk INTEGER, PRIMARY KEY (id, vid, wk))").run();
     // 좋아요: 로그인한 사람만 · 사진마다 한 사람 한 번 (댓글은 없어요)
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS dphl (id TEXT, uid TEXT, at INTEGER, PRIMARY KEY (id, uid))").run();
+    // 이번 주(월요일 0시 KST부터) 좋아요 수 = 이번 주 대표 사진을 고르는 기준
+    const W7 = 7 * 864e5, wk0 = Math.floor((Date.now() + 9 * 3600e3 - 4 * 864e5) / W7) * W7 + 4 * 864e5 - 9 * 3600e3;
     const DMAX = 3, okD = (x) => typeof x === "string" && x.length >= 2 && x.length <= 20 && /^[가-힣0-9·.()]+$/.test(x);
     const s = await session(env, request), uid = s && s.provider !== "guest" ? s.uid : null;
     if (route === "dph" && method === "GET") {
@@ -796,11 +798,20 @@ export async function handleApi({ request, env, params, ctx }) {
       if (!okD(d)) return json({ error: "d" }, 400);
       // 전체 사진 보기: 최신순(new) · 좋아요순(lk) · 60장씩 이어 보기(off)
       const so = url.searchParams.get("sort") === "lk" ? "lk DESC, at DESC" : "at DESC", off = Math.max(0, Math.min(100000, parseInt(url.searchParams.get("off") || "0", 10) || 0));
-      const { results } = await env.DB.prepare("SELECT id, uid, at, cap, src, nk, (SELECT COUNT(*) FROM dphl l WHERE l.id = dph.id) AS lk, (SELECT COUNT(*) FROM dphl l WHERE l.id = dph.id AND l.uid = ?) AS ml FROM dph WHERE d = ? AND hid = 0 ORDER BY " + so + " LIMIT 60 OFFSET ?").bind(uid || "-", d, off).all();
+      const { results } = await env.DB.prepare("SELECT id, uid, at, cap, src, nk, (SELECT COUNT(*) FROM dphl l WHERE l.id = dph.id) AS lk, (SELECT COUNT(*) FROM dphl l WHERE l.id = dph.id AND l.at >= ?) AS wl, (SELECT COUNT(*) FROM dphl l WHERE l.id = dph.id AND l.uid = ?) AS ml FROM dph WHERE d = ? AND hid = 0 ORDER BY " + so + " LIMIT 60 OFFSET ?").bind(wk0, uid || "-", d, off).all();
+      // 이번 주 대표 사진: 이번 주 좋아요가 가장 많은 사진 (2개 이상일 때만)
+      const top = await env.DB.prepare("SELECT id, nk, cap, (SELECT COUNT(*) FROM dphl l WHERE l.id = dph.id AND l.at >= ?) AS wl FROM dph WHERE d = ? AND hid = 0 AND (src IS NULL OR src = '') ORDER BY wl DESC, at DESC LIMIT 1").bind(wk0, d).first();
       const cnt = await env.DB.prepare("SELECT COUNT(*) AS n FROM dph WHERE d = ? AND hid = 0").bind(d).first();
       // 예전 사진은 닉네임이 비어 있어요: 한 번 찾아서 채워 둬요
       for (const r of results || []) if (!r.nk && !r.src && r.uid && r.uid !== "admin") { const dc = await docOf(env, r.uid); r.nk = String(dc.nick || "").slice(0, 12); if (r.nk) await env.DB.prepare("UPDATE dph SET nk = ? WHERE id = ?").bind(r.nk, r.id).run(); }
-      return json({ L: (results || []).map((r) => ({ id: r.id, at: r.at, cap: r.cap || "", src: r.src || "", nk: r.src ? "" : r.nk || "", lk: r.lk || 0, ml: !!r.ml, mine: !!uid && r.uid === uid })), n: (cnt && cnt.n) || 0 }, 200, { "cache-control": "no-store" });
+      return json({ L: (results || []).map((r) => ({ id: r.id, at: r.at, cap: r.cap || "", src: r.src || "", nk: r.src ? "" : r.nk || "", lk: r.lk || 0, wl: r.wl || 0, ml: !!r.ml, mine: !!uid && r.uid === uid })), n: (cnt && cnt.n) || 0, top: top && top.wl >= 2 ? { id: top.id, nk: top.nk || "", wl: top.wl } : null }, 200, { "cache-control": "no-store" });
+    }
+    // 구 안 이번 주 인기 사진: 동네 여러 곳에서 이번 주 좋아요가 많은 사진 3장 (2개 이상)
+    if (route === "dph/top" && method === "GET") {
+      const ds = String(url.searchParams.get("ds") || "").split(",").filter(okD).slice(0, 40);
+      if (!ds.length) return json({ L: [] });
+      const { results } = await env.DB.prepare(`SELECT id, d, nk, cap, (SELECT COUNT(*) FROM dphl l WHERE l.id = dph.id AND l.at >= ?) AS wl FROM dph WHERE hid = 0 AND (src IS NULL OR src = '') AND d IN (${ds.map(() => "?").join(",")}) ORDER BY wl DESC, at DESC LIMIT 3`).bind(wk0, ...ds).all();
+      return json({ L: (results || []).filter((r) => r.wl >= 2).map((r) => ({ id: r.id, d: r.d, nk: r.nk || "", wl: r.wl })) }, 200, { "cache-control": "public, max-age=300" });
     }
     if (route === "dph" && method === "POST" && url.searchParams.get("src")) {
       // 운영자 전용: 출처(라이선스·작가)를 꼭 적어야 올라가요 · 주민 확인·장수 제한 없음
@@ -875,6 +886,22 @@ export async function handleApi({ request, env, params, ctx }) {
               const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM dphl WHERE id = ?").bind(id).first(), dn = String(ph.d || "").replace(/\(.*\)/, "");
               const job = sendTo(env, ph.uid, { t: "내 동네 사진에 좋아요가 왔어요", b: `${dn} 사진 · 좋아요 ${(n && n.n) || 1}개`, u: "/#home" }, new URL(request.url).origin).catch(() => {});
               if (ctx && ctx.waitUntil) ctx.waitUntil(job); else await job;
+            }
+          } catch { /* 알림 실패는 좋아요에 영향 없어요 */ }
+        }
+        // 이번 주 동네 대표 사진이 되면 올린 사람에게 한 번 알려요 (동네·주마다 한 번)
+        if (ph.uid && ph.uid !== uid && ph.uid !== "admin") {
+          try {
+            const tp = await env.DB.prepare("SELECT id, (SELECT COUNT(*) FROM dphl l WHERE l.id = dph.id AND l.at >= ?) AS wl FROM dph WHERE d = ? AND hid = 0 AND (src IS NULL OR src = '') ORDER BY wl DESC, at DESC LIMIT 1").bind(wk0, ph.d).first();
+            if (tp && tp.id === id && tp.wl >= 2) {
+              await env.DB.prepare("CREATE TABLE IF NOT EXISTS push_log (k TEXT PRIMARY KEY, at INTEGER)").run();
+              const tk = "dphtop|" + ph.d + "|" + wk0, had = await env.DB.prepare("SELECT 1 FROM push_log WHERE k = ?").bind(tk).first();
+              if (!had) {
+                await env.DB.prepare("INSERT INTO push_log (k, at) VALUES (?, ?)").bind(tk, Date.now()).run();
+                const dn = String(ph.d || "").replace(/\(.*\)/, "");
+                const job = sendTo(env, ph.uid, { t: `내 사진이 이번 주 ${dn} 대표 사진이 됐어요`, b: `이번 주 좋아요 ${tp.wl}개 · 동네 사진첩 맨 앞에 보여요`, u: "/#home" }, new URL(request.url).origin).catch(() => {});
+                if (ctx && ctx.waitUntil) ctx.waitUntil(job); else await job;
+              }
             }
           } catch { /* 알림 실패는 좋아요에 영향 없어요 */ }
         }
@@ -1424,6 +1451,24 @@ export async function handleApi({ request, env, params, ctx }) {
     const QS = ["kid", "quiet", "park", "light", "mgmt", "neigh", "shop", "pet", "ksafe", "kwalk", "kacad", "kpeer", "kcare", "ppre", "pbus", "mnight", "mstudy", "gsch", "gacad", "gnoent"];
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS lchk (cid TEXT, q TEXT, vid TEXT, v INTEGER, at INTEGER, ip TEXT, PRIMARY KEY (cid, q, vid))").run();
     const KP = ["gsch", "gacad", "gnoent", "ksafe", "kwalk", "kacad", "kpeer", "kcare", "ppre", "pbus", "mnight", "mstudy"];
+    // 구 안 동네끼리 분위기 비교: 동네마다 단지 목록을 받아 동네 문항을 합쳐요 (동네 30곳 · 동네마다 단지 90곳까지 · 10분 캐시)
+    if (method === "POST" && url.searchParams.get("gu") === "1") {
+      let b = {}; try { b = await request.json(); } catch {}
+      const D = b && typeof b.D === "object" ? b.D : {}, ks = Object.keys(D).slice(0, 30), DQ = ["kid", "light", "shop", "pet", "gnoent"];
+      const ck = "https://daejang.app/__cache/lchkgu-" + [...new TextEncoder().encode(JSON.stringify(ks.map(k => [k, (D[k] || []).length])))].reduce((h, x) => ((h * 31) ^ x) >>> 0, 7).toString(36);
+      const hit = await caches.default.match(ck); if (hit) return hit;
+      const R = {};
+      for (const k of ks) {
+        const cs = (Array.isArray(D[k]) ? D[k] : []).filter(x => /^[A-Za-z0-9_-]{2,30}$/.test(x)).slice(0, 90); if (!cs.length) continue;
+        const { results } = await env.DB.prepare(`SELECT cid, q, vid, v, at FROM lchk WHERE q IN (${DQ.map(x => "'" + x + "'").join(",")}) AND cid IN (${cs.map(() => "?").join(",")}) LIMIT 20000`).bind(...cs).all();
+        const last = {}; for (const r of results || []) { const kk = r.vid + "|" + r.q; if (!last[kk] || r.at > last[kk].at) last[kk] = r; }
+        const S = {}; for (const r of Object.values(last)) { const x = S[r.q] || (S[r.q] = [0, 0]); x[0] += r.v; x[1]++; }
+        R[k] = S;
+      }
+      const res = json({ R }, 200, { "cache-control": "public, max-age=600" });
+      try { await caches.default.put(ck, res.clone()); } catch {}
+      return res;
+    }
     if (method === "POST") {
       let b = {}; try { b = await request.json(); } catch {}
       const c = String(b.c || ""), q = String(b.q || ""), vid = String(b.vid || "");
@@ -1444,7 +1489,7 @@ export async function handleApi({ request, env, params, ctx }) {
       const cs = String(url.searchParams.get("cs") || "").split(",").filter(x => /^[A-Za-z0-9_-]{2,30}$/.test(x)).slice(0, 90);
       if (cs.length) {
         // p=1: 동네 학부모 문항(등하굣길·학원·또래 등) · 아니면 동네 분위기 문항
-        const DQ = url.searchParams.get("p") === "1" ? KP : url.searchParams.get("a") === "1" ? QS : ["kid", "light", "shop", "pet"];
+        const DQ = url.searchParams.get("p") === "1" ? KP : url.searchParams.get("a") === "1" ? QS : ["kid", "light", "shop", "pet", "gnoent"];
         const { results } = await env.DB.prepare(`SELECT cid, q, vid, v, at FROM lchk WHERE q IN (${DQ.map(x => "'" + x + "'").join(",")}) AND cid IN (${cs.map(() => "?").join(",")}) LIMIT 30000`).bind(...cs).all();
         const last = {}; for (const r of results || []) { const k = r.vid + "|" + r.q; if (!last[k] || r.at > last[k].at) last[k] = r; }
         const S = {}, K = new Set(), U = new Set();
