@@ -219,6 +219,59 @@ export async function handleApi({ request, env, params, ctx }) {
   // 내 정보
   // 구별 부동산 뉴스: 네이버 검색 API(공식)로 제목·언론사·날짜·원문 링크만 보여 줘요 (본문은 가져오지 않아요) · 구마다 3시간 캐시
   // 학군 정보 창고 · 주민 제보 채널(오픈채팅·밴드·카페): 운영자 승인 후에만 보여요 · 도움됐어요 / 신고 3번이면 숨김
+  // 동네 소식: ① 한국관광공사 축제 일정(구 단위, 6시간 캐시) ② 주민 제보(구청·주민센터 공지 링크 필수, 운영자 승인 후 보여요) · 지난 소식은 안 보여요
+  if (route === "dnews" || route === "admin/dnews") {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS dnews (id TEXT PRIMARY KEY, g TEXT, d TEXT, t TEXT, s INTEGER, e INTEGER, pl TEXT, u TEXT, uid TEXT, st INTEGER, at INTEGER)").run();
+    const ss = await session(env, request), uid = ss && ss.provider !== "guest" ? ss.uid : null;
+    const today = +new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10).replace(/-/g, "");
+    if (route === "admin/dnews") {
+      if (!(await isAdmin(env, request))) return json({ error: "admin only" }, 403);
+      if (method === "GET") { const { results } = await env.DB.prepare("SELECT id, g, d, t, s, e, pl, u, at FROM dnews WHERE st = 0 AND e >= ? ORDER BY at DESC LIMIT 100").bind(today).all(); return json({ L: results }, 200, { "cache-control": "no-store" }); }
+      if (method === "POST") { let b = {}; try { b = await request.json(); } catch {} await env.DB.prepare("UPDATE dnews SET st = ? WHERE id = ?").bind(b.st === 1 ? 1 : -1, String(b.id || "")).run(); return json({ ok: 1 }); }
+    }
+    const GUC = { 종로구: "110", 중구: "140", 용산구: "170", 성동구: "200", 광진구: "215", 동대문구: "230", 중랑구: "260", 성북구: "290", 강북구: "305", 도봉구: "320", 노원구: "350", 은평구: "380", 서대문구: "410", 마포구: "440", 양천구: "470", 강서구: "500", 구로구: "530", 금천구: "545", 영등포구: "560", 동작구: "590", 관악구: "620", 서초구: "650", 강남구: "680", 송파구: "710", 강동구: "740" };
+    const okD = (x) => typeof x === "string" && x.length >= 2 && x.length <= 20 && /^[가-힣0-9·.()]+$/.test(x);
+    if (method === "GET") {
+      const g = String(url.searchParams.get("g") || ""), d = String(url.searchParams.get("d") || "");
+      if (!GUC[g] || !okD(d)) return json({ L: [] });
+      let T = [];
+      if (env.TOUR_KEY) {
+        const ck = new Request(`https://daejang.app/__cache/fest-${GUC[g]}-${today}`), cache = caches.default;
+        let hit = await cache.match(ck);
+        if (hit) T = await hit.json();
+        else {
+          try {
+            const key = String(env.TOUR_KEY).trim(), ek = /%[0-9A-Fa-f]{2}/.test(key) ? key : encodeURIComponent(key);
+            const r = await fetch(`https://apis.data.go.kr/B551011/KorService2/searchFestival2?serviceKey=${ek}&numOfRows=30&pageNo=1&MobileOS=ETC&MobileApp=daejang&_type=json&arrange=A&eventStartDate=${today}&lDongRegnCd=11&lDongSignguCd=${GUC[g]}`);
+            const j = r.ok ? await r.json().catch(() => null) : null;
+            let it = j && j.response && j.response.body && j.response.body.items && j.response.body.items.item;
+            it = Array.isArray(it) ? it : it ? [it] : [];
+            T = it.map((x) => ({ id: "t" + x.contentid, t: String(x.title || "").slice(0, 60), s: +x.eventstartdate || 0, e: +x.eventenddate || 0, pl: String(x.addr1 || "").replace(/^서울특별시\s*/, "").slice(0, 40), src: "tour" })).filter((x) => x.t && x.e >= today);
+            await cache.put(ck, new Response(JSON.stringify(T), { headers: { "cache-control": "max-age=21600" } }));
+          } catch { T = []; }
+        }
+      }
+      const { results } = await env.DB.prepare("SELECT id, d, t, s, e, pl, u, uid, st FROM dnews WHERE g = ? AND (d = ? OR d = '') AND e >= ? AND (st = 1 OR uid = ?) ORDER BY s ASC LIMIT 20").bind(g, d, today, uid || "-").all();
+      const U = results.map((x) => ({ id: x.id, t: x.t, s: x.s, e: x.e, pl: x.pl, u: x.u, src: "user", pend: x.st !== 1, mine: x.uid === uid }));
+      const L = [...U, ...T].sort((a, b) => Math.max(a.s, today) - Math.max(b.s, today) || a.e - b.e).slice(0, 20);
+      return json({ L, today }, 200, { "cache-control": "no-store" });
+    }
+    if (method === "POST") {
+      if (!uid) return json({ error: "login" }, 401);
+      let b = {}; try { b = await request.json(); } catch {}
+      const g = String(b.g || ""), d = String(b.d || ""), t = String(b.t || "").replace(/\s+/g, " ").trim().slice(0, 50), pl = String(b.pl || "").replace(/\s+/g, " ").trim().slice(0, 40), u = String(b.u || "").trim().slice(0, 300);
+      const sd = +String(b.s || "").replace(/-/g, ""), ed = +String(b.e || b.s || "").replace(/-/g, "");
+      if (!GUC[g] || !okD(d) || t.length < 2) return json({ error: "bad" }, 400);
+      if (!(sd >= 20200101 && ed >= sd && ed >= today && ed - sd < 10000)) return json({ error: "date" }, 400);
+      let host = ""; try { const uu = new URL(u); host = uu.protocol === "https:" || uu.protocol === "http:" ? uu.hostname : ""; } catch {}
+      if (!/(^|\.)go\.kr$|(^|\.)seoul\.kr$/.test(host)) return json({ error: "url" }, 400);
+      const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM dnews WHERE uid = ? AND st = 0").bind(uid).first();
+      if (n && n.n >= 3) return json({ error: "limit" }, 429);
+      await env.DB.prepare("INSERT INTO dnews (id, g, d, t, s, e, pl, u, uid, st, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)").bind(rid(8), g, d, t, sd, ed, pl, u, uid, Date.now()).run();
+      return json({ ok: 1 });
+    }
+    return json({ error: "method" }, 405);
+  }
   if (route.startsWith("chsub") || route === "admin/chsub") {
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS chsub (id TEXT PRIMARY KEY, g TEXT, d TEXT, k TEXT, n TEXT, u TEXT, uid TEXT, st INTEGER, up INTEGER, rp INTEGER, at INTEGER)").run();
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS chvote (id TEXT, uid TEXT, t TEXT, PRIMARY KEY (id, uid, t))").run();
@@ -837,8 +890,12 @@ export async function handleApi({ request, env, params, ctx }) {
       if (buf.byteLength < 1000 || buf.byteLength > 400000) return json({ error: "size" }, 413);
       const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM dph WHERE d = ? AND uid = ?").bind(d, uid).first();
       if (n && n.n >= DMAX) return json({ error: "limit" }, 429);
+      // 인물 사진 거르기 (Workers AI 물체 찾기): 사람이 크게 나오면 막고, 애매하면 올리되 운영자 확인 목록(rp=1)에 넣어요
+      // 멀리 작게 지나가는 행인은 통과 · AI가 없거나 실패하면 그냥 올리고 신고로 걸러요
+      const pc = await personCheck(env, buf);
+      if (pc === "block") return json({ error: "person" }, 422);
       const id = rid(10);
-      await env.DB.prepare("INSERT INTO dph (id, d, uid, at, cap, img, nk) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(id, d, uid, Date.now(), cap, buf, String(doc.nick || "").slice(0, 12)).run();
+      await env.DB.prepare("INSERT INTO dph (id, d, uid, at, cap, img, nk, rp) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(id, d, uid, Date.now(), cap, buf, String(doc.nick || "").slice(0, 12), pc === "review" ? 1 : 0).run();
       return json({ id });
     }
     const dwk = (t) => Math.floor((t + 9 * 36e5 - 4 * 864e5) / (7 * 864e5));
@@ -2305,4 +2362,41 @@ export async function qdNotify(env, origin, kind) {
   }
   if (Math.random() < 0.1) await env.DB.prepare("DELETE FROM push_log WHERE k LIKE 'qd|%' AND at < ?").bind(Date.now() - 7 * 864e5).run();
   return { n: (results || []).length, sent };
+}
+
+
+// JPEG 가로·세로 (SOF 마커에서 읽어요)
+function jpgSize(buf) {
+  const u = new Uint8Array(buf);
+  if (u[0] !== 0xff || u[1] !== 0xd8) return null;
+  let i = 2;
+  while (i + 9 < u.length) {
+    if (u[i] !== 0xff) { i++; continue; }
+    const m = u[i + 1];
+    if (m === 0xd8 || m === 0x01 || (m >= 0xd0 && m <= 0xd7)) { i += 2; continue; }
+    const len = (u[i + 2] << 8) | u[i + 3];
+    if ((m >= 0xc0 && m <= 0xc3) || (m >= 0xc5 && m <= 0xc7) || (m >= 0xc9 && m <= 0xcb) || (m >= 0xcd && m <= 0xcf)) return { h: (u[i + 5] << 8) | u[i + 6], w: (u[i + 7] << 8) | u[i + 8] };
+    i += 2 + len;
+  }
+  return null;
+}
+// 사람 찾기: 가장 큰 '사람' 칸이 사진의 15% 이상(확신 0.85↑)이면 막기, 6% 이상(확신 0.7↑)이면 확인 목록
+async function personCheck(env, buf) {
+  if (!env.AI) return "ok";
+  try {
+    const sz = jpgSize(buf);
+    const out = await env.AI.run("@cf/facebook/detr-resnet-50", { image: [...new Uint8Array(buf)] });
+    const L = Array.isArray(out) ? out : (out && (out.result || out.response)) || [];
+    const W = (sz && sz.w) || 1, H = (sz && sz.h) || 1;
+    let top = "ok";
+    for (const o of L) {
+      if (!o || o.label !== "person" || !o.box) continue;
+      const b = o.box, bw = Math.max(0, (b.xmax - b.xmin)), bh = Math.max(0, (b.ymax - b.ymin));
+      // 상자 좌표가 0~1 비율로 올 때도 맞춰요
+      const fr = b.xmax <= 1.01 && b.ymax <= 1.01 ? bw * bh : (bw * bh) / (W * H);
+      if (o.score >= 0.85 && fr >= 0.15) return "block";
+      if (o.score >= 0.7 && fr >= 0.06) top = "review";
+    }
+    return top;
+  } catch (e) { return "ok"; }
 }

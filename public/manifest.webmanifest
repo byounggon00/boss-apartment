@@ -1,11 +1,11 @@
 {
   "name": "대장 아파트",
   "short_name": "대장 아파트",
-  "description": "우리 동네 대장 아파트 · 공공데이터 주거 점수와 직접 다녀온 임장 기록",
+  "description": "우리 동네 대장 아파트 · 공공데이터 주거 점수와 주민이 직접 알려 준 동네 이야기",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#0d1424",
+  "background_color": "#ffffff",
   "theme_color": "#1b2a4a",
   "lang": "ko",
   "icons": [
