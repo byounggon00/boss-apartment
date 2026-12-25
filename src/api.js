@@ -262,7 +262,7 @@ export async function handleApi({ request, env, params, ctx }) {
       const seoulAll = async () => {
         if (SEO) return SEO;
         if (!env.SEOUL_KEY) return (SEO = {});
-        const ck = new Request(`https://daejang.app/__cache/seoul3-${today}`), cache = caches.default, hit = await cache.match(ck);
+        const ck = new Request(`https://daejang.app/__cache/seoul5-${today}`), cache = caches.default, hit = await cache.match(ck);
         if (hit) return (SEO = await hit.json());
         const M = {}, tday = String(today).replace(/(\d{4})(\d{2})(\d{2})/, "$1-$2-$3"), key = encodeURIComponent(String(env.SEOUL_KEY).trim());
         const ymd = (v) => +String(v || "").slice(0, 10).replace(/-/g, "") || 0, clean = (v) => String(v || "").replace(/<br\s*\/?>/gi, " ").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
@@ -280,7 +280,7 @@ export async function handleApi({ request, env, params, ctx }) {
               const days = sd ? (Date.UTC(+String(ed).slice(0, 4), +String(ed).slice(4, 6) - 1, +String(ed).slice(6, 8)) - Date.UTC(+String(sd).slice(0, 4), +String(sd).slice(4, 6) - 1, +String(sd).slice(6, 8))) / 864e5 : 0;
               if (days > 90) { Dg.long++; continue; } // 상설 전시처럼 오래 이어지는 건 '소식'이 아니라서 빼요
               let la = +x.LAT || 0, lo = +x.LOT || 0; if (la > 100) [la, lo] = [lo, la];
-              Dg.kept++; (M[gu] = M[gu] || []).push({ id: "s" + (String(x.TITLE).length * 7 + sd + ed + gu.charCodeAt(0)).toString(36) + String(x.TITLE).slice(0, 4), t: clean(x.TITLE).slice(0, 60), s: sd, e: ed, pl: clean(x.PLACE).slice(0, 40), img: String(x.MAIN_IMG || "").replace(/^http:/, "https:").slice(0, 300), mx: lo, my: la, ov: clean(x.PROGRAM || x.ETC_DESC).slice(0, 300), hp: String(x.ORG_LINK || x.HMPG_ADDR || "").trim().slice(0, 300), fee: String(x.IS_FREE || "").trim() === "무료" ? "무료" : "", cat: clean(x.CODENAME).slice(0, 12), src: "seoul" });
+              Dg.kept++; (M[gu] = M[gu] || []).push({ id: "s" + [...(gu + x.TITLE + sd)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7).toString(36), t: clean(x.TITLE).slice(0, 60), s: sd, e: ed, pl: clean(x.PLACE).slice(0, 40), img: String(x.MAIN_IMG || "").replace(/^http:/, "https:").slice(0, 300), mx: lo, my: la, ov: clean(x.PROGRAM || x.ETC_DESC).slice(0, 300), hp: String(x.ORG_LINK || x.HMPG_ADDR || "").trim().slice(0, 300), fee: String(x.IS_FREE || "").trim() === "무료" ? "무료" : "", cat: clean(x.CODENAME).slice(0, 12), tg: clean(x.USE_TRGT).slice(0, 24), tm: clean(x.PRO_TIME || x.TIME).slice(0, 24), uf: clean(x.USE_FEE).slice(0, 24), org: clean(x.ORG_NAME).slice(0, 24), src: "seoul" });
             }
             Dg.pages = (Dg.pages || 0) + 1;
             if ((b.row || []).length && (b.row || []).every((x) => ymd(x.STRTDATE) && ymd(x.STRTDATE) < old)) break;
