@@ -262,14 +262,16 @@ export async function handleApi({ request, env, params, ctx }) {
       const seoulAll = async () => {
         if (SEO) return SEO;
         if (!env.SEOUL_KEY) return (SEO = {});
-        const ck = new Request(`https://daejang.app/__cache/seoul2-${today}`), cache = caches.default, hit = await cache.match(ck);
+        const ck = new Request(`https://daejang.app/__cache/seoul3-${today}`), cache = caches.default, hit = await cache.match(ck);
         if (hit) return (SEO = await hit.json());
         const M = {}, tday = String(today).replace(/(\d{4})(\d{2})(\d{2})/, "$1-$2-$3"), key = encodeURIComponent(String(env.SEOUL_KEY).trim());
         const ymd = (v) => +String(v || "").slice(0, 10).replace(/-/g, "") || 0, clean = (v) => String(v || "").replace(/<br\s*\/?>/gi, " ").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
         let ok = false; const Dg = { tot: 0, rows: 0, gu: 0, end: 0, long: 0, kept: 0, ex: "" };
         try {
-          for (let a = 1; a <= 3001; a += 1000) {
-            const r = await fetch(`http://openapi.seoul.go.kr:8088/${key}/json/culturalEventInfo/${a}/${a + 999}/%20/%20/${tday}`);
+          // DATE 조건은 "그날 시작하는 행사"만 줘서 안 씀 → 최신순 목록을 앞에서부터 읽다가 90일보다 오래된 시작일만 남으면 멈춤
+          const old = +new Date(Date.now() + 9 * 3600e3 - 120 * 864e5).toISOString().slice(0, 10).replace(/-/g, "");
+          for (let a = 1; a <= 4001; a += 1000) {
+            const r = await fetch(`http://openapi.seoul.go.kr:8088/${key}/json/culturalEventInfo/${a}/${a + 999}/`);
             const j = await r.json().catch(() => null), b = j && j.culturalEventInfo;
             if (!b) { Dg.ex = String((j && j.RESULT && (j.RESULT.CODE + " " + j.RESULT.MESSAGE)) || "http " + r.status).slice(0, 80); break; } ok = true; Dg.tot = b.list_total_count || 0; Dg.rows += (b.row || []).length; if (!Dg.ex && b.row && b.row[0]) Dg.ex = String(b.row[0].STRTDATE || "").slice(0, 10) + "~" + String(b.row[0].END_DATE || "").slice(0, 10);
             for (const x of b.row || []) {
@@ -280,6 +282,8 @@ export async function handleApi({ request, env, params, ctx }) {
               let la = +x.LAT || 0, lo = +x.LOT || 0; if (la > 100) [la, lo] = [lo, la];
               Dg.kept++; (M[gu] = M[gu] || []).push({ id: "s" + (String(x.TITLE).length * 7 + sd + ed + gu.charCodeAt(0)).toString(36) + String(x.TITLE).slice(0, 4), t: clean(x.TITLE).slice(0, 60), s: sd, e: ed, pl: clean(x.PLACE).slice(0, 40), img: String(x.MAIN_IMG || "").replace(/^http:/, "https:").slice(0, 300), mx: lo, my: la, ov: clean(x.PROGRAM || x.ETC_DESC).slice(0, 300), hp: String(x.ORG_LINK || x.HMPG_ADDR || "").trim().slice(0, 300), fee: String(x.IS_FREE || "").trim() === "무료" ? "무료" : "", cat: clean(x.CODENAME).slice(0, 12), src: "seoul" });
             }
+            Dg.pages = (Dg.pages || 0) + 1;
+            if ((b.row || []).length && (b.row || []).every((x) => ymd(x.STRTDATE) && ymd(x.STRTDATE) < old)) break;
             if (!(b.list_total_count > a + 999)) break;
           }
         } catch {}
