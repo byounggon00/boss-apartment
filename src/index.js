@@ -118,10 +118,16 @@ export default {
         .on('meta[property="og:url"]', set(url.href))
         .transform(new Response(page.body, { status: 200, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } }));
     }
-    // /q : '30초 맞춤 대장 찾기' 초대 링크 (해시 주소는 카톡이 예전 미리보기를 오래 붙잡고 있어서 경로로 보내요)
+    // /q : 이상형 월드컵(맞춤 대장 첫 화면) 초대 링크 (해시 주소는 카톡이 예전 미리보기를 오래 붙잡고 있어서 경로로 보내요)
     if (/^\/q\/?$/.test(url.pathname)) {
       const page = await env.ASSETS.fetch(new Request(url.origin + "/", request));
-      const title = "나한테 맞는 대장 아파트는?", desc = "집값 말고 살기 좋은 순서로 · 5가지 고르면 30초 만에 Top 3", img = `${url.origin}/og-q.png?v=20261224b`;
+      // 이상형 월드컵 결과 공유: ?w=단지id&t=취향 → 미리보기에 단지 이름·취향 (단지 id는 목록에 있는 것만, 취향은 정해진 6+1개만)
+      const TN = { new: "신축파", big: "대단지파", stn: "역세권파", sch: "학세권파", val: "가성비파", com: "직주근접파", bal: "균형파" };
+      const w = url.searchParams.get("w") || "", tk = url.searchParams.get("t") || "";
+      const nm = /^[A-Za-z0-9_-]{2,20}$/.test(w) ? (await names(env))[w] : "";
+      const img = `${url.origin}/og-wc.png?v=20261226`;
+      const title = nm ? `내 이상형 아파트는 ${nm}` : "살고 싶은 아파트, 16강으로 찾기";
+      const desc = nm ? `${TN[tk] ? "나는 " + TN[tk] + " · " : ""}너도 16강으로 찾아봐` : "3가지만 고르면 바로 시작 · 1분이면 내 이상형 아파트";
       const set = (v) => ({ element: (e) => e.setAttribute("content", v) });
       return new HTMLRewriter()
         .on("title", { element: (e) => e.setInnerContent(title) })

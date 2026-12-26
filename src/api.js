@@ -81,9 +81,12 @@ export async function opsStats(env) {
   const now = Date.now(), today = kday(now), t0 = kstart(today), d7 = kday(now - 6 * 864e5), w0 = kstart(d7), y0 = t0 - 864e5;
   const one = async (q, ...b) => { try { const r = await env.DB.prepare(q).bind(...b).first(); return r ? (r.n || 0) : 0; } catch { return 0; } };
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS visits (day TEXT, vid TEXT, at INTEGER, PRIMARY KEY (day, vid))").run();
-  const { results: vd } = await env.DB.prepare("SELECT day, COUNT(*) AS n FROM visits WHERE day >= ? GROUP BY day ORDER BY day").bind(d7).all();
+  // 운영자 기기는 방문·참여 숫자에서 빼요 (운영자 모드로 한 번 연 기기가 자동 등록)
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS exvid (vid TEXT PRIMARY KEY, at INTEGER)").run();
+  const EX = "vid NOT IN (SELECT vid FROM exvid)", exn = await one("SELECT COUNT(*) AS n FROM exvid");
+  const { results: vd } = await env.DB.prepare(`SELECT day, COUNT(*) AS n FROM visits WHERE day >= ? AND ${EX} GROUP BY day ORDER BY day`).bind(d7).all();
   const days = []; for (let i = 6; i >= 0; i--) { const d = kday(now - i * 864e5), r = (vd || []).find((x) => x.day === d); days.push([d.slice(5), r ? r.n : 0]); }
-  const vis = { today: days[6][1], yday: days[5][1], week: await one("SELECT COUNT(DISTINCT vid) AS n FROM visits WHERE day >= ?", d7), days };
+  const vis = { today: days[6][1], yday: days[5][1], week: await one(`SELECT COUNT(DISTINCT vid) AS n FROM visits WHERE day >= ? AND ${EX}`, d7), days };
   const NG = "provider != 'guest'";
   const users = { today: await one(`SELECT COUNT(*) AS n FROM users WHERE ${NG} AND created >= ?`, t0), week: await one(`SELECT COUNT(*) AS n FROM users WHERE ${NG} AND created >= ?`, w0), all: await one(`SELECT COUNT(*) AS n FROM users WHERE ${NG}`), guest: await one("SELECT COUNT(*) AS n FROM users WHERE provider = 'guest'") };
   const votes = { today: (await one("SELECT COUNT(*) AS n FROM dv WHERE at >= ?", t0)) + (await one("SELECT COUNT(*) AS n FROM tap WHERE at >= ?", t0)), week: (await one("SELECT COUNT(*) AS n FROM dv WHERE at >= ?", w0)) + (await one("SELECT COUNT(*) AS n FROM tap WHERE at >= ?", w0)) };
@@ -108,13 +111,19 @@ export async function opsStats(env) {
     ulist = (results || []).map((r) => { let nick = ""; try { const d = r.data && JSON.parse(r.data); nick = (d && d.nick) || ""; } catch {} return { uid: r.uid, p: r.provider, at: r.created, nick: String(nick).slice(0, 20) }; });
   } catch {}
   // 참여: 대장전(기기 수·판 수) · 공유 · 알림 켠 회원 · 주민 사진 확인 대기
-  const qv = async (e, d0) => { try { const r = await env.DB.prepare("SELECT COUNT(DISTINCT vid) u, COALESCE(SUM(n),0) n FROM qev WHERE e = ? AND day >= ?").bind(e, d0).first(); return [r ? r.u || 0 : 0, r ? r.n || 0 : 0]; } catch { return [0, 0]; } };
+  const qv = async (e, d0) => { try { const r = await env.DB.prepare(`SELECT COUNT(DISTINCT vid) u, COALESCE(SUM(n),0) n FROM qev WHERE e = ? AND day >= ? AND ${EX}`).bind(e, d0).first(); return [r ? r.u || 0 : 0, r ? r.n || 0 : 0]; } catch { return [0, 0]; } };
   const eng = { start: [await qv("qdstart", today), await qv("qdstart", d7)], done: [await qv("d5done", today), await qv("d5done", d7)], share: [await qv("share", today), await qv("share", d7)],
-    back: await one("SELECT COUNT(*) AS n FROM (SELECT vid FROM qev WHERE e = 'd5done' AND day >= ? GROUP BY vid HAVING COUNT(DISTINCT day) >= 2)", d7),
+    back: await one(`SELECT COUNT(*) AS n FROM (SELECT vid FROM qev WHERE e = 'd5done' AND day >= ? AND ${EX} GROUP BY vid HAVING COUNT(DISTINCT day) >= 2)`, d7),
     push: await one("SELECT COUNT(DISTINCT uid) AS n FROM push_sub"), pushWk: await one("SELECT COUNT(DISTINCT uid) AS n FROM push_sub WHERE at >= ?", w0),
     qdn: await one('SELECT COUNT(*) AS n FROM qdn WHERE "on" = 1') };
+  // 이상형 월드컵: 시작·완주(사람·판) · 여러 판 한 사람 · 이어서 하기 · 공유와 공유로 온 사람 · 취향 비율 · 우승 단지 Top 10 (운영자만)
+  const wq = async (e) => [await qv(e, today), await qv(e, d7)];
+  const wc = { start: await wq("wcstart"), done: await wq("wcdone"), resume: await wq("wcresume"), share: await wq("wcshare"), inn: await wq("wcin"), indone: await wq("wcindone"),
+    multi: await one(`SELECT COUNT(*) AS n FROM (SELECT vid FROM qev WHERE e = 'wcdone' AND day >= ? AND ${EX} GROUP BY vid HAVING SUM(n) >= 2)`, d7), tastes: [], wins: [] };
+  try { const { results } = await env.DB.prepare(`SELECT substr(e, 4) k, COUNT(DISTINCT vid) u FROM qev WHERE substr(e, 1, 3) = 'wt_' AND day >= ? AND ${EX} GROUP BY e ORDER BY u DESC`).bind(d7).all(); wc.tastes = (results || []).map((r) => [r.k, r.u]); } catch {}
+  try { const { results } = await env.DB.prepare(`SELECT id, COUNT(DISTINCT vid) u FROM wcwin WHERE day >= ? AND ${EX} GROUP BY id ORDER BY u DESC LIMIT 10`).bind(d7).all(); wc.wins = (results || []).map((r) => [r.id, r.u]); } catch {}
   const phWait = await one("SELECT COUNT(*) AS n FROM dph WHERE (src IS NULL OR src = '') AND COALESCE(ok, 0) >= 0 AND rp >= 1");
-  return { at: now, today, vis, users, votes, posts: C, proWait, ulist, eng, phWait };
+  return { at: now, today, vis, users, votes, posts: C, proWait, ulist, eng, wc, phWait, exn };
 }
 // 매일 저녁 9시 요약 (하루 한 번)
 export async function dailyOps(env) {
@@ -984,7 +993,9 @@ export async function handleApi({ request, env, params, ctx }) {
       const d = url.searchParams.get("d") || "", cap = String(url.searchParams.get("cap") || "").replace(/\s+/g, " ").trim().slice(0, 30);
       if (!okD(d)) return json({ error: "d" }, 400);
       const doc = await docOf(env, uid), cid = url.searchParams.get("cid") || "";
-      const res = (doc.dhome && doc.dhome.dong === d) || (doc.home && cid && doc.home.cid === cid);
+      // 운영자 계정은 모든 동네에 장수 제한 없이 올려요 (인물 사진 거르기는 똑같이)
+      const adm = await isAdmin(env, request);
+      const res = adm || (doc.dhome && doc.dhome.dong === d) || (doc.home && cid && doc.home.cid === cid);
       if (!res) return json({ error: "resident" }, 403);
       if ((request.headers.get("content-type") || "").split(";")[0] !== "image/jpeg") return json({ error: "type" }, 415);
       const buf = await request.arrayBuffer();
@@ -992,9 +1003,9 @@ export async function handleApi({ request, env, params, ctx }) {
       // 하루 3장까지 (한국 시간 자정에 다시 열려요) · 한 동네에 한 사람이 보이는 사진은 30장까지
       const day0 = Math.floor((Date.now() + 9 * 3600e3) / 864e5) * 864e5 - 9 * 3600e3;
       const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM dph WHERE d = ? AND uid = ? AND at >= ?").bind(d, uid, day0).first();
-      if (n && n.n >= DMAX) return json({ error: "limit" }, 429);
+      if (!adm && n && n.n >= DMAX) return json({ error: "limit" }, 429);
       const nt = await env.DB.prepare("SELECT COUNT(*) AS n FROM dph WHERE d = ? AND uid = ? AND hid = 0").bind(d, uid).first();
-      if (nt && nt.n >= 30) return json({ error: "total" }, 409);
+      if (!adm && nt && nt.n >= 30) return json({ error: "total" }, 409);
       // 인물 사진 거르기 (Workers AI 물체 찾기): 사람이 크게 나오면 막고, 애매하면 올리되 운영자 확인 목록(rp=1)에 넣어요
       // 멀리 작게 지나가는 행인은 통과 · AI가 없거나 실패하면 그냥 올리고 신고로 걸러요
       const pc = await personCheck(env, buf);
@@ -1900,17 +1911,24 @@ export async function handleApi({ request, env, params, ctx }) {
       let b = {}; try { b = await request.json(); } catch {}
       const vid = String(b.vid || ""), E = b.E && typeof b.E === "object" ? b.E : {};
       if (!/^[a-z0-9]{8,24}$/.test(vid)) return json({ ok: 0 }, 400);
-      const OK = ["open", "q", "ok", "d5", "d5done", "share", "team", "map", "h2h", "more", "lrn", "learnopen", "trp", "qkprev", "goalset", "qdstart", "qdgo", "qdtk", "qdtkd", "qdbonus", "qdpr", "qdwarm", "nq", "vs", "vssend", "vsjoin", "vsmore", "vspopgo", "vspopdong", "helpask", "helpin", "helpre"];
+      const OK = ["open", "q", "ok", "d5", "d5done", "share", "team", "map", "h2h", "more", "lrn", "learnopen", "trp", "qkprev", "goalset", "qdstart", "qdgo", "qdtk", "qdtkd", "qdbonus", "qdpr", "qdwarm", "nq", "vs", "vssend", "vsjoin", "vsmore", "vspopgo", "vspopdong", "helpask", "helpin", "helpre", "wcstart", "wcdone", "wcresume", "wcshare", "wcin", "wcindone"];
       const st = [];
-      for (const [e, v] of Object.entries(E)) { const n = Math.min(500, Math.floor(+v || 0)); if ((OK.includes(e) || /^lu_[a-z]{2}$/.test(e)) && n > 0) st.push(env.DB.prepare("INSERT INTO qev (day, e, vid, n) VALUES (?, ?, ?, ?) ON CONFLICT (day, e, vid) DO UPDATE SET n = MIN(5000, n + excluded.n)").bind(day, e, vid, n)); }
-      if (st.length) await env.DB.batch(st.slice(0, 10));
+      for (const [e, v] of Object.entries(E)) { const n = Math.min(500, Math.floor(+v || 0)); if ((OK.includes(e) || /^lu_[a-z]{2}$/.test(e) || /^wt_(new|big|stn|sch|val|com|bal)$/.test(e)) && n > 0) st.push(env.DB.prepare("INSERT INTO qev (day, e, vid, n) VALUES (?, ?, ?, ?) ON CONFLICT (day, e, vid) DO UPDATE SET n = MIN(5000, n + excluded.n)").bind(day, e, vid, n)); }
+      // 이상형 월드컵 우승 단지: 운영자 화면 집계용 (공개 순위·맞대결 집계에는 쓰지 않아요)
+      const w = String(b.w || "");
+      if (E.wcdone && /^[A-Za-z0-9_-]{2,20}$/.test(w)) {
+        await env.DB.prepare("CREATE TABLE IF NOT EXISTS wcwin (day TEXT, id TEXT, vid TEXT, n INTEGER, PRIMARY KEY (day, id, vid))").run();
+        st.push(env.DB.prepare("INSERT INTO wcwin (day, id, vid, n) VALUES (?, ?, ?, 1) ON CONFLICT (day, id, vid) DO UPDATE SET n = MIN(500, n + 1)").bind(day, w, vid));
+      }
+      if (st.length) await env.DB.batch(st.slice(0, 12));
       return json({ ok: 1 });
     }
     if (method === "GET") {
       if (!(await isAdmin(env, request))) return json({ error: "admin" }, 403);
+      await env.DB.prepare("CREATE TABLE IF NOT EXISTS exvid (vid TEXT PRIMARY KEY, at INTEGER)").run();
       const days = Math.min(60, Math.max(1, +url.searchParams.get("d") || 14));
       const since = new Date(Date.now() + 9 * 36e5 - days * 864e5).toISOString().slice(0, 10);
-      const { results } = await env.DB.prepare("SELECT day, e, COUNT(*) u, SUM(n) n FROM qev WHERE day >= ? GROUP BY day, e ORDER BY day DESC").bind(since).all();
+      const { results } = await env.DB.prepare("SELECT day, e, COUNT(*) u, SUM(n) n FROM qev WHERE day >= ? AND vid NOT IN (SELECT vid FROM exvid) GROUP BY day, e ORDER BY day DESC").bind(since).all();
       // 다음 날 재방문: 어제 퀴즈를 연 기기 중 오늘도 연 비율
       const { results: R2 } = await env.DB.prepare("SELECT a.day, COUNT(*) u, SUM(CASE WHEN b.vid IS NOT NULL THEN 1 ELSE 0 END) back FROM qev a LEFT JOIN qev b ON b.vid = a.vid AND b.e = 'open' AND b.day = date(a.day, '+1 day') WHERE a.e = 'open' AND a.day >= ? GROUP BY a.day ORDER BY a.day DESC").bind(since).all();
       return json({ L: results || [], D1: R2 || [] });
@@ -2292,6 +2310,16 @@ export async function handleApi({ request, env, params, ctx }) {
     if (!/^[A-Za-z0-9_-]{1,24}$/.test(r) || !/^[a-z0-9]{4,16}$/.test(a) || !["visit", "quick", "vote", "login", "play", "home"].includes(ev)) return json({ error: "bad" }, 400);
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS refev (r TEXT, ev TEXT, aid TEXT, at INTEGER, PRIMARY KEY (r, ev, aid))").run();
     await env.DB.prepare("INSERT OR IGNORE INTO refev (r, ev, aid, at) VALUES (?, ?, ?, ?)").bind(r, ev, a, Date.now()).run();
+    return json({ ok: 1 });
+  }
+  // 운영자 기기 등록: 이 기기의 방문·참여는 운영 현황 숫자에서 빠져요 (운영자만)
+  if (route === "exme" && method === "POST") {
+    if (!(await isAdmin(env, request))) return json({ error: "admin only" }, 403);
+    let b = {}; try { b = await request.json(); } catch {}
+    const vid = String(b.vid || "");
+    if (!/^[a-z0-9]{8,24}$/.test(vid)) return json({ ok: 0 }, 400);
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS exvid (vid TEXT PRIMARY KEY, at INTEGER)").run();
+    await env.DB.prepare("INSERT OR IGNORE INTO exvid (vid, at) VALUES (?, ?)").bind(vid, Date.now()).run();
     return json({ ok: 1 });
   }
   if (route === "admin/refs" && method === "GET") {
