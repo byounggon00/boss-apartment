@@ -752,6 +752,13 @@ h1,h2{text-wrap:balance}
 .mypan{margin-top:10px;padding:14px 16px;border-radius:16px;background:var(--panel);--line:color-mix(in srgb,var(--ink) 9%,transparent)}.mypan>.mycells:first-child{margin-top:0}.mypan>.myact:first-child{margin-top:0;padding-top:0;border-top:0}.mypan>.myact:last-child{padding-bottom:0}
 .mycells{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:14px}.mycells>button{min-width:0;display:flex;flex-direction:column;align-items:flex-start;padding:0 12px;border:0;border-left:1px solid var(--line);background:none;color:inherit;text-align:left}.mycells>button:first-child{padding-left:0;border-left:0}.mycells b{display:block;margin-top:4px;max-width:100%;font-size:18px;line-height:1.25;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.mycells .xs{display:block;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.mycells b+.xs{margin-top:2px}
 .myact{display:flex;align-items:center;gap:10px;width:100%;margin-top:14px;padding:12px 0 0;border:0;border-top:1px solid var(--line);background:none;color:var(--ink);text-align:left;font-size:15px;font-weight:700}.myact+.myact{margin-top:0}.gh+.myact{margin-top:6px;border-top:0;padding-top:6px}.myact>svg{flex:none;color:var(--ink2)}.myact>span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.myact>em{flex:none;font-style:normal;font-size:14px;font-weight:800;color:var(--nv)}.myact>i{flex:none;font-style:normal;color:var(--mute)}
+/* MY 패널: 할 일 줄은 한 톤 밝은 띠로 (패널 아래쪽에 붙여 박스 안 박스 없이) */
+.mypan>.myact{margin:0 -16px;width:calc(100% + 32px);padding:13px 16px;border-top:0;background:color-mix(in srgb,var(--card) 65%,var(--panel))}
+.mypan>.mycells+.myact{margin-top:14px}
+.mypan>.myact+.myact{border-top:1px solid var(--line)}
+.mypan>.myact:first-child{margin-top:-14px;padding-top:13px;border-radius:16px 16px 0 0}
+.mypan>.myact:last-child{margin-bottom:-14px;padding-bottom:13px;border-radius:0 0 16px 16px}
+.mypan>.myact:first-child:last-child{border-radius:16px}
 .qdpkb{border:1px solid rgba(255,255,255,.28);background:none;color:#fff}.qdlt .qdpkb{border-color:var(--line2);background:var(--card);color:var(--ink)}
 .qdstm svg{display:block;width:100%!important;height:100%!important;aspect-ratio:auto!important}
 .qdlt [style*="background:rgba(255,255,255,.06)"],.qdlt [style*="background:rgba(255,255,255,.07)"]{background:var(--panel)!important}
@@ -2938,11 +2945,11 @@ const WCI={new:'<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6.3 6.3l2.4 2.4M15.3 15.
 const wcCol=k=>({sch:"var(--cs)",stn:"var(--ct)",com:"var(--ct)",big:"var(--cd)",new:"var(--cd)"})[k]||"var(--nv)";
 const wcMedal=(k,z)=>`<span class="wcmd" style="width:${z}px;height:${z}px;--mc:${wcCol(k)}"><svg viewBox="0 0 24 24" width="${Math.round(z*.48)}" height="${Math.round(z*.48)}" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${WCI[k]||WCI.bal}</svg></span>`;
 const wcPx=id=>{const W=S.wc,v=W&&W.A[id];return v?eokS(v):""};
-// 대결 비교: 맞대결과 같은 표 (가격 한 줄 + 학군·교통·단지)
+// 대결 비교: 맞대결과 같은 표 (단지 → 교통 → 학군 → 가격은 맨 아래 · 집값 말고 살기 좋은 순서가 먼저)
 function wcCmp(A,B){const o=S.wc.o||{},pa=wcPx(A.id),pb=wcPx(B.id),va=S.wc.A[A.id]||0,vb=S.wc.A[B.id]||0;
-  const v=(t,on,R)=>`<b class="num" style="min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:${R?"right":"left"};font-size:14.5px;font-weight:${on?800:600};color:${on?"var(--ink)":"var(--ink2)"}">${t||"–"}</b>`;
-  const lo=va&&vb&&va!==vb?(va<vb?1:2):0;
-  return `<div style="margin-top:10px;padding-top:8px;border-top:1px solid var(--line)"><div style="display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:8px;align-items:baseline;padding:4px 2px 8px">${v(pa,lo===1)}<span class="xs" style="font-weight:700">${o.rent?"전세":"가격"}</span>${v(pb,lo===2,1)}</div>${h2h(A,B,1,1)}</div>`}
+  const v=(t,on,R)=>`<b class="num" style="min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:${R?"right":"left"};font-size:14.5px;font-weight:700;color:var(--ink)">${t||"–"}</b>`;
+  const lo=0;
+  return `<div style="margin-top:10px;padding-top:4px;border-top:1px solid var(--line)">${h2h(A,B,1,1)}<div style="display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:8px;align-items:baseline;margin-top:4px;padding:10px 2px 2px;border-top:1px solid var(--line)">${v(pa,lo===1)}<span class="xs" style="font-weight:700">${o.rent?"전세":"가격"}</span>${v(pb,lo===2,1)}</div></div>`}
 function vWc(){const W=S.wc;
   const hd=(t,r)=>`<div class="top"><button class="back" data-back aria-label="뒤로">${ic("back",18)}</button><div class="brand">${t}</div>${r||""}</div>`;
   // 따로 시작 화면 없이: 맞춤 대장 조건으로 바로 대진이 열려요 (뒤로 가기 등으로 대진 없이 왔으면 다시 열어요)
@@ -3217,14 +3224,14 @@ function h2h(a,b,cp,fix){const H=["광화문","강남","여의도"],cmin=c=>{con
     ["var(--ct)","역",c=>c.st?[`${esc(String(c.st).replace(/\(.*?\)/,"").replace(/역$/,""))} ${c.stMin}분`,c.stMin]:null,-1],
     ["var(--ct)","출근",c=>{const m=comPick(c);return m?[`${m[0]} ${m[1]}분`,m[1]]:null},-1]];
   // 순서 규칙: ① 질문이 묻는 축(출퇴근→교통 · 아이→학군 · 이사→단지) ② 제목 태그에 나온 축 ③ 나머지는 단지→학군→교통 · 교통 안에서는 출근이 역보다 먼저
-  if(fix){const rk={"var(--cs)":0,"var(--ct)":1,"var(--cd)":2},sb=x=>x[1]==="출근"?0:1;R0.sort((x,y)=>rk[x[0]]-rk[y[0]]||sb(x)-sb(y))}
+  if(fix){const rk={"var(--cd)":0,"var(--ct)":1,"var(--cs)":2},sb=x=>x[1]==="출근"?0:1;R0.sort((x,y)=>rk[x[0]]-rk[y[0]]||sb(x)-sb(y))}
   else{const AX={"새 아파트":"var(--cd)","대단지":"var(--cd)","역세권":"var(--ct)","직주근접":"var(--ct)","초품아":"var(--cs)","학원가":"var(--cs)"},tt=ddTitle(a,b)||"",O=[];for(const w of tt.split(", ")){const k=Object.keys(AX).find(x=>w.startsWith(x));if(k&&!O.includes(AX[k]))O.push(AX[k])}
    // 질문이 묻는 축을 맨 위로 (출퇴근→교통 · 아이→학군 · 오래 살기→단지)
    let q="";try{q=ddQuestion(a,b)||""}catch(e){}const q0=/출퇴근/.test(q)?"var(--ct)":/아이/.test(q)?"var(--cs)":/이사 간다면/.test(q)?"var(--cd)":null;if(q0)O.splice(0,O.length,q0,...O.filter(x=>x!==q0));
    if(O.length){const rk=c=>{const i=O.indexOf(c);return i<0?({"var(--cd)":5,"var(--cs)":6,"var(--ct)":7}[c]||9):i};{const sb=x=>x[1]==="출근"?0:1;R0.sort((x,y)=>rk(x[0])-rk(y[0])||sb(x)-sb(y))}}}
   const R1=R0.filter(([,,f])=>f(a)||f(b)),RR=R1;
-  const rows=RR.map(([col,l,f,dir],i)=>{const R0=RR;const A=f(a),B=f(b);if(!A&&!B)return "";const w=A&&B&&A[1]!==B[1]?((A[1]-B[1])*dir>0?1:2):0;
-    const v=(X,on)=>{const m=X&&String(X[0]).match(/^(.*\S) (\d+분)$/);return m?`<span class="num" style="display:flex;min-width:0;gap:4px;white-space:nowrap;font-size:${cp?13.5:14.5}px;font-weight:${on?800:600};color:${on?"var(--ink)":"var(--ink2)"}"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis">${m[1]}</span><span style="flex:none">${m[2]}</span></span>`:`<span class="num" style="min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:${cp?13.5:14.5}px;font-weight:${on?800:600};color:${on?"var(--ink)":"var(--ink2)"}">${X?X[0]:"–"}</span>`};
+  const rows=RR.map(([col,l,f,dir],i)=>{const R0=RR;const A=f(a),B=f(b);if(!A&&!B)return "";const w=0;// 더 나은 쪽 굵게 표시는 안 해요 (어색하고 선택을 끌어요)
+    const v=(X,on)=>{const m=X&&String(X[0]).match(/^(.*\S) (\d+분)$/);return m?`<span class="num" style="display:flex;min-width:0;gap:4px;white-space:nowrap;font-size:${cp?13.5:14.5}px;font-weight:700;color:var(--ink)"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis">${m[1]}</span><span style="flex:none">${m[2]}</span></span>`:`<span class="num" style="min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:${cp?13.5:14.5}px;font-weight:700;color:var(--ink)">${X?X[0]:"–"}</span>`};
     const g0=!i||RR[i-1][0]!==col,g1=i===RR.length-1||RR[i+1][0]!==col;return `${g0?`<div style="${i?"margin-top:4px;padding-top:4px;border-top:1px solid var(--line);":""}padding-left:2px;padding-right:2px">`:""}<div style="display:grid;grid-template-columns:minmax(0,1fr) 62px minmax(0,1fr);align-items:center;min-height:${cp?32:35}px">${v(A,w===1)}<span style="display:flex;align-items:center;justify-content:center;gap:5px;font-size:13.5px;font-weight:700;color:var(--mute)">${l}</span><span style="display:flex;justify-content:flex-end;min-width:0">${v(B,w===2)}</span></div>${g1?"</div>":""}`}).join("");
   return `<div style="margin-top:8px">${rows}</div>`}
 function specList(c,o){const A=specRows(c),B=o?specRows(o):null;
