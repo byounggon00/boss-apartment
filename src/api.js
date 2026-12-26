@@ -73,6 +73,10 @@ export async function adminPush(env, msg, key) {
   } catch { return 0; }
 }
 // 운영 현황 숫자 (운영자 화면·저녁 요약 알림에 같이 써요)
+// 작은 사진(미리보기): 목록·사진첩 칸에는 640px짜리를 보내요 · 없으면 원본으로 대신해요
+export const fnv = (t) => { let h = 0x811c9dc5; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(16).padStart(8, "0"); };
+async function thumbGet(env, k) { try { await env.DB.prepare("CREATE TABLE IF NOT EXISTS thumb (k TEXT PRIMARY KEY, img BLOB, at INTEGER)").run(); const r = await env.DB.prepare("SELECT img FROM thumb WHERE k = ?").bind(k).first(); return r && r.img ? new Uint8Array(r.img) : null; } catch { return null; } }
+const jpg = (b, cc) => new Response(b, { headers: { "content-type": "image/jpeg", "cache-control": cc } });
 export async function opsStats(env) {
   const now = Date.now(), today = kday(now), t0 = kstart(today), d7 = kday(now - 6 * 864e5), w0 = kstart(d7), y0 = t0 - 864e5;
   const one = async (q, ...b) => { try { const r = await env.DB.prepare(q).bind(...b).first(); return r ? (r.n || 0) : 0; } catch { return 0; } };
@@ -103,7 +107,14 @@ export async function opsStats(env) {
     const { results } = await env.DB.prepare("SELECT u.uid, u.provider, u.created, r.data FROM users u LEFT JOIN ratings r ON r.uid = u.uid ORDER BY u.created DESC LIMIT 30").all();
     ulist = (results || []).map((r) => { let nick = ""; try { const d = r.data && JSON.parse(r.data); nick = (d && d.nick) || ""; } catch {} return { uid: r.uid, p: r.provider, at: r.created, nick: String(nick).slice(0, 20) }; });
   } catch {}
-  return { at: now, today, vis, users, votes, posts: C, proWait, ulist };
+  // 참여: 대장전(기기 수·판 수) · 공유 · 알림 켠 회원 · 주민 사진 확인 대기
+  const qv = async (e, d0) => { try { const r = await env.DB.prepare("SELECT COUNT(DISTINCT vid) u, COALESCE(SUM(n),0) n FROM qev WHERE e = ? AND day >= ?").bind(e, d0).first(); return [r ? r.u || 0 : 0, r ? r.n || 0 : 0]; } catch { return [0, 0]; } };
+  const eng = { start: [await qv("qdstart", today), await qv("qdstart", d7)], done: [await qv("d5done", today), await qv("d5done", d7)], share: [await qv("share", today), await qv("share", d7)],
+    back: await one("SELECT COUNT(*) AS n FROM (SELECT vid FROM qev WHERE e = 'd5done' AND day >= ? GROUP BY vid HAVING COUNT(DISTINCT day) >= 2)", d7),
+    push: await one("SELECT COUNT(DISTINCT uid) AS n FROM push_sub"), pushWk: await one("SELECT COUNT(DISTINCT uid) AS n FROM push_sub WHERE at >= ?", w0),
+    qdn: await one('SELECT COUNT(*) AS n FROM qdn WHERE "on" = 1') };
+  const phWait = await one("SELECT COUNT(*) AS n FROM dph WHERE (src IS NULL OR src = '') AND COALESCE(ok, 0) >= 0 AND rp >= 1");
+  return { at: now, today, vis, users, votes, posts: C, proWait, ulist, eng, phWait };
 }
 // 매일 저녁 9시 요약 (하루 한 번)
 export async function dailyOps(env) {
@@ -920,6 +931,8 @@ export async function handleApi({ request, env, params, ctx }) {
     try { await env.DB.prepare("ALTER TABLE dph ADD COLUMN src TEXT").run(); } catch {}
     // 올린 사람 닉네임(화면에 'OO님 사진') · 사진 본 사람 수(큰 화면으로 연 사람만, 주마다 한 사람 한 번)
     try { await env.DB.prepare("ALTER TABLE dph ADD COLUMN nk TEXT").run(); } catch {}
+    // 운영자 확인: 1 괜찮음 · -1 숨김 (확인 목록에서 빠져요)
+    try { await env.DB.prepare("ALTER TABLE dph ADD COLUMN ok INTEGER DEFAULT 0").run(); } catch {}
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS dphv (id TEXT, vid TEXT, wk INTEGER, PRIMARY KEY (id, vid, wk))").run();
     // 좋아요: 로그인한 사람만 · 사진마다 한 사람 한 번 (댓글은 없어요)
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS dphl (id TEXT, uid TEXT, at INTEGER, PRIMARY KEY (id, uid))").run();
@@ -1073,17 +1086,81 @@ export async function handleApi({ request, env, params, ctx }) {
       if (r.meta && r.meta.changes) await env.DB.prepare("UPDATE dph SET rp = rp + 1, hid = CASE WHEN rp + 1 >= 3 THEN 1 ELSE hid END WHERE id = ?").bind(id).run();
       return json({ ok: 1 });
     }
+    // 미리보기 올리기: 자기 사진(d-아이디)은 올린 사람이 · 서울 풍경(s1-·s2-)과 나머지는 운영자만
+    if (route === "dph/thumb" && method === "POST") {
+      const k = String(url.searchParams.get("k") || "");
+      if (!/^(d-[a-f0-9]{20}|s[12]-[a-f0-9]{8})$/.test(k)) return json({ error: "k" }, 400);
+      const adm = await isAdmin(env, request);
+      if (!adm) { if (!uid || !k.startsWith("d-")) return json({ error: "admin" }, 403); const o = await env.DB.prepare("SELECT uid FROM dph WHERE id = ?").bind(k.slice(2)).first(); if (!o || o.uid !== uid) return json({ error: "owner" }, 403); }
+      if ((request.headers.get("content-type") || "").split(";")[0] !== "image/jpeg") return json({ error: "type" }, 415);
+      const buf = await request.arrayBuffer();
+      if (buf.byteLength < 500 || buf.byteLength > 300000) return json({ error: "size" }, 413);
+      await env.DB.prepare("CREATE TABLE IF NOT EXISTS thumb (k TEXT PRIMARY KEY, img BLOB, at INTEGER)").run();
+      await env.DB.prepare("INSERT INTO thumb (k, img, at) VALUES (?, ?, ?) ON CONFLICT (k) DO UPDATE SET img = excluded.img, at = excluded.at").bind(k, buf, Date.now()).run();
+      return json({ ok: 1 });
+    }
+    // 미리보기가 아직 없는 사진 (운영자 · 한꺼번에 만들기용)
+    if (route === "dph/thumb" && method === "GET") {
+      if (!(await isAdmin(env, request))) return json({ error: "admin" }, 403);
+      await env.DB.prepare("CREATE TABLE IF NOT EXISTS thumb (k TEXT PRIMARY KEY, img BLOB, at INTEGER)").run();
+      const { results: D } = await env.DB.prepare("SELECT id FROM dph WHERE hid = 0 AND ('d-' || id) NOT IN (SELECT k FROM thumb) ORDER BY at DESC LIMIT 500").all();
+      const { results: K } = await env.DB.prepare("SELECT k FROM thumb WHERE k LIKE 's%'").all();
+      return json({ d: (D || []).map((r) => r.id), s: (K || []).map((r) => r.k) }, 200, { "cache-control": "no-store" });
+    }
+    // 주민 사진 확인 목록 (운영자): AI가 애매하다고 본 사진 · 신고된 사진 · 신고로 자동 숨김된 사진
+    if (route === "dph/review") {
+      if (!(await isAdmin(env, request))) return json({ error: "admin" }, 403);
+      if (method === "GET") {
+        const { results } = await env.DB.prepare("SELECT id, d, nk, cap, rp, hid, at, (SELECT COUNT(*) FROM dphr r WHERE r.id = dph.id) AS nr FROM dph WHERE (src IS NULL OR src = '') AND COALESCE(ok, 0) >= 0 AND rp >= 1 ORDER BY hid DESC, at DESC LIMIT 120").all();
+        return json({ L: results || [] }, 200, { "cache-control": "no-store" });
+      }
+      if (method === "POST") {
+        let b = {}; try { b = await request.json(); } catch {}
+        const pid = String(b.id || ""), a = String(b.a || "");
+        if (!/^[a-f0-9]{20}$/.test(pid)) return json({ error: "id" }, 400);
+        const ck = new Request(`https://daejang.app/__cache/dph-${pid}`);
+        const ct = new Request(`https://daejang.app/__cache/dth-${pid}`);
+        if (a === "hide") { await env.DB.prepare("UPDATE dph SET ok = -1, hid = 1 WHERE id = ?").bind(pid).run(); try { await caches.default.delete(ck); await caches.default.delete(ct); } catch {} }
+        else if (a === "del") { await env.DB.prepare("DELETE FROM dph WHERE id = ?").bind(pid).run(); try { await env.DB.prepare("DELETE FROM thumb WHERE k = ?").bind("d-" + pid).run(); } catch {} try { await caches.default.delete(ck); await caches.default.delete(ct); } catch {} }
+        else if (a === "ok") await env.DB.prepare("UPDATE dph SET ok = 1, rp = 0, hid = 0 WHERE id = ?").bind(pid).run();
+        else return json({ error: "a" }, 400);
+        return json({ ok: 1 });
+      }
+      return json({ error: "method" }, 405);
+    }
     const id = route.slice(4);
     if (/^[a-f0-9]{20}$/.test(id)) {
+      // 운영자는 숨김 사진도 볼 수 있어요 (확인 목록용 · 캐시 안 함)
+      if (method === "GET" && url.searchParams.get("adm") && (await isAdmin(env, request))) {
+        const r = await env.DB.prepare("SELECT img FROM dph WHERE id = ?").bind(id).first().catch(() => null);
+        if (!r || !r.img) return json({ error: "not found" }, 404);
+        return new Response(new Uint8Array(r.img), { headers: { "content-type": "image/jpeg", "cache-control": "no-store" } });
+      }
+      if (method === "GET" && url.searchParams.get("s")) {
+        const tk = new Request(`https://daejang.app/__cache/dth-${id}`), th = await caches.default.match(tk).catch(() => null);
+        if (th) return th;
+        const hd = await env.DB.prepare("SELECT hid FROM dph WHERE id = ?").bind(id).first().catch(() => null);
+        if (!hd || hd.hid) return json({ error: "not found" }, 404);
+        const b = await thumbGet(env, "d-" + id);
+        if (b) { const res = jpg(b, "public, max-age=2592000, immutable"); try { const pr = caches.default.put(tk, res.clone()); if (ctx && ctx.waitUntil) ctx.waitUntil(pr); else await pr; } catch {} return res; }
+        const r = await env.DB.prepare("SELECT img FROM dph WHERE id = ?").bind(id).first().catch(() => null);
+        if (!r || !r.img) return json({ error: "not found" }, 404);
+        return jpg(new Uint8Array(r.img), "public, max-age=3600");
+      }
       if (method === "GET") {
+        // 사진은 지역 캐시에 두고 바로 내줘요 (DB에서 매번 꺼내면 느려요) · 숨김 처리되면 캐시도 지워요
+        const ck = new Request(`https://daejang.app/__cache/dph-${id}`), hit = await caches.default.match(ck).catch(() => null);
+        if (hit) return hit;
         const r = await env.DB.prepare("SELECT img, hid FROM dph WHERE id = ?").bind(id).first().catch(() => null);
         if (!r || !r.img || r.hid) return json({ error: "not found" }, 404);
-        return new Response(new Uint8Array(r.img), { headers: { "content-type": "image/jpeg", "cache-control": "public, max-age=86400" } });
+        const res = new Response(new Uint8Array(r.img), { headers: { "content-type": "image/jpeg", "cache-control": "public, max-age=86400" } });
+        try { const pr = caches.default.put(ck, res.clone()); if (ctx && ctx.waitUntil) ctx.waitUntil(pr); else await pr; } catch {}
+        return res;
       }
-      if (method === "DELETE") {
+      if (method === "DELETE") { try { await caches.default.delete(new Request(`https://daejang.app/__cache/dph-${id}`)); await caches.default.delete(new Request(`https://daejang.app/__cache/dth-${id}`)); } catch {}
         if (!uid) return json({ error: "login" }, 401);
-        if (await isAdmin(env, request)) await env.DB.prepare("DELETE FROM dph WHERE id = ?").bind(id).run();
-        else await env.DB.prepare("DELETE FROM dph WHERE id = ? AND uid = ?").bind(id, uid).run();
+        const dr = (await isAdmin(env, request)) ? await env.DB.prepare("DELETE FROM dph WHERE id = ?").bind(id).run() : await env.DB.prepare("DELETE FROM dph WHERE id = ? AND uid = ?").bind(id, uid).run();
+        if (dr.meta && dr.meta.changes) { try { await env.DB.prepare("DELETE FROM thumb WHERE k = ?").bind("d-" + id).run(); } catch {} }
         return json({ ok: 1 });
       }
     }
@@ -1096,9 +1173,21 @@ export async function handleApi({ request, env, params, ctx }) {
     if (route === "seoulph/img") {
       const u = String(url.searchParams.get("u") || "").replace(/^http:/, "https:");
       if (!okU(u) || !/\.(jpe?g|png)$/i.test(new URL(u).pathname)) return json({ error: "u" }, 400);
+      const sz = url.searchParams.get("s");
+      if (sz === "1" || sz === "2") {
+        const tk = new Request(`https://daejang.app/__cache/sth${sz}-${fnv(u)}`), th = await caches.default.match(tk).catch(() => null);
+        if (th) return th;
+        const b = await thumbGet(env, `s${sz}-${fnv(u)}`);
+        if (b) { const res = jpg(b, "public, max-age=2592000, immutable"); try { const pr = caches.default.put(tk, res.clone()); if (ctx && ctx.waitUntil) ctx.waitUntil(pr); else await pr; } catch {} return res; }
+      }
+      // 관광공사 사진: 한 번 받은 건 지역 캐시에서 바로 (매번 관광공사 서버까지 가지 않게)
+      const ck = new Request("https://daejang.app/__cache/sph-" + encodeURIComponent(u)), hit = await caches.default.match(ck).catch(() => null);
+      if (hit) return sz ? new Response(hit.body, { headers: { "content-type": hit.headers.get("content-type") || "image/jpeg", "cache-control": "public, max-age=3600" } }) : hit;
       const r = await fetch(u, { cf: { cacheTtl: 604800, cacheEverything: true } }).catch(() => null);
       if (!r || !r.ok || !/^image\//.test(r.headers.get("content-type") || "")) return json({ error: "fetch" }, 502);
-      return new Response(r.body, { headers: { "content-type": r.headers.get("content-type"), "cache-control": "public, max-age=604800" } });
+      const res = new Response(r.body, { headers: { "content-type": r.headers.get("content-type"), "cache-control": "public, max-age=604800, immutable" } });
+      try { const pr = caches.default.put(ck, res.clone()); if (ctx && ctx.waitUntil) ctx.waitUntil(pr); else await pr; } catch {}
+      return sz ? new Response(res.body, { headers: { "content-type": res.headers.get("content-type"), "cache-control": "public, max-age=3600" } }) : res;
     }
     const ck = new Request("https://daejang.app/__cache/seoulph-v2"), cache = caches.default;
     const hit = await cache.match(ck).catch(() => null);
@@ -1386,6 +1475,20 @@ export async function handleApi({ request, env, params, ctx }) {
       return json({ ok: rows.length });
     }
   }
+  // 서버 자동 수집 대기열: 운영자 화면이 할 일 목록을 한 번 올려 두면, 크론이 5분마다 조금씩 처리해요 (화면을 열어 둘 필요 없음)
+  if (route === "admin/jobq") {
+    if (!(await isAdmin(env, request))) return json({ error: "admin only" }, 403);
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS jobq (t TEXT PRIMARY KEY, list TEXT, i INTEGER, at INTEGER, err TEXT, pause TEXT, done INTEGER)").run();
+    if (method === "GET") { const { results } = await env.DB.prepare("SELECT t, list, i, at, err, pause, done FROM jobq").all(); const o = {}; for (const r of results || []) { let n = 0; try { n = JSON.parse(r.list || "[]").length; } catch {} o[r.t] = { n, i: r.i || 0, at: r.at || 0, err: r.err || "", pause: r.pause || "", done: r.done || 0 }; } return json(o, 200, { "cache-control": "no-store" }); }
+    if (method === "POST") {
+      const b = await request.json().catch(() => ({})), t = String(b.t || "");
+      if (!["life", "bld", "sch", "ods"].includes(t)) return json({ error: "t" }, 400);
+      if (b.clear) { await env.DB.prepare("DELETE FROM jobq WHERE t = ?").bind(t).run(); return json({ ok: 1 }); }
+      const list = Array.isArray(b.list) ? b.list.slice(0, 6000) : [];
+      await env.DB.prepare("INSERT OR REPLACE INTO jobq (t, list, i, at, err, pause, done) VALUES (?, ?, 0, ?, '', '', 0)").bind(t, JSON.stringify(list), Date.now()).run();
+      return json({ ok: 1, n: list.length });
+    }
+  }
   if (route === "admin/odsaykey" && method === "GET") {
     if (!(await isAdmin(env, request))) return json({ error: "admin only" }, 403);
     return json({ key: env.ODSAY_KEY || "" }, 200, { "cache-control": "no-store" });
@@ -1603,6 +1706,14 @@ export async function handleApi({ request, env, params, ctx }) {
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS lchk (cid TEXT, q TEXT, vid TEXT, v INTEGER, at INTEGER, ip TEXT, PRIMARY KEY (cid, q, vid))").run();
     const KP = ["gsch", "gacad", "gnoent", "ksafe", "kwalk", "kacad", "kpeer", "kcare", "ppre", "pbus", "mnight", "mstudy"];
     // 구 안 동네끼리 분위기 비교: 동네마다 단지 목록을 받아 동네 문항을 합쳐요 (동네 30곳 · 동네마다 단지 90곳까지 · 10분 캐시)
+    if (method === "GET" && url.searchParams.get("stat") === "1") {
+      if (!(await isAdmin(env, request))) return json({ error: "admin" }, 403);
+      try { await env.DB.prepare("ALTER TABLE lchk ADD COLUMN rs INTEGER").run(); } catch {}
+      const DQ2 = ["kid", "light", "shop", "dquiet"];
+      const { results } = await env.DB.prepare(`SELECT cid, COUNT(DISTINCT vid) n, COUNT(DISTINCT CASE WHEN rs = 1 THEN vid END) r, MAX(at) at FROM lchk WHERE q IN (${DQ2.map(x => "'" + x + "'").join(",")}) GROUP BY cid`).all();
+      const t = await env.DB.prepare(`SELECT COUNT(*) a, COUNT(DISTINCT vid) u, COUNT(DISTINCT CASE WHEN rs = 1 THEN vid END) r FROM lchk WHERE at >= ?`).bind(Date.now() - 7 * 864e5).first();
+      return json({ L: (results || []).map((x) => [x.cid, x.n, x.r || 0, x.at || 0]), wk: t || {} }, 200, { "cache-control": "no-store" });
+    }
     if (method === "POST" && url.searchParams.get("gu") === "1") {
       let b = {}; try { b = await request.json(); } catch {}
       const D = b && typeof b.D === "object" ? b.D : {}, ks = Object.keys(D).slice(0, 30), DQ = ["kid", "light", "shop", "dquiet"];
@@ -1629,9 +1740,12 @@ export async function handleApi({ request, env, params, ctx }) {
       // 로그인한 사람은 누가 답했는지(uid)도 남겨요 → 같은 문항에 답이 쌓이면 먼저 답한 학부모에게 알려 줘요
       try { await env.DB.prepare("ALTER TABLE lchk ADD COLUMN uid TEXT").run(); } catch {}
       const ss = await session(env, request), uid = ss && ss.provider !== "guest" ? ss.uid : null;
+      // 주민 인증: 로그인하고 우리 집으로 등록한 단지(또는 등록한 동네 열쇠)에 남긴 답 → 동네 분위기에 더 크게 반영
+      try { await env.DB.prepare("ALTER TABLE lchk ADD COLUMN rs INTEGER").run(); } catch {}
+      let rs = 0; if (uid && v != null) { try { const dc = await docOf(env, uid), hc = dc && dc.home && dc.home.cid, hd = dc && dc.dhome && dc.dhome.dong; const dk = (d) => { let h = 5381; for (const ch of String(d)) h = ((h * 33) ^ ch.charCodeAt(0)) >>> 0; return "dn" + h.toString(36); }; rs = hc === c || (hd && dk(hd) === c) ? 1 : 0; } catch {} }
       const had = v != null && KP.includes(q) ? await env.DB.prepare("SELECT 1 FROM lchk WHERE cid = ? AND q = ? AND vid = ?").bind(c, q, vid).first() : true;
       if (v == null) await env.DB.prepare("DELETE FROM lchk WHERE cid = ? AND q = ? AND vid = ?").bind(c, q, vid).run();
-      else await env.DB.prepare("INSERT OR REPLACE INTO lchk (cid, q, vid, v, at, ip, uid) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(c, q, vid, v, Date.now(), request.headers.get("cf-connecting-ip") || "", uid).run();
+      else await env.DB.prepare("INSERT OR REPLACE INTO lchk (cid, q, vid, v, at, ip, uid, rs) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(c, q, vid, v, Date.now(), request.headers.get("cf-connecting-ip") || "", uid, rs).run();
       if (!had) { const job = lchkNotify(env, c, q, uid, new URL(request.url).origin).catch(() => 0); if (ctx && ctx.waitUntil) ctx.waitUntil(job); else await job; }
       return json({ ok: 1 });
     }
@@ -1641,10 +1755,13 @@ export async function handleApi({ request, env, params, ctx }) {
       if (cs.length) {
         // p=1: 동네 학부모 문항(등하굣길·학원·또래 등) · 아니면 동네 분위기 문항
         const DQ = url.searchParams.get("p") === "1" ? KP : url.searchParams.get("a") === "1" ? QS : ["kid", "light", "shop", "dquiet"];
-        const { results } = await env.DB.prepare(`SELECT cid, q, vid, v, at FROM lchk WHERE q IN (${DQ.map(x => "'" + x + "'").join(",")}) AND cid IN (${cs.map(() => "?").join(",")}) LIMIT 30000`).bind(...cs).all();
+        try { await env.DB.prepare("ALTER TABLE lchk ADD COLUMN rs INTEGER").run(); } catch {}
+        const { results } = await env.DB.prepare(`SELECT cid, q, vid, v, at, rs FROM lchk WHERE q IN (${DQ.map(x => "'" + x + "'").join(",")}) AND cid IN (${cs.map(() => "?").join(",")}) LIMIT 30000`).bind(...cs).all();
         const last = {}; for (const r of results || []) { const k = r.vid + "|" + r.q; if (!last[k] || r.at > last[k].at) last[k] = r; }
-        const S = {}, K = new Set(), U = new Set();
-        for (const r of Object.values(last)) { if (!DQ.includes(r.q)) continue; const x = S[r.q] || (S[r.q] = [0, 0]); x[0] += r.v; x[1]++; K.add(r.cid); U.add(r.vid); }
+        // 인증 주민(rs) 답은 2배 무게: 비율은 가중 평균, 사람 수는 그대로 → [가중 평균×n, n, 인증 주민 수]
+        const W = {}, S = {}, K = new Set(), U = new Set();
+        for (const r of Object.values(last)) { if (!DQ.includes(r.q)) continue; const w = r.rs ? 2 : 1, x = W[r.q] || (W[r.q] = [0, 0, 0, 0]); x[0] += r.v * w; x[1] += w; x[2]++; if (r.rs) x[3]++; K.add(r.cid); U.add(r.vid); }
+        for (const q in W) { const x = W[q]; S[q] = [x[1] ? Math.round(x[0] / x[1] * x[2] * 100) / 100 : 0, x[2], x[3]]; }
         return json({ S, k: K.size, u: U.size }, 200, { "cache-control": "public, max-age=300" });
       }
       // 대장전 '주민 체크' 문제용: 여러 단지의 문항별 합계 · 주민 3명 이상 답한 것만
@@ -1659,8 +1776,9 @@ export async function handleApi({ request, env, params, ctx }) {
       const { results } = await env.DB.prepare("SELECT q, SUM(v) y, COUNT(*) n FROM lchk WHERE cid = ? GROUP BY q").bind(c).all();
       const S = {}; for (const r of results || []) S[r.q] = [r.y || 0, r.n];
       const M = {};
-      if (/^[a-z0-9]{8,24}$/.test(vid)) { const m = await env.DB.prepare("SELECT q, v FROM lchk WHERE cid = ? AND vid = ?").bind(c, vid).all(); for (const r of m.results || []) M[r.q] = r.v; }
-      return json({ S, M }, 200, { "cache-control": "no-store" });
+      const MA = {};
+      if (/^[a-z0-9]{8,24}$/.test(vid)) { const m = await env.DB.prepare("SELECT q, v, at FROM lchk WHERE cid = ? AND vid = ?").bind(c, vid).all(); for (const r of m.results || []) { M[r.q] = r.v; MA[r.q] = r.at || 0; } }
+      return json({ S, M, MA }, 200, { "cache-control": "no-store" });
     }
     return json({ error: "method" }, 405);
   }
@@ -1756,7 +1874,7 @@ export async function handleApi({ request, env, params, ctx }) {
       let b = {}; try { b = await request.json(); } catch {}
       const vid = String(b.vid || ""), E = b.E && typeof b.E === "object" ? b.E : {};
       if (!/^[a-z0-9]{8,24}$/.test(vid)) return json({ ok: 0 }, 400);
-      const OK = ["open", "q", "ok", "d5", "d5done", "share", "team", "map", "h2h", "more", "lrn", "learnopen", "trp", "qkprev", "goalset"];
+      const OK = ["open", "q", "ok", "d5", "d5done", "share", "team", "map", "h2h", "more", "lrn", "learnopen", "trp", "qkprev", "goalset", "qdstart", "qdgo", "qdtk", "qdtkd", "qdbonus", "qdpr", "qdwarm", "nq", "vs", "vssend", "vsjoin", "vsmore", "vspopgo", "vspopdong", "helpask", "helpin", "helpre"];
       const st = [];
       for (const [e, v] of Object.entries(E)) { const n = Math.min(500, Math.floor(+v || 0)); if ((OK.includes(e) || /^lu_[a-z]{2}$/.test(e)) && n > 0) st.push(env.DB.prepare("INSERT INTO qev (day, e, vid, n) VALUES (?, ?, ?, ?) ON CONFLICT (day, e, vid) DO UPDATE SET n = MIN(5000, n + excluded.n)").bind(day, e, vid, n)); }
       if (st.length) await env.DB.batch(st.slice(0, 10));
@@ -2145,7 +2263,7 @@ export async function handleApi({ request, env, params, ctx }) {
   if (route === "ref" && method === "POST") {
     let b = {}; try { b = await request.json(); } catch { /* 빈 요청 */ }
     const r = String(b.r || ""), a = String(b.a || ""), ev = String(b.ev || "");
-    if (!/^[A-Za-z0-9_-]{1,24}$/.test(r) || !/^[a-z0-9]{4,16}$/.test(a) || !["visit", "quick", "vote", "login"].includes(ev)) return json({ error: "bad" }, 400);
+    if (!/^[A-Za-z0-9_-]{1,24}$/.test(r) || !/^[a-z0-9]{4,16}$/.test(a) || !["visit", "quick", "vote", "login", "play", "home"].includes(ev)) return json({ error: "bad" }, 400);
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS refev (r TEXT, ev TEXT, aid TEXT, at INTEGER, PRIMARY KEY (r, ev, aid))").run();
     await env.DB.prepare("INSERT OR IGNORE INTO refev (r, ev, aid, at) VALUES (?, ?, ?, ?)").bind(r, ev, a, Date.now()).run();
     return json({ ok: 1 });
@@ -2493,4 +2611,43 @@ async function personCheck(env, buf) {
     }
     return top;
   } catch (e) { return "ok"; }
+}
+
+// 크론에서 부르는 자동 수집: 한 번에 한 종류만 조금씩 (서버 요청 수 제한 안에서) · 운영자 키로 기존 수집 API를 그대로 불러요
+export async function runJobs(env, ctx, mi) {
+  if (!env.ADMIN_KEY) return;
+  try { await env.DB.prepare("CREATE TABLE IF NOT EXISTS jobq (t TEXT PRIMARY KEY, list TEXT, i INTEGER, at INTEGER, err TEXT, pause TEXT, done INTEGER)").run(); } catch { return; }
+  const T = ["life", "bld", "sch", "ods"], t = T[Math.floor(mi / 5) % T.length];
+  const row = await env.DB.prepare("SELECT list, i, pause FROM jobq WHERE t = ?").bind(t).first().catch(() => null);
+  if (!row) return;
+  const kday = new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 10);
+  if (row.pause && row.pause >= kday) return;
+  let L = []; try { L = JSON.parse(row.list || "[]"); } catch {}
+  const i = row.i || 0; if (i >= L.length) return;
+  const call = async (path, body) => { const r = await handleApi({ request: new Request("https://daejang.app/api/" + path, { method: "POST", headers: { "content-type": "application/json", "x-admin-key": env.ADMIN_KEY }, body: JSON.stringify(body) }), env, params: { route: path.split("/") }, ctx }); return r.json().catch(() => ({})); };
+  let n = 0, err = "", pause = "";
+  try {
+    if (t === "life") { const chunk = L.slice(i, i + 5); const j = await call("life", { list: chunk }); n = chunk.length; if (j.error) { err = String(j.error); n = 0; } else if ((j.errs || []).length) err = j.errs[0]; }
+    else if (t === "bld") { const chunk = L.slice(i, i + 8); const j = await call("bld", { ids: chunk }); n = chunk.length; if (j.error) { err = String(j.error); n = 0; } else if ((j.errs || []).length) err = j.errs[0]; }
+    else if (t === "sch") { const j = await call("school", { sgg: L[i] }); n = 1; if (j.error) err = String(j.error); }
+    else if (t === "ods") {
+      // [역 이름, [위도, 경도], 업무지구 번호, [위도, 경도]] · 무료 키 하루 30건 → 다 쓰면 그날은 멈춰요
+      const rows = [];
+      for (const it of L.slice(i, i + 2)) {
+        const [k, ll, hub, hl, same] = it; let tm = null;
+        if (same) tm = 0;
+        else {
+          const r = await fetch(`https://api.odsay.com/v1/api/searchPubTransPathT?SX=${ll[1]}&SY=${ll[0]}&EX=${hl[1]}&EY=${hl[0]}&apiKey=${encodeURIComponent(env.ODSAY_KEY || "")}`, { headers: { referer: "https://daejang.app/", origin: "https://daejang.app" } });
+          const j = await r.json().catch(() => null);
+          if (!j) { err = "ODsay 응답 없음"; break; }
+          if (j.error) { const e = Array.isArray(j.error) ? j.error[0] : j.error, code = String(e.code || ""), msg = e.message || e.msg || ""; if (code === "-98") tm = 3; else { err = code + " " + msg; if (code === "429" || /quota|초과|한도/i.test(msg)) pause = kday; break; } }
+          else { const P = (j.result && j.result.path) || [], sub = P.filter((p) => p.pathType === 1 || p.pathType === 3), T2 = (sub.length ? sub : P).map((p) => p.info && p.info.totalTime).filter(Number.isFinite); tm = T2.length ? Math.min(...T2) : 240; }
+        }
+        if (tm != null && tm < 240) rows.push([k, hub, tm]);
+        n++;
+      }
+      if (rows.length) await call("odsay", { rows });
+    }
+  } catch (e) { err = String(e && e.message || e).slice(0, 120); }
+  await env.DB.prepare("UPDATE jobq SET i = ?, at = ?, err = ?, pause = ?, done = done + ? WHERE t = ?").bind(i + n, Date.now(), err.slice(0, 160), pause, n, t).run().catch(() => {});
 }
