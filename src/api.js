@@ -1396,7 +1396,10 @@ export async function handleApi({ request, env, params, ctx }) {
     // 어린이집·유치원(카카오 분류 PS3): cc = 500m 안 개수, cn = 가장 가까운 곳까지 m (1km 안에 없으면 1000)
     try { await env.DB.prepare("ALTER TABLE life ADD COLUMN cc INTEGER").run(); } catch {}
     try { await env.DB.prepare("ALTER TABLE life ADD COLUMN cn INTEGER").run(); } catch {}
-    if (method === "GET") return new Response(await cached(env, "life", 600e3, async () => { const { results } = await env.DB.prepare("SELECT id, mt, hp, pk, cc, cn FROM life").all(); const o = {}; for (const r of results) o[r.id] = [r.mt, r.hp, r.pk, r.cc ?? null, r.cn ?? null]; return JSON.stringify(o); }), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=300" } });
+    // 슬세권 가는 길: 마트·공원 이름, 하천·산책로(청계천 같은 곳) 거리·이름, 1km 안 소아과 수 · v=2면 새로 모은 것
+    // 슬세권 가는 길(v=3): 곳마다 [이름, 거리m, 위도, 경도] · m 대형마트 · p 공원 · r 하천·산책로 · s 스타벅스 · b 백화점·쇼핑몰
+    for (const col of ["x2 TEXT", "v INTEGER"]) { try { await env.DB.prepare("ALTER TABLE life ADD COLUMN " + col).run(); } catch {} }
+    if (method === "GET") return new Response(await cached(env, "life", 600e3, async () => { const { results } = await env.DB.prepare("SELECT id, mt, hp, pk, cc, cn, x2, v FROM life").all(); const o = {}; for (const r of results) { let x = null; if (r.v === 3 && r.x2) { try { x = JSON.parse(r.x2); } catch {} } o[r.id] = [r.mt, r.hp, r.pk, r.cc ?? null, r.cn ?? null, x]; } return JSON.stringify(o); }), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=300" } });
     if (method === "POST") {
       if (!(await isAdmin(env, request))) return json({ error: "admin only" }, 403);
       if (!env.KAKAO_REST_KEY) return json({ error: "KAKAO_REST_KEY 없음" }, 500);
@@ -1408,19 +1411,28 @@ export async function handleApi({ request, env, params, ctx }) {
       for (const x of L) {
         try {
           const xy = `x=${x.lng}&y=${x.lat}`;
-          const [m, h, p, c1, c5] = await Promise.all([
+          const [m, h, p, c1, c5, rvq, sbq, bq] = await Promise.all([
             get(`category.json?category_group_code=MT1&${xy}&radius=3000&sort=distance&size=1`),
             get(`category.json?category_group_code=HP8&${xy}&radius=500&size=1`),
             get(`keyword.json?query=${encodeURIComponent("공원")}&${xy}&radius=2000&sort=distance&size=15`),
             get(`category.json?category_group_code=PS3&${xy}&radius=1000&sort=distance&size=1`),
             get(`category.json?category_group_code=PS3&${xy}&radius=500&size=1`),
+            get(`category.json?category_group_code=AT4&${xy}&radius=2000&sort=distance&size=15`),
+            get(`keyword.json?query=${encodeURIComponent("스타벅스")}&${xy}&radius=2000&sort=distance&size=1`),
+            get(`keyword.json?query=${encodeURIComponent("백화점")}&${xy}&radius=3000&sort=distance&size=10`),
           ]);
+          // 하천·산책로: 청계천·중랑천·한강공원 같은 곳 (관광명소 중 하천·산책로·호수로 분류된 곳만)
+          const rd = (rvq.documents || []).find((d) => /하천|산책로|호수|저수지|강변|둘레길/.test(d.category_name || "") || /(천|한강|천변)(\s|$)/.test(d.place_name || ""));
+          const P = (d) => d ? [String(d.place_name).slice(0, 30), +d.distance, +(+d.y).toFixed(6), +(+d.x).toFixed(6)] : null;
+          const sb = (sbq.documents || []).find((d) => /스타벅스/.test(d.place_name || ""));
+          const bd = (bq.documents || []).find((d) => /백화점|쇼핑몰|복합쇼핑/.test(d.category_name || "") && !/주차|매장|식당|카페/.test(d.category_name || ""));
           const cn = c1.documents && c1.documents[0] ? +c1.documents[0].distance : 1000, cc = c5.meta ? +c5.meta.total_count || 0 : 0;
           const mt = m.documents && m.documents[0] ? +m.documents[0].distance : 3000;
           const hp = h.meta ? +h.meta.total_count || 0 : 0;
           const pd = (p.documents || []).find((d) => /공원/.test(d.category_name || "") && !/주차|테마파크|놀이공원|묘지|공원묘원/.test(d.category_name + d.place_name));
           const pk = pd ? +pd.distance : 2000;
-          rows.push(env.DB.prepare("INSERT INTO life (id, mt, hp, pk, cc, cn, at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET mt = excluded.mt, hp = excluded.hp, pk = excluded.pk, cc = excluded.cc, cn = excluded.cn, at = excluded.at").bind(x.id, mt, hp, pk, cc, cn, Date.now()));
+          const x2 = JSON.stringify({ m: P(m.documents && m.documents[0]), p: P(pd), r: P(rd), s: P(sb), b: P(bd) });
+          rows.push(env.DB.prepare("INSERT INTO life (id, mt, hp, pk, cc, cn, x2, v, at) VALUES (?, ?, ?, ?, ?, ?, ?, 3, ?) ON CONFLICT(id) DO UPDATE SET mt = excluded.mt, hp = excluded.hp, pk = excluded.pk, cc = excluded.cc, cn = excluded.cn, x2 = excluded.x2, v = 3, at = excluded.at").bind(x.id, mt, hp, pk, cc, cn, x2, Date.now()));
           done.push(x.id);
         } catch (e) { errs.push(x.id + ": " + String(e.message || e).slice(0, 80)); }
       }
@@ -2627,7 +2639,7 @@ export async function runJobs(env, ctx, mi) {
   const call = async (path, body) => { const r = await handleApi({ request: new Request("https://daejang.app/api/" + path, { method: "POST", headers: { "content-type": "application/json", "x-admin-key": env.ADMIN_KEY }, body: JSON.stringify(body) }), env, params: { route: path.split("/") }, ctx }); return r.json().catch(() => ({})); };
   let n = 0, err = "", pause = "";
   try {
-    if (t === "life") { const chunk = L.slice(i, i + 5); const j = await call("life", { list: chunk }); n = chunk.length; if (j.error) { err = String(j.error); n = 0; } else if ((j.errs || []).length) err = j.errs[0]; }
+    if (t === "life") { const chunk = L.slice(i, i + 4); const j = await call("life", { list: chunk }); n = chunk.length; if (j.error) { err = String(j.error); n = 0; } else if ((j.errs || []).length) err = j.errs[0]; }
     else if (t === "bld") { const chunk = L.slice(i, i + 8); const j = await call("bld", { ids: chunk }); n = chunk.length; if (j.error) { err = String(j.error); n = 0; } else if ((j.errs || []).length) err = j.errs[0]; }
     else if (t === "sch") { const j = await call("school", { sgg: L[i] }); n = 1; if (j.error) err = String(j.error); }
     else if (t === "ods") {
