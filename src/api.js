@@ -1391,6 +1391,20 @@ export async function handleApi({ request, env, params, ctx }) {
   // 실거래 자동 수집 결과 (앱이 받아 감) · 30분 캐시
   // 생활 편의: 단지 좌표 주변의 대형마트(가장 가까운 거리)·병의원(500m 안 개수)·공원(가장 가까운 거리)
   // 좌표는 앱이 갖고 있어서, 운영자 화면이 10곳씩 보내면 서버가 카카오 장소 검색으로 세어 저장해요
+  // 슬세권 가는 길 한 단지: 이름·좌표가 아직 없으면 그 자리에서 카카오로 모아 저장하고 돌려줘요 (단지를 처음 펼친 사람이 기다리지 않게)
+  // 좌표는 앱 데이터(core.js)에서 읽어요 · 한 번 모으면 저장돼서 단지마다 한 번만 조회해요
+  if (route === "life1" && method === "GET") {
+    const id = String(url.searchParams.get("id") || "");
+    if (!/^A\d{6,12}$/.test(id)) return json({ error: "id" }, 400);
+    const read = async () => { try { const r = await env.DB.prepare("SELECT mt, hp, pk, cc, cn, x2, v FROM life WHERE id = ?").bind(id).first(); if (r && r.v === 3 && r.x2) return [r.mt, r.hp, r.pk, r.cc ?? null, r.cn ?? null, JSON.parse(r.x2)]; } catch {} return null; };
+    let got = await read();
+    if (!got && env.KAKAO_REST_KEY && env.ADMIN_KEY) {
+      if (!globalThis.__LCO) { try { const t = await (await env.ASSETS.fetch(new Request("https://assets.local/data/core.js"))).text(); const i = t.indexOf("RAW=") + 4, R = JSON.parse(t.slice(i, t.indexOf(";", i))); globalThis.__LCO = Object.fromEntries(R.filter((r) => r[25]).map((r) => [r[0], [r[25], r[26]]])); } catch { globalThis.__LCO = {}; } }
+      const ll = globalThis.__LCO[id];
+      if (ll) { try { await handleApi({ request: new Request("https://daejang.app/api/life", { method: "POST", headers: { "content-type": "application/json", "x-admin-key": env.ADMIN_KEY }, body: JSON.stringify({ list: [{ id, lat: ll[0], lng: ll[1] }] }) }), env, params: { route: "life" }, ctx }); } catch {} got = await read(); }
+    }
+    return json({ L: got }, 200, { "cache-control": got ? "public, max-age=3600" : "no-store" });
+  }
   if (route === "life") {
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS life (id TEXT PRIMARY KEY, mt INTEGER, hp INTEGER, pk INTEGER, at INTEGER)").run();
     // 어린이집·유치원(카카오 분류 PS3): cc = 500m 안 개수, cn = 가장 가까운 곳까지 m (1km 안에 없으면 1000)

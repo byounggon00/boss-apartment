@@ -1600,21 +1600,21 @@ function schCore(c){asgLoad();const st=kidSt()||"e",mk=st==="m"?"m":st==="y"?"y"
 // 슬세권 가는 길: 슬리퍼 신고 걸어가는 생활권을 '~세권'으로 — 천세권(하천·산책로) · 숲세권(공원) · 몰세권(백화점·대형마트) · 스세권(스타벅스)
 // 걷는 시간은 직선거리×1.3 ÷ 분당 75m (대략값) · 곳마다 카카오맵 걷기 길찾기로 이어져요
 const SSEK=[["r","천세권","wave",15,"하천·산책로"],["p","숲세권","leaf",10,"공원"],["b","몰세권","cart",15,"백화점·쇼핑몰"],["m","몰세권","cart",15,"대형마트"],["s","스세권","cup",7,"스타벅스"]];
-function sseSec(c){if(c.plan||!c.lat)return "";const L=LIFE[c.id];if(!Array.isArray(L))return "";const X=L[5];
+const SSEQ={};function sseLoad(id){if(SSEQ[id]||DEMO())return;SSEQ[id]=1;fetch("/api/life1?id="+encodeURIComponent(id)).then(r=>r.ok?r.json():null).then(j=>{if(j&&Array.isArray(j.L)&&j.L[5]){LIFE[id]=j.L;render()}}).catch(()=>{})}
+function sseSec(c){if(c.plan||!c.lat)return "";const L=LIFE[c.id];if(Array.isArray(L)&&L[5]&&typeof L[5]==="object"&&!Array.isArray(L[5])){}else if(/^A\d{6,12}$/.test(c.id))sseLoad(c.id);if(!Array.isArray(L))return "";const X=L[5]&&typeof L[5]==="object"&&!Array.isArray(L[5])?L[5]:null;
   const wk=d=>Math.max(1,Math.round(d*1.3/75));
   // 새 정보가 아직 안 모인 단지: 거리만 (공원·대형마트)
   const R=X?SSEK.map(([k,t,icn,lim,l])=>{const v=X[k];return v?{k,t,icn,lim,l,nm:v[0],d:v[1],la:v[2],ln:v[3],ok:wk(v[1])<=lim}:null}).filter(Boolean):[L[2]<2000?{k:"p",t:"숲세권",icn:"leaf",lim:10,l:"공원",nm:"가까운 공원",d:L[2],ok:wk(L[2])<=10}:null,L[0]<3000?{k:"m",t:"몰세권",icn:"cart",lim:15,l:"대형마트",nm:"대형마트",d:L[0],ok:wk(L[0])<=15}:null].filter(Boolean);
   // 몰세권은 백화점·쇼핑몰이 걸어갈 거리면 그것만, 아니면 대형마트만
   const bOk=R.find(x=>x.k==="b"&&x.ok),rows=R.filter(x=>x.k==="m"?!bOk:x.k!=="b"||x.ok);
   if(!rows.length)return "";
-  const got=rows.filter(x=>x.ok).map(x=>x.t),pv=got.length?got.join(" · "):rows.slice().sort((a,b)=>a.d-b.d).slice(0,2).map(x=>`${x.nm.replace(/\s+\S+점$/,"")} 약 ${wk(x.d)}분`).join(" · ");
+  const got=[],pv=rows.slice().sort((a,b)=>a.d-b.d).slice(0,3).map(x=>`${x.nm.replace(/\s+\S+점$/,"")} ${wk(x.d)}분`).join(" · ");
   if(S.sseExp!==c.id)return `<section class="grp cd" style="padding-top:4px;padding-bottom:4px"><button data-sseexp="${c.id}" style="display:flex;align-items:center;gap:10px;width:100%;padding:12px 0;border:0;background:none;color:inherit;text-align:left"><span style="flex:1;min-width:0"><span class="gh" style="display:block"><h2 style="font-size:19px">슬세권 가는 길</h2></span><span class="xs" style="display:block;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${got.length?`<b style="color:var(--ink2)">${esc(pv)}</b>`:esc(pv)}</span></span><span style="flex:none;color:var(--mute);font-size:13.5px;font-weight:700">펼치기 ▾</span></button></section>`;
   const nm0=encodeURIComponent(nmCore(c.name)).replace(/,/g,"");
   return `<section class="grp cd"><div class="gh"><h2 style="font-size:19px">슬세권 가는 길</h2><button data-sseexp="" style="border:0;background:none;color:var(--mute);font-size:13.5px;font-weight:700">접기 ▴</button></div>
     <div style="margin-top:6px">${rows.map((x,i)=>{const m=wk(x.d),url=x.la?`https://map.kakao.com/link/by/walk/${nm0},${c.lat},${c.lng}/${encodeURIComponent(x.nm).replace(/,/g,"")},${x.la},${x.ln}`:"";
       return `<div style="display:flex;align-items:center;gap:12px;padding:12px 0;${i?"border-top:1px solid var(--line)":""}"><span style="flex:none;width:36px;height:36px;border-radius:10px;background:var(--panel);color:var(--ink2);display:inline-flex;align-items:center;justify-content:center">${ic(x.icn,17,2.2)}</span>
-        <span style="flex:1;min-width:0"><span style="display:inline-block;font-size:12.5px;font-weight:800;padding:1px 7px;border-radius:999px;${x.ok?"background:var(--nv);color:var(--onnv)":"border:1px solid var(--line2);color:var(--mute)"}">${x.t}</span>
-          <b style="display:block;margin-top:3px;font-size:15.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(x.nm)}</b><span class="xs" style="display:block;margin-top:1px">${m>30?(Math.round(x.d/100)/10)+"km":`걸어서 약 ${m}분`}</span></span>
+        <span style="flex:1;min-width:0"><b style="display:block;font-size:15.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(x.nm)}</b><span class="xs" style="display:block;margin-top:1px">${m>30?(Math.round(x.d/100)/10)+"km":`걸어서 약 ${m}분`}</span></span>
         ${url?`<a href="${url}" target="_blank" rel="noopener" style="flex:none;font-size:13.5px;font-weight:700;color:var(--ink2);text-decoration:none">길 보기 ↗</a>`:""}</div>`}).join("")}</div>
     <div class="xs" style="margin-top:8px">출처 · 카카오 장소</div></section>`}
 function schoolSec(c){if(c.plan||!c.elemName)return "";const L=schSteps(c),st=kidSt();if(!L.length)return "";
