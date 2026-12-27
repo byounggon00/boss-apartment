@@ -1180,6 +1180,29 @@ export async function handleApi({ request, env, params, ctx }) {
   }
   // 동네 사진첩 첫 칸: 서울 풍경 사진(포토코리아 · 공공누리 1유형). 하루 한 번만 API를 부르고 결과를 캐시해요
   // 동네 사진으로 저장하지 않아요. 화면에 '서울 풍경'과 출처를 함께 표시해요
+  // 동네 대표 사진(주민 사진이 아직 없을 때): 동네 한가운데에서 가까운 명소의 한국관광공사 사진 · 이미지 있는 곳만 거리순 · 7일 저장
+  if (route === "dongph" && method === "GET") {
+    const d = String(url.searchParams.get("d") || ""), la = +url.searchParams.get("la"), lo = +url.searchParams.get("lo");
+    if (!/^[가-힣0-9·.()\s]{2,20}$/.test(d) || !(la > 37.4 && la < 37.72 && lo > 126.75 && lo < 127.2)) return json({ error: "bad" }, 400);
+    const ck = new Request("https://daejang.app/__cache/dongph-v1-" + encodeURIComponent(d)), hit = await caches.default.match(ck).catch(() => null);
+    if (hit) return hit;
+    if (!env.TOUR_KEY) return json({ p: null }, 200, { "cache-control": "public, max-age=600" });
+    const key = String(env.TOUR_KEY).trim(), ek = /%[0-9A-Fa-f]{2}/.test(key) ? key : encodeURIComponent(key);
+    let p = null, ok = false;
+    for (const rad of [1500, 3000]) {
+      const r = await fetch(`https://apis.data.go.kr/B551011/KorService2/locationBasedList2?serviceKey=${ek}&numOfRows=30&pageNo=1&MobileOS=ETC&MobileApp=daejang&_type=json&arrange=S&mapX=${lo}&mapY=${la}&radius=${rad}`).catch(() => null);
+      let j = null; try { j = r ? await r.json() : null; } catch {}
+      if (!(j && j.response && j.response.header && String(j.response.header.resultCode) === "0000")) break;
+      ok = true;
+      let it = j.response.body && j.response.body.items && j.response.body.items.item; it = Array.isArray(it) ? it : it ? [it] : [];
+      // 사람이 많이 나올 만한 행사·축제, 가게(음식점·숙박·쇼핑)는 빼요
+      const x = it.find((x) => x && x.firstimage && !["15", "32", "38", "39"].includes(String(x.contenttypeid)) && !/축제|행사|공연|체험|시장|카페|식당|호텔|모텔|게스트/.test(String(x.title || "")));
+      if (x) { p = { t: String(x.title || "").replace(/\(.*?\)/g, "").trim().slice(0, 30), u: String(x.firstimage).replace(/^http:/, "https:"), m: Math.round(+x.dist || 0) }; break; }
+    }
+    const res = json({ p }, 200, { "cache-control": "public, max-age=" + (ok ? 86400 : 600) });
+    if (ok) await caches.default.put(ck, new Response(JSON.stringify({ p }), { headers: { "content-type": "application/json", "cache-control": "max-age=" + 7 * 86400 } })).catch(() => {});
+    return res;
+  }
   if (route === "seoulph" || route === "seoulph/img") {
     const okU = (u) => { try { const x = new URL(u); return x.protocol === "https:" && /(^|\.)visitkorea\.or\.kr$/.test(x.hostname); } catch { return false; } };
     if (route === "seoulph/img") {
