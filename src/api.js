@@ -36,7 +36,7 @@ function pubDoc(d) {
 // · 이름이 붙는 문서: 닉네임과, 원래 이름을 걸고 쓰는 글(이야기·질문·답·임장 기록·리포트 등)만
 // · 이름 없는 문서: 투표·관심·우리 집 평가처럼 집계에만 쓰는 것. 아이디를 바꿔(되돌릴 수 없게) 누구 것인지 이어지지 않게
 // 관심 단지 알림·폴더·포인트 사용 같은 개인 설정은 아예 내려주지 않아요.
-const NAMED = ["nick", "av", "story", "stc", "dmc", "qs", "qa", "vnote", "rep", "brag", "fb", "dmade", "at"];
+const NAMED = ["nick", "av", "story", "stc", "dmc", "qs", "qa", "vnote", "rep", "brag", "fb", "dmade", "dtip", "stip", "at"];
 const ANON = ["home", "dhome", "visits", "pv", "pvp", "duel", "rq", "fbv", "ulr", "repu", "ul", "uln", "asg", "at"];
 async function anonId(env, uid) {
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode("anon|" + (env.ANON_SALT || env.ADMIN_KEY || "daejang")), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
@@ -1911,7 +1911,7 @@ export async function handleApi({ request, env, params, ctx }) {
       let b = {}; try { b = await request.json(); } catch {}
       const vid = String(b.vid || ""), E = b.E && typeof b.E === "object" ? b.E : {};
       if (!/^[a-z0-9]{8,24}$/.test(vid)) return json({ ok: 0 }, 400);
-      const OK = ["open", "q", "ok", "d5", "d5done", "share", "team", "map", "h2h", "more", "lrn", "learnopen", "trp", "qkprev", "goalset", "qdstart", "qdgo", "qdtk", "qdtkd", "qdbonus", "qdpr", "qdwarm", "nq", "vs", "vssend", "vsjoin", "vsmore", "vspopgo", "vspopdong", "helpask", "helpin", "helpre", "wcstart", "wcdone", "wcresume", "wcshare", "wcin", "wcindone"];
+      const OK = ["open", "q", "ok", "d5", "d5done", "share", "team", "map", "h2h", "more", "lrn", "learnopen", "trp", "qkprev", "goalset", "qdstart", "qdgo", "qdtk", "qdtkd", "qdbonus", "qdpr", "qdwarm", "nq", "vs", "vssend", "vsjoin", "vsmore", "vspopgo", "vspopdong", "helpask", "helpin", "helpre", "wcstart", "wcdone", "wcresume", "wcshare", "wcin", "wcindone", "dtip", "stip"];
       const st = [];
       for (const [e, v] of Object.entries(E)) { const n = Math.min(500, Math.floor(+v || 0)); if ((OK.includes(e) || /^lu_[a-z]{2}$/.test(e) || /^wt_(new|big|stn|sch|val|com|bal)$/.test(e)) && n > 0) st.push(env.DB.prepare("INSERT INTO qev (day, e, vid, n) VALUES (?, ?, ?, ?) ON CONFLICT (day, e, vid) DO UPDATE SET n = MIN(5000, n + excluded.n)").bind(day, e, vid, n)); }
       // 이상형 월드컵 우승 단지: 운영자 화면 집계용 (공개 순위·맞대결 집계에는 쓰지 않아요)
