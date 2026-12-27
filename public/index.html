@@ -2989,7 +2989,7 @@ function wcStart(){const P=wcPool(),z=wcSize(P.length);if(!z){go("qres");return}
   for(const r of top){if(L.length>=z)break;if(!L.includes(r))L.push(r)}
   // 값이 비슷한 단지끼리 붙어요 (가격 순으로 옆자리와 대결)
   L.sort((a,b)=>a.amt-b.amt);const f=S.fit;
-  S.wc={L:L.map(r=>r.c.id),A:Object.fromEntries(L.map(r=>[r.c.id,r.amt])),R:[L.map(r=>r.c.id)],i:0,H:[],z,o:{b:f.band==null?1:f.band,w:f.w1||"",rent:QRM(f)}};qe("wcstart");if(S.screen!=="wc")go("wc");else render();scrollTo(0,0);wcWarm()}
+  S.wc={L:L.map(r=>r.c.id),A:Object.fromEntries(L.map(r=>[r.c.id,r.amt])),R:[L.map(r=>r.c.id)],i:0,H:[],z,o:{b:f.band==null?1:f.band,w:f.w1||"",rent:QRM(f),bu:f.budget}};qe("wcstart");if(S.screen!=="wc")go("wc");else render();scrollTo(0,0);wcWarm()}
 const wcCur=()=>{const W=S.wc,r=W.R[W.R.length-1];return [r[W.i*2],r[W.i*2+1]]};
 function wcWarm(){try{const W=S.wc,r=W.R[W.R.length-1],n=r.slice(W.i*2+2,W.i*2+4);if(n.length)rvWarm(n)}catch(e){}}
 function wcPick(k){const W=S.wc;if(!W||W.pk!=null)return;const [a,b]=wcCur();W.pk=k;render();
@@ -3004,7 +3004,7 @@ function wcTags(){const W=S.wc;if(W.tg)return W.tg;const o=W.o,ws=o.w?[wpOf(o.w)
     if(Math.max(A.units,B.units)/Math.max(1,Math.min(A.units,B.units))>=1.5)d("big",A.units,B.units);
     if(A.stMin!=null&&B.stMin!=null&&Math.abs(A.stMin-B.stMin)>=3)d("stn",-A.stMin,-B.stMin);
     if(A.elem!=null&&B.elem!=null&&Math.abs(A.elem-B.elem)>=3)d("sch",-A.elem,-B.elem);
-    if(pa&&pb&&Math.abs(pa-pb)/Math.max(pa,pb)>=.08)d("val",-pa,-pb);
+    /* 가성비파: 매 판에 가격을 안 보여 줘서 판정하지 않아요 (예전 결과는 그대로 보여요) */
     if(ws.length){const ca=commute(A,ws[0]),cb=commute(B,ws[0]);if(Math.abs(ca-cb)>=5)d("com",-ca,-cb)}}
   const NM={new:"신축파",big:"대단지파",stn:"역세권파",sch:"학세권파",val:"가성비파",com:"직주근접파"},lim=W.z>=16?2:1;
   const PO=["sch","stn","com","new","big","val"],L=Object.entries(T).filter(([,v])=>v>=lim).sort((a,b)=>b[1]-a[1]||PO.indexOf(a[0])-PO.indexOf(b[0])).slice(0,1).map(([k,v])=>[k,NM[k],v]);return L.length?L:[["bal","균형파",0]]}
@@ -3023,7 +3023,7 @@ const wcPx=id=>{const W=S.wc,v=W&&W.A[id];return v?eokS(v):""};
 function wcCmp(A,B){const o=S.wc.o||{},pa=wcPx(A.id),pb=wcPx(B.id),va=S.wc.A[A.id]||0,vb=S.wc.A[B.id]||0;
   const v=(t,on,R)=>`<b class="num" style="min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:${R?"right":"left"};font-size:14.5px;font-weight:700;color:var(--ink)">${t||"–"}</b>`;
   const lo=0;
-  return `<div style="margin-top:10px;padding-top:4px;border-top:1px solid var(--line)">${h2h(A,B,1,1)}<div style="display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:8px;align-items:baseline;margin-top:4px;padding:10px 2px 2px;border-top:1px solid var(--line)">${v(pa,lo===1)}<span class="xs" style="font-weight:700">${o.rent?"전세":"가격"}</span>${v(pb,lo===2,1)}</div></div>`}
+  return `<div style="margin-top:10px;padding-top:4px;border-top:1px solid var(--line)">${h2h(A,B,1,1)}</div>`/* 가격은 매 판에서 빼요: 비싼 쪽을 고르는 쏠림 없이 취향대로 · 가격은 결과 화면에 */}
 // 라운드 넘어갈 때 한 줄: 8강은 지금까지 고른 쪽 · 4강·결승은 공감되는 말
 function wcRtLine(n){const W=S.wc;if(n===8){const keep=W.tg;W.tg=null;const z=W.z;W.z=8;let t=null;try{t=wcTags()[0]}catch(e){}W.z=z;W.tg=keep;
     const WHY={new:"새 아파트",big:"큰 단지",stn:"역 가까운 곳",sch:"학교 가까운 곳",val:"값 낮은 곳",com:"출근 가까운 곳"};return t&&WHY[t[0]]?`지금까지는 ${WHY[t[0]]}${qjo(WHY[t[0]],"을","를")} 더 골랐어요`:"슬슬 내 취향이 보이기 시작해요"}
@@ -3065,7 +3065,7 @@ function vWc(){const W=S.wc;
     const pic=`<div style="position:relative;margin:0 0 8px"><div style="border-radius:${L?"14px 0 0 14px":"0 14px 14px 0"};overflow:hidden;aspect-ratio:16/10;position:relative;opacity:${off?.4:1};transition:opacity .3s">${apt(100,c.id)}<div class="kmap" data-rv="${c.lat},${c.lng}" data-id="${c.id}" style="position:absolute;left:-16.67%;top:0;width:300%;height:320%;transform:scale(.4445);transform-origin:0 0"></div><button class="rvshield" data-act="wcpick" data-k="${k}" aria-label="${esc(c.name)} 고르기"></button>${mine?`<span aria-hidden="true" style="position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 3px #eaa52c;pointer-events:none"></span>`:""}</div>${L&&W.pk==null?`<span class="ddvs-b" aria-hidden="true" style="left:auto;right:-1.5px;transform:translate(50%,-50%);z-index:3;width:30px;height:30px;box-shadow:0 0 0 3px var(--card),0 2px 8px rgba(16,26,48,.25)">VS</span>`:""}</div>`;
     return `<div style="position:relative;z-index:${L?2:1};min-width:0;display:flex;flex-direction:column">${pic}<div style="padding:0 4px;display:flex;flex-direction:column;flex:1"><b style="display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;min-height:2.6em;font-size:17px;line-height:1.3;word-break:keep-all"><span>${nmFit(c.name,7)}</span></b><span class="xs" style="display:block;margin:1px 0 8px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(c.gu)} ${esc(c.dong)}</span>${mine?`<span style="display:flex;justify-content:center;margin-top:10px"><span class="ddmine" style="display:inline-flex;align-items:center;gap:3px;padding:2px 10px;border-radius:999px;background:#eaa52c;color:#fff;font-size:12.5px;font-weight:800">${ic("check",11,3.2)}내 선택</span></span>`:`<button class="ddpick" data-act="wcpick" data-k="${k}" ${off?"disabled":""} style="margin-top:10px;width:100%;display:inline-flex;align-items:center;justify-content:center;gap:5px;opacity:${off?.4:1}">${ic("crown",15,2.4)}여기</button>`}</div></div>`};
   return hd(rn==="결승"?"결승":`${rn} ${W.i+1}/${tot}`,`<span class="xs" style="margin-left:auto">${QBL[o.b]}</span>`)+`${wcSeg(W)}
-    <section style="margin:12px 20px 0;padding:14px;border-radius:16px;border:1px solid var(--line);background:var(--card)"><div class="ddq one"><b>어디서 살고 싶어요?</b></div>
+    <section style="margin:12px 20px 0;padding:14px;border-radius:16px;border:1px solid var(--line);background:var(--card)"><div class="ddq one"><b>어디서 살고 싶어요?</b></div>${o.bu!=null?`<div class="xs" style="margin-top:2px;text-align:center">모두 ${o.rent?"전세 ":""}${o.bu}억 ±10% 단지예요</div>`:""}
     <div style="position:relative;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px;margin-top:12px">${opt(CID[a],0,1)}${opt(CID[b],1,0)}</div>${wcCmp(CID[a],CID[b])}</section>`}
 // 대진표 그림: 16곳이 둘씩 줄어 가운데 트로피로 모여요 · 선이 차례로 그려진 뒤
 // 좌우에서 번갈아 한 곳이 금색으로 이기며 트로피까지 올라가고, 닿으면 트로피가 빛나요 (반복 · 움직임 줄이기면 멈춰요)
@@ -8517,7 +8517,7 @@ document.addEventListener("click",async e=>{
     if(A3==="wckids"){S.fitTouched=1;S.qOnb=0;S.fitOpen=true;saveFit();go("fit");setTimeout(()=>{const el=$("fs-k");if(el)el.scrollIntoView({behavior:"smooth",block:"center"})},120);return}
     if(A3==="wcrt"){const W=S.wc;if(W){W.rt=0;clearTimeout(W.rtT)}render();scrollTo(0,0);return}
     if(A3==="wcjump"){const el=document.querySelector(`#fitres [data-go="score-${CSS.escape(ds.id||"")}"]`);if(el){el.scrollIntoView({behavior:"smooth",block:"center"});el.classList.remove("wcflash");void el.offsetWidth;el.classList.add("wcflash");return}}
-    if(A3==="wcres"||A3==="wcjump"){const t=S.fit.wct;if(!(S.wc&&S.wc.win===t.w)){const f=S.fit;S.wc={win:t.w,tg:[[t.k,t.n,t.v]],A:{[t.w]:t.amt},z:t.z||16,H:[],L:[],R:[[]],i:0,o:{b:f.band==null?1:f.band,w:f.w1||"",rent:QRM(f)}}}go("wc");scrollTo(0,0);return}
+    if(A3==="wcres"||A3==="wcjump"){const t=S.fit.wct;if(!(S.wc&&S.wc.win===t.w)){const f=S.fit;S.wc={win:t.w,tg:[[t.k,t.n,t.v]],A:{[t.w]:t.amt},z:t.z||16,H:[],L:[],R:[[]],i:0,o:{b:f.band==null?1:f.band,w:f.w1||"",rent:QRM(f),bu:f.budget}}}go("wc");scrollTo(0,0);return}
     if(A3==="wcshare"){const W=S.wc,c=CID[W.win];shareOut(SHO+"/q?w="+encodeURIComponent(c.id)+"&t="+wcTags()[0][0],`나는 ${wcTags()[0][1]}래! 너는 무슨 파야?\n내 이상형 아파트는 ${nmCore(c.name)} · 16강으로 1분이면 나와 👉`,"이상형 월드컵");qe("wcshare");return}
     if(A3==="thrun"){thumbRun();return}
     if(A3==="opsrpt"){const el=document.getElementById("opsrpt");if(el)el.scrollIntoView({behavior:"smooth",block:"start"});return}
