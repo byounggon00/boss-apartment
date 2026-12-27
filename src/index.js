@@ -127,7 +127,7 @@ export default {
       const nm = /^[A-Za-z0-9_-]{2,20}$/.test(w) ? (await names(env))[w] : "";
       const img = `${url.origin}/og-wc.png?v=20261226`;
       const title = nm ? `내 이상형 아파트는 ${nm}` : "살고 싶은 아파트, 16강으로 찾기";
-      const desc = nm ? `${TN[tk] ? "나는 " + TN[tk] + " · " : ""}너도 16강으로 찾아봐` : "3가지만 고르면 바로 시작 · 1분이면 내 이상형 아파트";
+      const desc = nm ? `${TN[tk] ? "나는 " + TN[tk] + " · " : ""}너는 무슨 파일까? 16강으로 찾아봐` : "3가지만 고르면 바로 시작 · 1분이면 내 이상형 아파트";
       const set = (v) => ({ element: (e) => e.setAttribute("content", v) });
       return new HTMLRewriter()
         .on("title", { element: (e) => e.setInnerContent(title) })
