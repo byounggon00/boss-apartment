@@ -2893,12 +2893,12 @@ function quickTop(n=3){return quickAll().L.slice(0,n)}
 let QRK=null;function quickAll(){const f=S.fit,key=JSON.stringify([S.exS,f.w1,f.w2,f.kids,f.budget,f.band,f.pri,f.pv,f.facs,f.sch,f.gus,f.priv,PRIV.length,QRM(f),Object.keys(RENT).length,f.wct&&f.wct.k]);if(QRK&&QRK.key===key)return QRK;
   const ws=[wpOf(f.w1),wpOf(f.w2)].filter(Boolean),bd=f.band==null?1:f.band,PF=(f.pri||[]).filter(k=>PRIT[k]).map(k=>PRIT[k][1]);
   const RM=QRM(f),PX=c=>{if(RM){const r=rOK(c,bd);return r?r[0]:null}const x=bInfo(c,bd);return x?x[2]:null};
-  const all=C.filter(c=>!c.rb&&!(S.exS&&c.units<MINU)&&PX(c)!=null).map(c=>{const amt=PX(c);return {c,v:Math.round((fitScore(c,f,ws).total+wcBon(c,amt))*10)/10,amt,ok:(f.budget==null||amt<=f.budget*10000)&&PF.every(t=>t(c))&&schOK(c,f)}}).sort((a,b)=>b.v-a.v);
+  const all=C.filter(c=>!c.rb&&!(S.exS&&c.units<MINU)&&PX(c)!=null).map(c=>{const amt=PX(c);return {c,v:Math.round((fitScore(c,f,ws).total+wcBon(c,amt))*10)/10,amt,ok:(f.budget==null||(amt<=budHi(f.budget)*10000&&amt>=budLo(f.budget)*10000))&&PF.every(t=>t(c))&&schOK(c,f)}}).sort((a,b)=>b.v-a.v);
   const L=all.filter(r=>r.ok);L.forEach((r,i)=>r.rk=i+1);QRK={key,L,all,ws,bd};return QRK}
 // 조건 순위에 없는 단지(그 평형 거래 없음·예산 밖)도 점수로 자리를 매겨요
 function qPos(c){const X=quickAll(),r=X.L.find(x=>x.c.id===c.id);if(r)return {rk:r.rk,v:r.v,in:1,n:X.L.length};
   const v=fitScore(c,S.fit,X.ws).total,rk=X.L.filter(x=>x.v>v).length+1,b=bInfo(c,X.bd),f=S.fit;
-  const why=c.rb?"재건축 단지":!b?"이 평형 거래 없음":(f.budget!=null&&b[2]>f.budget*10000)?"예산 밖":!schOK(c,f)?"고른 학교 밖":"고른 조건 밖";return {rk,v,in:0,n:X.L.length,why}}
+  const why=c.rb?"재건축 단지":!b?"이 평형 거래 없음":(f.budget!=null&&(b[2]>budHi(f.budget)*10000||b[2]<budLo(f.budget)*10000))?"예산 밖":!schOK(c,f)?"고른 학교 밖":"고른 조건 밖";return {rk,v,in:0,n:X.L.length,why}}
 // 왜 높은지: 고른 조건부터 근거를 보여줘요
 function whyFit(c){const f=S.fit,X=quickAll(),out=[];
   X.ws.forEach(w=>{const m=Math.round(commute(c,w));out.push(`${w[0].replace(/역$/,"")} ${m}분`)});
@@ -2934,10 +2934,10 @@ async function resShare(T,h,cond){const top=T.slice(0,3),nm=r=>r.c.name.replace(
   const msg=h.startsWith("fs-")?"이 조건으로 같이 봐요 👉":top.length?`제 맞춤 대장 1위는 ${nm(top[0])}${qjo(nm(top[0]),"이에요","예요")}. 조건을 넣으면 각자 1위가 나와요 👉`:"조건에 맞는 대장 1위를 찾아보세요 👉";
   return shareOut(u,msg,t)}
 async function fShare(){const {R}=fitRank(),f=S.fit;
-  const cond=[f.nh&&f.mode==="rent"?"전세":"매매",f.budget!=null?`${f.budget}억 이하`:"",BL[f.band]||"",f.kids.length?f.kids.map(k=>({y:"유아",e:"초등",m:"중등",h:"고등"})[k]).join("·")+" 자녀":""].filter(Boolean).join(" · ");
+  const cond=[f.nh&&f.mode==="rent"?"전세":"매매",f.budget!=null?budL(f.budget):"",BL[f.band]||"",f.kids.length?f.kids.map(k=>({y:"유아",e:"초등",m:"중등",h:"고등"})[k]).join("·")+" 자녀":""].filter(Boolean).join(" · ");
   return resShare(R,"fs-"+fsCode(),cond)}
 async function qShare(){const T=quickAll().L,f=S.fit;
-  const cond=[f.w1?`${f.w1.replace(/역$|DMC/g,"")} 출근`:"",(QKID.find(x=>x[0]===quickKid(f))||[0,""])[1]&&quickKid(f)!=="none"?`${QKID.find(x=>x[0]===quickKid(f))[1]} 자녀`:"",f.budget!=null?`${f.budget}억 이하`:""].filter(Boolean).join(" · ");
+  const cond=[f.w1?`${f.w1.replace(/역$|DMC/g,"")} 출근`:"",(QKID.find(x=>x[0]===quickKid(f))||[0,""])[1]&&quickKid(f)!=="none"?`${QKID.find(x=>x[0]===quickKid(f))[1]} 자녀`:"",f.budget!=null?budL(f.budget):""].filter(Boolean).join(" · ");
   return resShare(T,"qs-"+qCode(),cond)}
 // 결과 → 맞대결: 비슷한 두 단지를 사람들은 어떻게 골랐는지
 function qDuelBtn(a,b,head){const x=duelAll(a.id,b.id,""),m=(x.m||[]).length;
@@ -3110,7 +3110,7 @@ function vQuick(){const f=S.fit,ans=S.qAns||(S.qAns={});
     ${(()=>{const R=QRM(f),BMIN=R?2:5,BMAX=R?20:30,bv=f.budget==null?BMAX+1:Math.max(BMIN,Math.min(BMAX,f.budget)),pct=Math.round((bv-BMIN)/(BMAX+1-BMIN)*100);
       // 예산: 막대로 1억 단위 · 맨 오른쪽이 '무관'
       return `<div class="qcard q-n${ans.b?" ok":""}${nxt==="b"?" nx":""}"><div class="qey"><span class="num">03</span>평형 · ${R?"전세 예산":"예산"}</div><div class="qopts" style="--qc:3" role="group" aria-label="평형">${[[0,"59㎡"],[1,"84㎡"],[2,"대형"]].map(([v,l])=>`<button class="qt" data-qf="z:${v}" aria-pressed="${bd===v}">${l}</button>`).join("")}</div>
-      <div class="qsl" style="display:flex;align-items:baseline;justify-content:space-between"><span>${R?"전세 예산":"예산"}</span><b id="qbudv" class="num" style="font-size:17px;color:var(--or2)">${bv>BMAX?"무관":bv+"억 이하"}</b></div>
+      <div class="qsl" style="display:flex;align-items:baseline;justify-content:space-between"><span>${R?"전세 예산":"예산"}</span><b id="qbudv" class="num" style="font-size:17px;color:var(--or2)">${bv>BMAX?"무관":`${bv}억`}</b></div>
       <input type="range" id="qbud" class="qrng" min="${BMIN}" max="${BMAX+1}" step="1" value="${bv}" data-max="${BMAX}" aria-label="예산" style="--p:${pct}%">
       <div class="num" style="display:flex;justify-content:space-between;margin-top:2px;font-size:12.5px;color:var(--mute)"><span>${BMIN}억</span><span>무관</span></div></div>`})()}
     <button data-act="qmore" style="display:flex;align-items:center;justify-content:center;gap:4px;width:100%;margin:2px 0 6px;padding:8px 0;border:0;background:none;color:var(--mute);font-size:13.5px;font-weight:600">${ic("plus",11,2.6)}세부 조건 · 다른 역 · 학교 지정 · 금액 직접 ›</button>
@@ -3245,7 +3245,7 @@ function vOdsAdm(){const P=odsPairs(),done=P.all-P.todo.length,pc=Math.round(don
 function qVerdict(c,rv){const K=rankDong(c.dong).find(x=>x.lr===1);if(!K)return "";const same=K.c.id===c.id;
   return `<div class="${rv?"qrv":""}" style="${rv?"animation-delay:1.7s;":""}display:flex;align-items:center;gap:8px;margin-top:10px;padding:11px 12px;border-radius:12px;background:var(--panel);font-size:14.5px;line-height:1.45;color:var(--ink2)">${same?`<b style="flex:none;padding:1px 7px;border-radius:5px;background:var(--gf);color:var(--ongf);font-size:12.5px">일치</b><span style="min-width:0">내 1위가 <b style="color:var(--ink)">${esc(c.dong)} 대장</b>과 같아요</span>`:`<b style="flex:none;padding:1px 7px;border-radius:5px;background:var(--nv);color:var(--onnv);font-size:12.5px">반전</b><span style="min-width:0">${esc(c.dong)} 대장은 <b style="color:var(--ink)">${esc(K.c.name)}</b>, 나한테는 여기가 1위</span>`}</div>`}
 function vQuickRes(){if(ls.get("dj2-quick")!=="1"){ls.set("dj2-quick","1");saveFit()}const f=S.fit,X=quickAll(),bd=X.bd,top=X.L.slice(0,3),k=quickKid(f),pk=(f.pri||[])[0]||"";
-  const sum=[QRM(f)?"전세":"매매",f.budget!=null?`${f.budget}억 이하`:"예산 무관",QBL[bd],(f.gus||[]).length?f.gus.join("·"):"",f.w1?`${String(f.w1).replace(/역$|DMC/g,"")} 출근`:"",k&&k!=="none"?`${(QKID.find(x=>x[0]===k)||[0,""])[1]} 자녀`:"",pk?{new:"새 아파트",big:"대단지",stn:"역세권",fac:"커뮤니티",park:"주차 여유"}[pk]:""].filter(Boolean);
+  const sum=[QRM(f)?"전세":"매매",f.budget!=null?budL(f.budget):"예산 무관",QBL[bd],(f.gus||[]).length?f.gus.join("·"):"",f.w1?`${String(f.w1).replace(/역$|DMC/g,"")} 출근`:"",k&&k!=="none"?`${(QKID.find(x=>x[0]===k)||[0,""])[1]} 자녀`:"",pk?{new:"새 아파트",big:"대단지",stn:"역세권",fac:"커뮤니티",park:"주차 여유"}[pk]:""].filter(Boolean);
   const rv=S.qRv!==qCode();if(rv)S.qRv=qCode();const row=(r,i)=>`<button data-go="score-${r.c.id}" class="qrow qbig${rv&&i<3?" qrv":""}" style="${rv&&i<3?`animation-delay:${[1.1,.55,0][i]}s`:""}"><span class="qrk" style="border-radius:50%;color:#fff;background:${i?"var(--panel)":"#9a6a0a"};${i?"color:var(--ink)":""}">${i?i+1:ic("crown",16,2.4)}</span><span style="min-width:0"><b style="display:block;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(r.c.name)}${kingTag(r.c)}${smTag(r.c)}</b><span class="xs">${esc(r.c.dong)} · ${BLx(r.c,bd)} ${QRM(S.fit)?"전세 ":"매매 "}${(Math.round(r.amt/1000)/10).toLocaleString()}억${QRM(S.fit)?(t=>t?` · ${t}`:"")(jrTag(r.amt,(bInfo(r.c,bd)||[])[2])):""}</span><span class="xs" style="display:block;margin-top:2px;color:var(--ink2);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(whyFit(r.c).slice(0,2).join(" · "))}</span></span><b class="num" style="font-size:19px;color:var(--sc)">${f1(r.v)}</b></button>`;
   return `<div class="top" style="padding-top:10px"><button class="back" data-go="quick" aria-label="조건으로">${ic("back",18)}</button><div class="brand" style="font-size:17px"><span style="color:var(--or2)">내</span> 대장 결과</div></div>
   ${S.qFrom==="share"?`<button data-act="qfresh" style="display:flex;align-items:center;gap:12px;width:calc(100% - 24px);margin:6px 20px 0;padding:12px 14px;border-radius:14px;border:1px solid var(--line);background:var(--card);color:inherit;text-align:left"><span style="flex:none;width:36px;height:36px;border-radius:18px;background:var(--panel);display:flex;align-items:center;justify-content:center;color:var(--sc)">${ic("user",18,2)}</span><span style="flex:1;min-width:0"><span class="xs" style="display:block">친구가 보낸 결과예요</span><b style="display:block;font-size:17px;margin-top:1px">나는 어디가 1위일까?</b></span><span style="flex:none;padding:7px 12px;border-radius:999px;background:var(--nv);color:var(--onnv);font-size:13.5px;font-weight:800;white-space:nowrap">30초 해보기 ›</span></button>`:""}
@@ -3662,7 +3662,8 @@ const BMAX=40.5;
 // 예산 슬라이더는 눈금이 고르지 않아요: 매매는 가운데가 10억, 전세는 가운데가 5억 · 오른쪽 끝은 무관
 const BKN=rm=>rm?[[0,1],[50,5],[75,10],[96,20]]:[[0,1],[50,10],[75,20],[96,40]];
 const b2p=(v,rm)=>{const K=BKN(rm);if(v==null)return 100;if(v<=K[0][1])return 0;for(let i=1;i<K.length;i++)if(v<=K[i][1])return K[i-1][0]+(v-K[i-1][1])/(K[i][1]-K[i-1][1])*(K[i][0]-K[i-1][0]);return 98};
-const p2b=(p,rm)=>{const K=BKN(rm);if(p>=99)return null;if(p>=96)return K[3][1];let v=K[0][1];for(let i=1;i<K.length;i++)if(p<=K[i][0]){v=K[i-1][1]+(p-K[i-1][0])/(K[i][0]-K[i-1][0])*(K[i][1]-K[i-1][1]);break}return v<10?Math.round(v*2)/2:Math.round(v)};const budL=v=>v==null||v>=BMAX?"무관":(v%1?v.toFixed(1):v)+"억 이하";
+const p2b=(p,rm)=>{const K=BKN(rm);if(p>=99)return null;if(p>=96)return K[3][1];let v=K[0][1];for(let i=1;i<K.length;i++)if(p<=K[i][0]){v=K[i-1][1]+(p-K[i-1][0])/(K[i][0]-K[i-1][0])*(K[i][1]-K[i-1][1]);break}return v<10?Math.round(v*2)/2:Math.round(v)};// 가격대: 고른 금액의 90%~110% (19억 → 17~21억) · 훨씬 싸거나 비싼 단지가 섞이지 않게
+const budLo=v=>Math.round(v*0.9),budHi=v=>Math.round(v*1.1),budL=v=>v==null||v>=BMAX?"무관":`${v%1?v.toFixed(1):v}억`;/* 화면엔 고른 금액 그대로, 실제 순위는 90~110% */
 // 자녀 조건: 학군 종합 점수(s)는 초등·중학교·학원과 겹치니 자녀를 고르면 겹치지 않는 항목으로만 나눠요
 const FW={none:{com:40,st:10,d:40,s:10},y:{com:35,st:5,d:30,care:15,el:15},e:{com:35,st:5,d:25,el:20,mi:5,ac:10},m:{com:35,st:5,d:20,el:5,mi:20,ac:15},h:{com:35,st:5,d:20,mi:5,hi:20,ac:15}};
 // 학군 하한선: 초·중·고 자녀를 골랐는데 학군이 서울 하위 20%면 감점 (하위 10%는 더 크게)
@@ -3687,7 +3688,7 @@ function fitRank(priO){
   const X=swCtx(),RES=X&&S.fbase==="res",base=X?(RES?score(X.h).total:fitScore(X.h,f,ws).total):null;
   // 무주택이 '전세로 찾기'를 고르면 예산·가격을 전세 중간값으로 봐요
   const RM=!X&&f.nh&&f.mode==="rent",PX=c=>{if(RM){const r=rOK(c,b);return r?[r[0],r[1]]:null}const x=bInfo(c,b);return x?[x[2],x[1]]:null};
-  const PF=(priO||f.pri||[]).filter(k=>PRIT[k]).map(k=>PRIT[k][1]);let pool=C.filter(c=>{const x=bInfo(c,b),p=PX(c);return x&&p&&!(S.exR&&c.rb)&&!(S.exS&&c.units<MINU)&&(X?c.id!==X.h.id&&(f.xb==null?canBuy(x[2]/10000,X.eq,X.sw):x[2]<=f.xb*10000):(f.budget==null||p[0]<=f.budget*10000))&&PF.every(t=>t(c))&&schOK(c,f)});
+  const PF=(priO||f.pri||[]).filter(k=>PRIT[k]).map(k=>PRIT[k][1]);let pool=C.filter(c=>{const x=bInfo(c,b),p=PX(c);return x&&p&&!(S.exR&&c.rb)&&!(S.exS&&c.units<MINU)&&(X?c.id!==X.h.id&&(f.xb==null?canBuy(x[2]/10000,X.eq,X.sw):x[2]<=f.xb*10000):(f.budget==null||(p[0]<=budHi(f.budget)*10000&&p[0]>=budLo(f.budget)*10000)))&&PF.every(t=>t(c))&&schOK(c,f)});
   let R=pool.map(c=>{const p=PX(c);return {c,f:fitScore(c,f,ws),amt:p[0],n:p[1]}});
   R.forEach(r=>r.sv=RES?score(r.c).total:X?r.f.total:Math.round((r.f.total+wcBon(r.c,r.amt))*10)/10);
   let near=[],more=0;
@@ -9201,7 +9202,7 @@ document.addEventListener("click",async e=>{
 const DPHIN=(()=>{const i=document.createElement("input");i.type="file";i.accept="image/*";i.style.display="none";i.setAttribute("aria-hidden","true");document.body.appendChild(i);i.addEventListener("change",()=>{const f=i.files&&i.files[0],d=i.dataset.d,c=i.dataset.c||"";i.value="";if(!f||!d)return;if(!me){ov="login";render();return}if(S.dphNew&&S.dphNew.url)URL.revokeObjectURL(S.dphNew.url);S.dphNew={f,d,c,url:URL.createObjectURL(f),cap:"",pc:null};ov="dphnew";render();dphPre(S.dphNew)});return i})();
 function dphPick(d,c){DPHIN.dataset.d=d||"";DPHIN.dataset.c=c||"";DPHIN.click()}
 document.addEventListener("click",e=>{const lb=e.target.closest&&e.target.closest("label");const inp=lb&&lb.querySelector("input[data-dphup]");if(!inp)return;e.preventDefault();e.stopPropagation();dphPick(inp.dataset.dphup,inp.dataset.c)},true);
-document.addEventListener("input",e=>{if(e.target.id==="qbud"){const t=e.target,v=+t.value,mx=+t.dataset.max,o=$("qbudv");if(o)o.textContent=v>mx?"무관":v+"억 이하";t.style.setProperty("--p",Math.round((v-+t.min)/(+t.max-+t.min)*100)+"%")}});
+document.addEventListener("input",e=>{if(e.target.id==="qbud"){const t=e.target,v=+t.value,mx=+t.dataset.max,o=$("qbudv");if(o)o.textContent=v>mx?"무관":`${v}억`;t.style.setProperty("--p",Math.round((v-+t.min)/(+t.max-+t.min)*100)+"%")}});
 document.addEventListener("change",e=>{
   if(e.target.id==="qbud"){const t=e.target,v=+t.value,mx=+t.dataset.max,f=S.fit,A2=S.qAns||(S.qAns={});f.budget=v>mx?null:v;A2.b=1;if(f.budget!=null&&myHome())f.swoff=1;saveFit();const y=scrollY;render();scrollTo(0,y);return}
   if(e.target.id==="odpfile"){const f=e.target.files&&e.target.files[0];if(f){S.odpF=Object.assign(S.odpF||{},{f,cap:($("odpcap")||{}).value||"",src:($("odpsrc")||{}).value||""});const n=$("odpfn");if(n)n.textContent=f.name}return}
