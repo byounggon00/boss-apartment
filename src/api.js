@@ -946,7 +946,7 @@ export async function handleApi({ request, env, params, ctx }) {
     // 좋아요: 로그인한 사람만 · 사진마다 한 사람 한 번 (댓글은 없어요)
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS dphl (id TEXT, uid TEXT, at INTEGER, PRIMARY KEY (id, uid))").run();
     // 이번 주(월요일 0시 KST부터) 좋아요 수 = 이번 주 대표 사진을 고르는 기준
-    const W7 = 7 * 864e5, wk0 = Math.floor((Date.now() + 9 * 3600e3 - 4 * 864e5) / W7) * W7 + 4 * 864e5 - 9 * 3600e3;
+    const dy0 = Math.floor((Date.now() + 9 * 3600e3) / 864e5) * 864e5 - 9 * 3600e3, W7 = 7 * 864e5, wk0 = Math.floor((Date.now() + 9 * 3600e3 - 4 * 864e5) / W7) * W7 + 4 * 864e5 - 9 * 3600e3;
     const DMAX = 3, okD = (x) => typeof x === "string" && x.length >= 2 && x.length <= 20 && /^[가-힣0-9·.()]+$/.test(x);
     const s = await session(env, request), uid = s && s.provider !== "guest" ? s.uid : null;
     if (route === "dph" && method === "GET") {
@@ -955,13 +955,13 @@ export async function handleApi({ request, env, params, ctx }) {
       // 전체 사진 보기: 최신순(new) · 좋아요순(lk) · 60장씩 이어 보기(off)
       const so = url.searchParams.get("sort") === "lk" ? "lk DESC, at DESC" : "at DESC", off = Math.max(0, Math.min(100000, parseInt(url.searchParams.get("off") || "0", 10) || 0));
       const { results } = await env.DB.prepare("SELECT id, uid, at, cap, src, nk, (SELECT COUNT(*) FROM dphl l WHERE l.id = dph.id) AS lk, (SELECT COUNT(*) FROM dphl l WHERE l.id = dph.id AND l.at >= ?) AS wl, (SELECT COUNT(*) FROM dphl l WHERE l.id = dph.id AND l.uid = ?) AS ml FROM dph WHERE d = ? AND hid = 0 ORDER BY " + so + " LIMIT 60 OFFSET ?").bind(wk0, uid || "-", d, off).all();
-      // 이번 주 대표 사진: 이번 주 좋아요가 가장 많은 사진 (2개 이상일 때만)
+      // 오늘 대표 사진: 오늘(KST 0시부터) 좋아요가 가장 많은 사진, 없으면 전체 좋아요가 가장 많은 사진
       // 동네 대표 사진: 이번 주 좋아요가 가장 많은 주민 사진 · 이번 주에 없으면 지금까지 좋아요가 가장 많은 사진 (1개 이상)
-      const top = await env.DB.prepare("SELECT id, nk, cap, (SELECT COUNT(*) FROM dphl l WHERE l.id = dph.id AND l.at >= ?) AS wl, (SELECT COUNT(*) FROM dphl l WHERE l.id = dph.id) AS lk FROM dph WHERE d = ? AND hid = 0 AND (src IS NULL OR src = '') ORDER BY wl DESC, lk DESC, at DESC LIMIT 1").bind(wk0, d).first();
+      const top = await env.DB.prepare("SELECT id, nk, cap, (SELECT COUNT(*) FROM dphl l WHERE l.id = dph.id AND l.at >= ?) AS dl, (SELECT COUNT(*) FROM dphl l WHERE l.id = dph.id AND l.at >= ?) AS wl, (SELECT COUNT(*) FROM dphl l WHERE l.id = dph.id) AS lk FROM dph WHERE d = ? AND hid = 0 AND (src IS NULL OR src = '') ORDER BY dl DESC, lk DESC, at DESC LIMIT 1").bind(dy0, wk0, d).first();
       const cnt = await env.DB.prepare("SELECT COUNT(*) AS n FROM dph WHERE d = ? AND hid = 0").bind(d).first();
       // 예전 사진은 닉네임이 비어 있어요: 한 번 찾아서 채워 둬요
       for (const r of results || []) if (!r.nk && !r.src && r.uid && r.uid !== "admin") { const dc = await docOf(env, r.uid); r.nk = String(dc.nick || "").slice(0, 12); if (r.nk) await env.DB.prepare("UPDATE dph SET nk = ? WHERE id = ?").bind(r.nk, r.id).run(); }
-      return json({ L: (results || []).map((r) => ({ id: r.id, at: r.at, cap: r.cap || "", src: r.src || "", nk: r.src ? "" : r.nk || "", lk: r.lk || 0, wl: r.wl || 0, ml: !!r.ml, mine: !!uid && r.uid === uid })), n: (cnt && cnt.n) || 0, top: top && (top.wl >= 1 || top.lk >= 1) ? { id: top.id, nk: top.nk || "", wl: top.wl || 0, lk: top.lk || 0 } : null }, 200, { "cache-control": "no-store" });
+      return json({ L: (results || []).map((r) => ({ id: r.id, at: r.at, cap: r.cap || "", src: r.src || "", nk: r.src ? "" : r.nk || "", lk: r.lk || 0, wl: r.wl || 0, ml: !!r.ml, mine: !!uid && r.uid === uid })), n: (cnt && cnt.n) || 0, top: top && (top.dl >= 1 || top.lk >= 1) ? { id: top.id, nk: top.nk || "", dl: top.dl || 0, wl: top.wl || 0, lk: top.lk || 0 } : null }, 200, { "cache-control": "no-store" });
     }
     // 구 안 이번 주 인기 사진: 동네 여러 곳에서 이번 주 좋아요가 많은 사진 3장 (2개 이상)
     if (route === "dph/top" && method === "GET") {
@@ -1063,17 +1063,17 @@ export async function handleApi({ request, env, params, ctx }) {
             }
           } catch { /* 알림 실패는 좋아요에 영향 없어요 */ }
         }
-        // 이번 주 동네 대표 사진이 되면 올린 사람에게 한 번 알려요 (동네·주마다 한 번)
+        // 오늘 동네 대표 사진이 되면 올린 사람에게 한 번 알려요 (동네·날마다 한 번)
         if (ph.uid && ph.uid !== uid && ph.uid !== "admin") {
           try {
-            const tp = await env.DB.prepare("SELECT id, (SELECT COUNT(*) FROM dphl l WHERE l.id = dph.id AND l.at >= ?) AS wl FROM dph WHERE d = ? AND hid = 0 AND (src IS NULL OR src = '') ORDER BY wl DESC, at DESC LIMIT 1").bind(wk0, ph.d).first();
+            const tp = await env.DB.prepare("SELECT id, (SELECT COUNT(*) FROM dphl l WHERE l.id = dph.id AND l.at >= ?) AS wl FROM dph WHERE d = ? AND hid = 0 AND (src IS NULL OR src = '') ORDER BY wl DESC, at DESC LIMIT 1").bind(dy0, ph.d).first();
             if (tp && tp.id === id && tp.wl >= 2) {
               await env.DB.prepare("CREATE TABLE IF NOT EXISTS push_log (k TEXT PRIMARY KEY, at INTEGER)").run();
-              const tk = "dphtop|" + ph.d + "|" + wk0, had = await env.DB.prepare("SELECT 1 FROM push_log WHERE k = ?").bind(tk).first();
+              const tk = "dphtop|" + ph.d + "|d" + dy0, had = await env.DB.prepare("SELECT 1 FROM push_log WHERE k = ?").bind(tk).first();
               if (!had) {
                 await env.DB.prepare("INSERT INTO push_log (k, at) VALUES (?, ?)").bind(tk, Date.now()).run();
                 const dn = String(ph.d || "").replace(/\(.*\)/, "");
-                const job = sendTo(env, ph.uid, { t: `내 사진이 이번 주 ${dn} 대표 사진이 됐어요`, b: `이번 주 좋아요 ${tp.wl}개 · 동네 사진첩 맨 앞에 보여요`, u: "/#home" }, new URL(request.url).origin).catch(() => {});
+                const job = sendTo(env, ph.uid, { t: `내 사진이 오늘 ${dn} 대표 사진이 됐어요`, b: `오늘 좋아요 ${tp.wl}개 · 동네 화면 맨 위에 보여요`, u: "/#home" }, new URL(request.url).origin).catch(() => {});
                 if (ctx && ctx.waitUntil) ctx.waitUntil(job); else await job;
               }
             }
