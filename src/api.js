@@ -956,11 +956,12 @@ export async function handleApi({ request, env, params, ctx }) {
       const so = url.searchParams.get("sort") === "lk" ? "lk DESC, at DESC" : "at DESC", off = Math.max(0, Math.min(100000, parseInt(url.searchParams.get("off") || "0", 10) || 0));
       const { results } = await env.DB.prepare("SELECT id, uid, at, cap, src, nk, (SELECT COUNT(*) FROM dphl l WHERE l.id = dph.id) AS lk, (SELECT COUNT(*) FROM dphl l WHERE l.id = dph.id AND l.at >= ?) AS wl, (SELECT COUNT(*) FROM dphl l WHERE l.id = dph.id AND l.uid = ?) AS ml FROM dph WHERE d = ? AND hid = 0 ORDER BY " + so + " LIMIT 60 OFFSET ?").bind(wk0, uid || "-", d, off).all();
       // 이번 주 대표 사진: 이번 주 좋아요가 가장 많은 사진 (2개 이상일 때만)
-      const top = await env.DB.prepare("SELECT id, nk, cap, (SELECT COUNT(*) FROM dphl l WHERE l.id = dph.id AND l.at >= ?) AS wl FROM dph WHERE d = ? AND hid = 0 AND (src IS NULL OR src = '') ORDER BY wl DESC, at DESC LIMIT 1").bind(wk0, d).first();
+      // 동네 대표 사진: 이번 주 좋아요가 가장 많은 주민 사진 · 이번 주에 없으면 지금까지 좋아요가 가장 많은 사진 (1개 이상)
+      const top = await env.DB.prepare("SELECT id, nk, cap, (SELECT COUNT(*) FROM dphl l WHERE l.id = dph.id AND l.at >= ?) AS wl, (SELECT COUNT(*) FROM dphl l WHERE l.id = dph.id) AS lk FROM dph WHERE d = ? AND hid = 0 AND (src IS NULL OR src = '') ORDER BY wl DESC, lk DESC, at DESC LIMIT 1").bind(wk0, d).first();
       const cnt = await env.DB.prepare("SELECT COUNT(*) AS n FROM dph WHERE d = ? AND hid = 0").bind(d).first();
       // 예전 사진은 닉네임이 비어 있어요: 한 번 찾아서 채워 둬요
       for (const r of results || []) if (!r.nk && !r.src && r.uid && r.uid !== "admin") { const dc = await docOf(env, r.uid); r.nk = String(dc.nick || "").slice(0, 12); if (r.nk) await env.DB.prepare("UPDATE dph SET nk = ? WHERE id = ?").bind(r.nk, r.id).run(); }
-      return json({ L: (results || []).map((r) => ({ id: r.id, at: r.at, cap: r.cap || "", src: r.src || "", nk: r.src ? "" : r.nk || "", lk: r.lk || 0, wl: r.wl || 0, ml: !!r.ml, mine: !!uid && r.uid === uid })), n: (cnt && cnt.n) || 0, top: top && top.wl >= 2 ? { id: top.id, nk: top.nk || "", wl: top.wl } : null }, 200, { "cache-control": "no-store" });
+      return json({ L: (results || []).map((r) => ({ id: r.id, at: r.at, cap: r.cap || "", src: r.src || "", nk: r.src ? "" : r.nk || "", lk: r.lk || 0, wl: r.wl || 0, ml: !!r.ml, mine: !!uid && r.uid === uid })), n: (cnt && cnt.n) || 0, top: top && (top.wl >= 1 || top.lk >= 1) ? { id: top.id, nk: top.nk || "", wl: top.wl || 0, lk: top.lk || 0 } : null }, 200, { "cache-control": "no-store" });
     }
     // 구 안 이번 주 인기 사진: 동네 여러 곳에서 이번 주 좋아요가 많은 사진 3장 (2개 이상)
     if (route === "dph/top" && method === "GET") {
