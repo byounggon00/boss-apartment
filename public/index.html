@@ -9522,7 +9522,7 @@ if(S.logged==="")S.logged=null;
 {const pm=location.pathname.match(/^\/p\/([a-f0-9]{10})\/?$/);if(pm&&!location.hash)try{history.replaceState(null,"","#poll-"+pm[1])}catch(_){}}
 {const rm=location.pathname.match(/^\/r\/([a-f0-9]{10})\/?$/);if(rm&&!location.hash)try{history.replaceState(null,"","/#rpt-"+rm[1])}catch(_){}}
 {const dm=location.pathname.match(/^\/d\/([A-Za-z0-9]+-[A-Za-z0-9]+(?:-[a-z0-9]{1,8})?)\/?$/);if(dm&&!location.hash)try{history.replaceState(null,"","/#duel-"+dm[1])}catch(_){}}
-{try{const w=new URLSearchParams(location.search).get("w");if(w&&/^[A-Za-z0-9]{3,20}$/.test(w)){S.wDef=w;history.replaceState(null,"","/"+location.hash)}}catch(_){}}
+{try{const w=new URLSearchParams(location.search).get("w");/* 이상형 월드컵 공유 링크(/q?w=…)의 w는 우승 단지 · 여기서 쓰는 w와 다른 뜻이라 건너뛰어요 */if(w&&/^[A-Za-z0-9]{3,20}$/.test(w)&&!/^\/q\/?$/.test(location.pathname)){S.wDef=w;history.replaceState(null,"","/"+location.hash)}}catch(_){}}
 {if(/^\/q\/?$/.test(location.pathname)&&!location.hash){S.qInv=1;S.wcIn=1;setTimeout(()=>qe("wcin"),0);try{history.replaceState(null,"","/#quick")}catch(_){}}}
 {try{const hp=location.pathname.match(/^\/h\/([a-f0-9]{10})\/?$/),t=hp?hp[1]:new URLSearchParams(location.search).get("help");if(t&&/^[a-f0-9]{10}$/.test(t)){try{history.replaceState(null,"","/#quiz")}catch(_){}
   fetch("/api/help?t="+t).then(r=>r.ok?r.json():null).then(j=>{if(!j||!j.d||!C.some(c=>c.dong===j.d)){toast("부탁 링크가 지났거나 없어요");return}
