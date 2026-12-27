@@ -118,7 +118,7 @@ export async function opsStats(env) {
     qdn: await one('SELECT COUNT(*) AS n FROM qdn WHERE "on" = 1') };
   // 이상형 월드컵: 시작·완주(사람·판) · 여러 판 한 사람 · 이어서 하기 · 공유와 공유로 온 사람 · 취향 비율 · 우승 단지 Top 10 (운영자만)
   const wq = async (e) => [await qv(e, today), await qv(e, d7)];
-  const wc = { start: await wq("wcstart"), done: await wq("wcdone"), resume: await wq("wcresume"), share: await wq("wcshare"), inn: await wq("wcin"), indone: await wq("wcindone"), again: await wq("wcagain"), home: await wq("wchome"), homein: await wq("wchomein"), homecmp: await wq("wchomecmp"), lhome: await wq("lhome"), iosg: await wq("iosguide"),
+  const wc = { start: await wq("wcstart"), done: await wq("wcdone"), resume: await wq("wcresume"), share: await wq("wcshare"), inn: await wq("wcin"), indone: await wq("wcindone"), again: await wq("wcagain"), home: await wq("wchome"), homein: await wq("wchomein"), homecmp: await wq("wchomecmp"), lhome: await wq("lhome"), iosg: await wq("iosguide"), hlstart: await wq("hlstart"), hlend: await wq("hlend"), hlshare: await wq("hlshare"), hlin: await wq("hlin"), hlold: await wq("hlold"),
     multi: await one(`SELECT COUNT(*) AS n FROM (SELECT vid FROM qev WHERE e = 'wcdone' AND day >= ? AND ${EX} GROUP BY vid HAVING SUM(n) >= 2)`, d7), tastes: [], wins: [] };
   try { const { results } = await env.DB.prepare(`SELECT substr(e, 4) k, COUNT(DISTINCT vid) u FROM qev WHERE substr(e, 1, 3) = 'wt_' AND day >= ? AND ${EX} GROUP BY e ORDER BY u DESC`).bind(d7).all(); wc.tastes = (results || []).map((r) => [r.k, r.u]); } catch {}
   try { const { results } = await env.DB.prepare(`SELECT id, COUNT(DISTINCT vid) u FROM wcwin WHERE day >= ? AND ${EX} GROUP BY id ORDER BY u DESC LIMIT 10`).bind(d7).all(); wc.wins = (results || []).map((r) => [r.id, r.u]); } catch {}
@@ -1937,7 +1937,7 @@ export async function handleApi({ request, env, params, ctx }) {
       let b = {}; try { b = await request.json(); } catch {}
       const vid = String(b.vid || ""), E = b.E && typeof b.E === "object" ? b.E : {};
       if (!/^[a-z0-9]{8,24}$/.test(vid)) return json({ ok: 0 }, 400);
-      const OK = ["open", "q", "ok", "d5", "d5done", "share", "team", "map", "h2h", "more", "lrn", "learnopen", "trp", "qkprev", "goalset", "qdstart", "qdgo", "qdtk", "qdtkd", "qdbonus", "qdpr", "qdwarm", "nq", "vs", "vssend", "vsjoin", "vsmore", "vspopgo", "vspopdong", "helpask", "helpin", "helpre", "wcstart", "wcdone", "wcresume", "wcagain", "wchome", "wchomein", "wchomecmp", "lhome", "iosguide", "wcshare", "wcin", "wcindone", "dtip", "stip"];
+      const OK = ["open", "q", "ok", "d5", "d5done", "share", "team", "map", "h2h", "more", "lrn", "learnopen", "trp", "qkprev", "goalset", "qdstart", "qdgo", "qdtk", "qdtkd", "qdbonus", "qdpr", "qdwarm", "nq", "vs", "vssend", "vsjoin", "vsmore", "vspopgo", "vspopdong", "helpask", "helpin", "helpre", "wcstart", "wcdone", "wcresume", "wcagain", "wchome", "wchomein", "wchomecmp", "lhome", "iosguide", "wcshare", "wcin", "wcindone", "dtip", "stip", "hlstart", "hlend", "hlshare", "hlin", "hlold", "fund", "wcre", "fitedit", "wcdeep"];
       const st = [];
       for (const [e, v] of Object.entries(E)) { const n = Math.min(500, Math.floor(+v || 0)); if ((OK.includes(e) || /^lu_[a-z]{2}$/.test(e) || /^wt_(new|big|stn|sch|val|com|bal)$/.test(e)) && n > 0) st.push(env.DB.prepare("INSERT INTO qev (day, e, vid, n) VALUES (?, ?, ?, ?) ON CONFLICT (day, e, vid) DO UPDATE SET n = MIN(5000, n + excluded.n)").bind(day, e, vid, n)); }
       // 이상형 월드컵 우승 단지: 운영자 화면 집계용 (공개 순위·맞대결 집계에는 쓰지 않아요)

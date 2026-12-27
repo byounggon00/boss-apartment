@@ -146,7 +146,7 @@ export default {
       let r = null;
       try { r = await env.DB.prepare("SELECT h, t, d FROM shl WHERE id = ?").bind(mm[1]).first(); } catch { /* 없음 */ }
       if (!r || !/^(fs|qs)-[A-Za-z0-9_.~-]+$/.test(r.h)) return page;
-      const title = r.t || "맞춤 대장 Top 3", desc = r.d || "집값 말고 학군·교통·단지로만 매긴 순위";
+      const title = r.t || "내 집 찾기 Top 3", desc = r.d || "집값 말고 학군·교통·단지로만 매긴 순위";
       const set = (v) => ({ element: (e) => e.setAttribute("content", v) });
       return new HTMLRewriter()
         .on("head", { element: (e) => e.prepend(`<script>history.replaceState(null,"","/#${r.h}")</script>`, { html: true }) })
@@ -225,8 +225,10 @@ export default {
     // 저녁 9시(한국) 운영 요약 알림 — 12:03 UTC 회차에서 하루 한 번
     if (h === 12 && mi < 10) ctx.waitUntil(dailyOps(env).catch(() => {}));
     // 오늘의 대장전 알림: 낮 12시(한국) 열림 · 밤 9시 10분대(한국) 연속 기록 지키기 — 켠 사람만
-    if (h === 3 && mi >= 3 && mi < 8) ctx.waitUntil(qdNotify(env, "https://" + (env.CANON || "daejang.app"), "open").catch(() => {}));
-    if (h === 12 && mi >= 13 && mi < 18) ctx.waitUntil(qdNotify(env, "https://" + (env.CANON || "daejang.app"), "eve").catch(() => {}));
+    // 대장전은 잠시 쉬어요 (탭에서 뺌) → 알림도 보내지 않아요. 다시 열 때 QZ_ON 을 true 로
+    const QZ_ON = false;
+    if (QZ_ON && h === 3 && mi >= 3 && mi < 8) ctx.waitUntil(qdNotify(env, "https://" + (env.CANON || "daejang.app"), "open").catch(() => {}));
+    if (QZ_ON && h === 12 && mi >= 13 && mi < 18) ctx.waitUntil(qdNotify(env, "https://" + (env.CANON || "daejang.app"), "eve").catch(() => {}));
     // 오늘의 상식: 새벽 5시(한국) 문제 초안 만들기 → 운영자에게 알림 (승인하면 아침 7시부터 보여요)
     if (h === 20 && mi < 5) ctx.waitUntil(nqGen(env, nqDay(Date.now() + 36e5)).then((r) => adminPush(env, r.ok ? { t: "오늘의 상식 초안 " + r.n + "문제", b: "검토하고 승인해 주세요 · 운영 현황 화면", u: "/#opsadm" } : { t: "오늘의 상식 초안 실패", b: String(r.err || "").slice(0, 80), u: "/#opsadm" }, "nq|" + nqDay(Date.now() + 36e5))).catch(() => {}));
     // 학원(나이스): 한 달에 한 번 목록, 주소 좌표는 크론마다 조금씩 — 다 끝나면 아무 일도 안 해요
