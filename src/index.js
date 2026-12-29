@@ -8,6 +8,7 @@ import { runPlans } from "./plans.js";
 import { homeNotify, psNotify, weeklyDigest, duelFlip } from "./homenote.js";
 import { bust } from "./blob.js";
 import { runAca } from "./aca.js";
+import { runRebuild } from "./rebuild.js";
 const KAPT_CRON = "3-58/5 0-12 * * *"; // 한국 시간 오전 9시~밤 10시 (K-apt 서버가 밤에 자주 멈춰요)
 
 // 단지 id → 이름 (core.js 의 RAW 앞 두 칸). 인스턴스마다 한 번만 읽어요
@@ -233,6 +234,8 @@ export default {
     if (h === 20 && mi < 5) ctx.waitUntil(nqGen(env, nqDay(Date.now() + 36e5)).then((r) => adminPush(env, r.ok ? { t: "오늘의 상식 초안 " + r.n + "문제", b: "검토하고 승인해 주세요 · 운영 현황 화면", u: "/#opsadm" } : { t: "오늘의 상식 초안 실패", b: String(r.err || "").slice(0, 80), u: "/#opsadm" }, "nq|" + nqDay(Date.now() + 36e5))).catch(() => {}));
     // 학원(나이스): 한 달에 한 번 목록, 주소 좌표는 크론마다 조금씩 — 다 끝나면 아무 일도 안 해요
     ctx.waitUntil(runAca(env).catch(() => {}));
+    // 주변 개발 계획(서울시 정비사업 현황): 목록은 일주일마다, 좌표는 크론마다 조금씩 — 다 채우면 아무 일도 안 해요
+    ctx.waitUntil(runRebuild(env, 12).then((r) => (r.list || r.geo) && bust(env, "rebuild")).catch(() => {}));
     // 운영자가 올려 둔 수집 대기열(생활 편의·건축물대장·학교 공시·업무지구 시간)을 5분마다 조금씩
     ctx.waitUntil(runJobs(env, ctx, mi).catch(() => {}));
     // 맞대결 역전 알림: 낮 시간(한국 9시~밤 10시) 30분마다

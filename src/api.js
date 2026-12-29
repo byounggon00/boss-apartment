@@ -5,6 +5,7 @@ import { runSync, syncStatus, trJson, molitPing, tmapSet, rentJson, silvJson, mo
 import { runKapt, kaptJson, kaptStatus, kaptPing, kaptPick, kaptKeys } from "./kapt.js";
 import { runPresale, presaleJson, presaleStatus, presalePing } from "./presale.js";
 import { runPlans, plansJson, plansStatus } from "./plans.js";
+import { runRebuild, rebuildJson, rebuildStatus } from "./rebuild.js";
 import { homeNotify, weeklyDigest } from "./homenote.js";
 import { cached, bust } from "./blob.js";
 import { bldRun, bldJson } from "./bld.js";
@@ -2324,6 +2325,16 @@ export async function handleApi({ request, env, params, ctx }) {
     if (!(await isAdmin(env, request))) return json({ error: "admin only" }, 403);
     const o = new URL(request.url).origin;
     return json(url.searchParams.get("digest") ? await weeklyDigest(env, o) : await homeNotify(env, o), 200, { "cache-control": "no-store" });
+  }
+  // 주변 개발 계획 (서울시 정비사업 현황 · 순위와 무관한 참고 정보)
+  if (route === "rebuild" && method === "GET") {
+    return new Response(await cached(env, "rebuild", 3600e3, rebuildJson), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=1800" } });
+  }
+  // 운영자: /api/admin/rebuild (상태) · ?run=1 (좌표 더 채우기) · &force=1 (목록 새로 받기)
+  if (route === "admin/rebuild" && method === "GET") {
+    if (!(await isAdmin(env, request))) return json({ error: "admin only" }, 403);
+    if (url.searchParams.get("run")) { const r = await runRebuild(env, 40, !!url.searchParams.get("force")); await bust(env, "rebuild"); return json(r, 200, { "cache-control": "no-store" }); }
+    return json(await rebuildStatus(env), 200, { "cache-control": "no-store" });
   }
   if (route === "admin/plans") {
     if (!(await isAdmin(env, request))) return json({ error: "admin only" }, 403);
