@@ -1109,7 +1109,7 @@ const QK=RQ3;
 const WORD=["","별로예요","아쉬워요","보통이에요","좋아요","최고예요"];
 const lin=(v,best,worst)=>Math.max(0,Math.min(1,(v-worst)/(best-worst)));
 const f1=x=>(Math.round(x*10)/10).toFixed(1);
-const ls={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+const ls={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}},del(k){try{localStorage.removeItem(k)}catch(e){}}};
 const rnd=(id,k)=>{let h=2166136261;for(const ch of id+":"+k){h^=ch.charCodeAt(0);h=Math.imul(h,16777619)}return (h>>>0)%10000/10000};
 
 let S={dongKeep:ls.get("dj2-dpk")==="1",nos:ls.get("dj2-nos")==="1",heroBig:ls.get("dj2-herobig")!=="0",myv:ls.get("dj2-myv")==="grid"?"grid":"list",band:(v=>v==null?1:v===""?null:+v)(ls.get("dj2-band")),exR:ls.get("dj2-exr")==="1",exS:ls.get("dj2-exs")==="1",openK:new Set(),screen:"home",dong:(d=>DONGS.includes(d)?d:null)(ls.get("dj2-dong")),sel:null,gap:null,tab:"live",mode:"live",logged:ls.get("dj2-login"),pending:null,draft:null,msg:"",onbStep:0,onbPick:null};
@@ -1538,7 +1538,8 @@ let SAMPLE='<div class="xs pad" style="margin-top:12px">공공데이터 기준 �
 /* ---------- 내 정보 ---------- */
 // 새로고침 직후 서버 문서가 오기 전에도 내 닉네임·캐릭터가 바뀌어 보이지 않게, 마지막 값을 기기에 기억해 둬요
 let MYC0=null;function myCache(){if(!me)return null;const d=docs[me];if(d){const v={nick:d.nick,av:d.av};const j=JSON.stringify(v);if(j!==MYC0){MYC0=j;try{ls.set("dj2-myc-"+me,j)}catch(e){}}return null}try{return JSON.parse(ls.get("dj2-myc-"+me)||"null")}catch(e){return null}}
-function mine(){if(!me)return {};const d=docs[me];if(d){myCache();return d}return myCache()||{}}
+let WMIG=0;function mine(){if(!me)return {};const d=docs[me];if(d){myCache();if(!WMIG&&!d.wmig&&canWrite&&db){WMIG=1;setTimeout(()=>{try{saveDoc(x=>{const W=Array.isArray(x.watch)?x.watch:[];x.watch=[...new Set([...W,...Object.keys(x.likes||{}).filter(k=>CID[k])])];x.wmig=1})}catch(e){}},0)}return d}return myCache()||{}}
+// ↑ 관심 담기 → 실거래 알림으로 합치면서, 예전에 담아 둔 관심 단지를 한 번만 알림 켜짐으로 옮겨요
 // 로그인 없이 고른 우리 집 (이 휴대폰에만) · 로그인하면 계정으로 옮겨요
 function lhGet(){try{const o=JSON.parse(ls.get("dj2-lhome")||"null");return o&&CID[o.cid]?o:null}catch(e){return null}}
 function myHome(){const h=mine().home;if(h&&CID[h.cid])return CID[h.cid];const L=lhGet();return L?CID[L.cid]:null}
@@ -1604,7 +1605,7 @@ function partBlock(c,A,inCard,flat){
     <span aria-label="${l}" style="display:flex;align-items:center;justify-content:center;height:24px;${inCard?"transform:scale(.8)":""}">${icn}</span><span class="xs" style="font-size:${inCard?12.5:12.5}px;font-weight:800;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:${on?"#9a6a0a":subc||"var(--mute)"}">${sub}</span></button>`;
   const star=p.myLike?`<span class="${S.popId===c.id?"pop":""}" style="color:var(--or);display:inline-flex"><svg width="27" height="27" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21.2s-9-5.6-9-12.4A5 5 0 0 1 12 5.6a5 5 0 0 1 9 3.2c0 6.8-9 12.4-9 12.4z"/></svg></span>`:ic("heart",27,2);
   return `<div ${flat?"":`class="pad"`} style="${inCard&&flat?"margin-top:12px;":inCard?"padding:10px 12px;":flat?"margin-top:14px;":"margin-top:8px;"}display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px">
-    ${B(`data-like="${c.id}"`,p.myLike,star,p.myLike?"관심 중":"관심",p.myLike?"관심 담음":"관심 담기")}
+    ${(()=>{const on=myWatch().includes(c.id);return B(`data-wt="${c.id}"`,on,`<span class="${S.popId===c.id?"pop":""}" style="display:inline-flex;color:${on?"var(--or)":"inherit"}">${ic(on?"bell":"belloff",26,2)}</span>`,"실거래 알림",on?"알림 받는 중":"실거래 알림")})()}
     ${B(`data-act="ddpick" data-c="${c.id}" data-o="${op?op.id:""}" aria-label="맞대결 상대 고르기"`,false,ic("bolt",22,2),"맞대결","맞대결")}</div>`;
 }
 function ddpList(c,q){const sc=score(c).total,o=CID[S.ddpO],nq=x=>String(x||"").replace(/\s+/g,"").toLowerCase(),qq=nq(q);
@@ -9626,9 +9627,9 @@ document.addEventListener("click",async e=>{
   if(ds.act==="fsback"){if(S.fitBak){S.fit=S.fitBak;S.fitBak=null}S.fitShared=0;QRK=null;LCD=null;render();scrollTo(0,0);return}
   if(ds.act==="fskeep"){S.fitShared=0;S.fitBak=null;saveFit();toast("이 조건을 내 조건으로 저장했어요");render();return}
   if(ds.stw){const [cid,c2,lab]=ds.stw.split("|");if(!CID[cid])return;const f=()=>{ov="";S.stEd=cid;S.stIn=null;S.vTab=[cid,"s"];S.stC=c2==="life"?"move":(c2||"");S.stT=lab?`${lab} 때문에 골랐어요. `:"";S.stImg="";if(S.screen==="score-"+cid)render();else go("score-"+cid);setTimeout(()=>{const e=$("stin");if(e){e.scrollIntoView({block:"center"});e.focus();try{e.setSelectionRange(e.value.length,e.value.length)}catch(_){}}},300)};if(!needLogin(f))f();return}
-  if(ds.wt){const cid=ds.wt,f=()=>{const W=myWatch(),on=W.includes(cid);if(on){saveDoc(d=>{d.watch=(d.watch||[]).filter(x=>x!==cid)});toast("관심 단지 알림을 껐어요");return}
+  if(ds.wt){const cid=ds.wt,f=()=>{const W=myWatch(),on=W.includes(cid);if(on){saveDoc(d=>{d.watch=(d.watch||[]).filter(x=>x!==cid);if(d.likes)delete d.likes[cid]});toast("실거래 알림을 껐어요");return}
       if(W.length>=wSlots()&&!PTOFF){if(myBal()<PT.wslot){toast(`알림 칸이 다 찼어요 · 한 칸 더는 ${PT.wslot}P (지금 ${myBal()}P)`);return}if(!confirm(`알림 칸 ${wSlots()}개가 다 찼어요.\n${PT.wslot}P로 한 칸 더 열까요?`))return;saveDoc(d=>{d.wslot=(Array.isArray(d.wslot)?d.wslot:[]).concat(Date.now());d.watch=(Array.isArray(d.watch)?d.watch:[]).concat(cid)});toast(`${PT.wslot}P로 칸을 열고 알림을 켰어요`);return}
-      saveDoc(d=>{d.watch=(Array.isArray(d.watch)?d.watch:[]).concat(cid)});toast("실거래·순위가 바뀌면 알려 드려요")};if(!needLogin(f))f();return}
+      saveDoc(d=>{d.watch=(Array.isArray(d.watch)?d.watch:[]).concat(cid);d.likes=d.likes||{};d.likes[cid]=true});S.popId=cid;toast("새 실거래가 나오면 알려 드려요");if(PUSHOK&&!pushOn())setTimeout(()=>{try{pushSub()}catch(e){}},400)};if(!needLogin(f))f();return}
   if(ds.ddshare){const [ia,ib]=ds.ddshare.split("|"),a=CID[ia],b=CID[ib];if(!a||!b)return;const x=duelAll(ia,ib,""),n=x.n||0,pa=dPct(x,ia),t=ddTitle(a,b);
     const msg=n>=3?`지금 ${pa} : ${100-pa}, 한 표 보태 주세요 👉`:`${t&&!/막상막하/.test(t)?t:"둘 중 어디가 대장이야?"} 👉`;
     shareOut(SHO+"/d/"+ia+"-"+ib,msg,`${a.name} vs ${b.name}`);return}
