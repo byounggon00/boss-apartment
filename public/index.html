@@ -10019,12 +10019,12 @@ function hydrateMaps(){fit1();
       try{const RV=VIEWS&&VIEWS[id];if(RV&&RV[0]&&isAdmin()&&!(VIEWS._pp&&VIEWS._pp[id])&&rv.getPanoId()===RV[0]){const q=rv.getPosition();putViewQuiet(id,{pano:RV[0],pan:RV[1],tilt:RV[2],zoom:RV[3],pla:q.getLat(),pln:q.getLng()})}}catch(e){}try{const p=rv.getPanoId();if(p&&!(VIEWS&&VIEWS[id]&&VIEWS[id][0])){pc[id]=p;pcPut(id,p)}}catch(e){}
       // 좁은 칸(맞대결 카드 등)은 가로로 잘려 확대돼 보여요 → 더 넓게(줌 아웃), 하늘 쪽으로 들린 각도는 낮춰서 문주·단지 전체가 들어오게
       // 넓은 칸(상세·한마디 더)은 가장 넓은 화각(줌 -1)이면 가장자리가 늘어나고 회색 도로선이 하늘에 깨져 보여요 → 줌 0 이상으로
-      const wide=!el.style.transform||!!el.dataset.hero,vz=o=>!(o.zoom>=0)?Object.assign({},o,{zoom:0}):o;/* 작은 사진도 가장 넓은 화각(-1)이면 위쪽이 회색으로 비어 보이는 곳이 있어 줌 0으로 */
-      if(el._vp){const v0=el._vp;el._vp=null;/* 폰에서 위로 많이 올려 보면 늘어난 면을 다 못 그려 회색 사각형(그리다 만 칸)이 남아요 → 위로는 15도까지만 */const vv=wide?Object.assign({},v0,{tilt:Math.max(-15,Math.min(+v0.tilt||0,0))}):Object.assign({},v0,{tilt:Math.max(-12,Math.min(+v0.tilt||0,-2)),zoom:0});rv.setViewpoint(vv);/* 크기 맞춤(relayout) 뒤에 카카오가 각도·줌을 되돌리는 경우가 있어 한 번 더 맞춰요 */[450,1600].forEach(ms=>setTimeout(()=>{try{if(el.isConnected&&!el.closest(".rvon"))rv.setViewpoint(vv)}catch(_){}},ms));return}
+      const wide=!el.style.transform||!!el.dataset.hero,vz=o=>{const m=el.style.transform?-1:0;return !(o.zoom>=m)?Object.assign({},o,{zoom:m}):o};/* 작은 사진도 가장 넓은 화각(-1)이면 위쪽이 회색으로 비어 보이는 곳이 있어 줌 0으로 */
+      if(el._vp){const v0=el._vp;el._vp=null;/* 폰에서 위로 많이 올려 보면 늘어난 면을 다 못 그려 회색 사각형(그리다 만 칸)이 남아요 → 위로는 15도까지만 */const vv=wide?Object.assign({},v0,{tilt:Math.max(-15,Math.min(+v0.tilt||0,0))},el.dataset.hero?{zoom:-1}:{}):Object.assign({},v0,{tilt:Math.max(-12,Math.min(+v0.tilt||0,-2)),zoom:-1});rv.setViewpoint(vv);/* 크기 맞춤(relayout) 뒤에 카카오가 각도·줌을 되돌리는 경우가 있어 한 번 더 맞춰요 */[450,1600].forEach(ms=>setTimeout(()=>{try{if(el.isConnected&&!el.closest(".rvon"))rv.setViewpoint(vv)}catch(_){}},ms));return}
       const q=rv.getPosition(),qa=q.getLat(),qn=q.getLng(),g=okGate(el._gate);let t=[la,ln];
       // 정문이 보이게 (상가는 바라보지 않고 단지 쪽을 봐요): 로드뷰 지점이 정문 바깥 12~120m에 있으면 정문을 바라봐요
       if(g&&!g.mall){const dg=geoD(qa,qn,g.la,g.ln),dc=geoD(qa,qn,la,ln),gc=geoD(g.la,g.ln,la,ln);if(dg>=12&&dg<=120&&dc>=gc-10)t=[g.la,g.ln]}
-      rv.setViewpoint(vz({pan:bearing(qa,qn,t[0],t[1]),tilt:0,zoom:0}))});
+      rv.setViewpoint(vz({pan:bearing(qa,qn,t[0],t[1]),tilt:0,zoom:el.style.transform?-1:0}))});
     // 후보 지점: 입구 → 단지 중심 → 둘레 110m 6곳
     el._go=(pt,r,next)=>cl.getNearestPanoId(new k.maps.LatLng(pt[0],pt[1]),r,p=>{if(p&&!el._seen.has(p)){el._seen.add(p);rv.setPanoId(p,pos)}else next&&next()});
     const okGate=g=>g&&geoD(g.la,g.ln,la,ln)<350?g:null;
@@ -10109,8 +10109,8 @@ function rvGC(){for(let i=RVS.length-1;i>=0;i--){const e=RVS[i];if(e.isConnected
 function rvNew(k,el){rvGC();while(RVS.length>=RVMAX){/* 화면 밖 것부터, 없으면 가장 오래된 것 */let j=RVS.findIndex(rvOff);if(j<0)j=0;const e=RVS.splice(j,1)[0];rvFree(e);if(rvOff(e))rvReset(e)}RVS.push(el);const rv=new k.maps.Roadview(el);
   /* 가장 넓은 화각(줌 0 미만)에서는 카카오 로드뷰의 회색 길 안내선이 하늘·건물 위로 늘어나 '회색 기둥'처럼 보여요 → 어떤 경로로든 줌은 0 이상으로만 */
   /* 줌 0 미만(넓은 화각)이나 작은 사진에서 위로 많이 올려 보면 카카오 길 안내면이 하늘에 회색 Y·띠로 늘어나요(폰) → 줌은 늘 0 이상 */
-  try{const sv=rv.setViewpoint.bind(rv),live=()=>!!(el.parentElement&&el.parentElement.classList.contains("rvon"));rv.setViewpoint=v=>sv(v&&!(+v.zoom>=0)?Object.assign({},v,{zoom:0}):v);
-    k.maps.event.addListener(rv,"viewpoint_changed",()=>{try{const v=rv.getViewpoint();if(v&&v.zoom<0)sv({pan:v.pan,tilt:v.tilt,zoom:0})}catch(_){}})}catch(_){}
+  try{const sv=rv.setViewpoint.bind(rv),live=()=>!!(el.parentElement&&el.parentElement.classList.contains("rvon"));/* 작게 그려 키워 보이는 사진(transform)은 같은 구도가 되게 한 단계 넓게(−1)까지 허용 */const zmin=()=>el.style.transform&&!(el.parentElement&&el.parentElement.classList.contains("rvon"))?-1:0;rv.setViewpoint=v=>sv(v&&!(+v.zoom>=zmin())?Object.assign({},v,{zoom:zmin()}):v);
+    k.maps.event.addListener(rv,"viewpoint_changed",()=>{try{const v=rv.getViewpoint(),m=zmin();if(v&&v.zoom<m)sv({pan:v.pan,tilt:v.tilt,zoom:m})}catch(_){}})}catch(_){}
   return rv}
 setInterval(()=>{try{rvGC()}catch(_){}},4000);
 function rvConfirm(k,el){const id=el.dataset.rvc,c=CID[id],sel=S.rvSel;if(!c||!sel)return;const rv=rvNew(k,el),cl=new k.maps.RoadviewClient();el._rv=rv;el._seen=new Set();let vp=sel.vp;
