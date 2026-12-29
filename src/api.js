@@ -1700,6 +1700,46 @@ export async function handleApi({ request, env, params, ctx }) {
   }
   // 탭 한 번 참여(로그인 없이, 기기 1표): 주민 한 줄 투표 tq:, 단지 응원 ch:, 한마디 공감 mr:
   // 이야기 조회수: 기기마다 1번만 세요 (글쓴이에게 "N명이 봤어요")
+  // 이상형 월드컵 한 판 한 판의 선택 (기기당 1표) · 고를 때 "몇 %가 이쪽을 골랐는지" 보여주는 데만 써요 (공개 순위·맞대결 집계에는 안 써요)
+  if (route === "wcp") {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS wcp (k TEXT, vid TEXT, p TEXT, at INTEGER, PRIMARY KEY (k, vid))").run();
+    const okId = (x) => /^[A-Za-z0-9_-]{3,24}$/.test(x || ""), okK = (k) => { const [a, b, c] = String(k || "").split("|"); return !c && okId(a) && okId(b) && a < b; };
+    const count = async (ks) => { const o = {}; if (!ks.length) return o; const { results } = await env.DB.prepare(`SELECT k, p, COUNT(*) AS n FROM wcp WHERE k IN (${ks.map(() => "?").join(",")}) GROUP BY k, p`).bind(...ks).all(); for (const r of results || []) (o[r.k] = o[r.k] || {})[r.p] = r.n; return o; };
+    if (method === "GET") { const ks = [...new Set((url.searchParams.get("ks") || "").split(",").filter(okK))].slice(0, 16); return json(await count(ks), 200, { "cache-control": "no-store" }); }
+    if (method === "POST") {
+      const b = await request.json().catch(() => ({})), vid = String(b.vid || "").slice(0, 24), k = String(b.k || ""), pk = String(b.p || "");
+      if (!/^[A-Za-z0-9_-]{6,24}$/.test(vid) || !okK(k) || !k.split("|").includes(pk)) return json({ ok: 0 }, 400);
+      await env.DB.prepare("INSERT INTO wcp (k, vid, p, at) VALUES (?, ?, ?, ?) ON CONFLICT(k, vid) DO UPDATE SET p = excluded.p, at = excluded.at").bind(k, vid, pk, Date.now()).run();
+      return json({ ok: 1 });
+    }
+  }
+  // 이상형 월드컵 친구 초대: 보낸 사람(로그인)에게 링크 번호를 주고, 친구가 끝까지 하면 보낸 사람에게 알림 (링크 하나당 1시간에 한 번)
+  if (route === "wcinv" && method === "POST") {
+    const s0 = await session(env, request); if (!s0) return json({ error: "login" }, 401);
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS wcinv (id TEXT PRIMARY KEY, uid TEXT, at INTEGER)").run();
+    const old = await env.DB.prepare("SELECT id FROM wcinv WHERE uid = ? ORDER BY at DESC LIMIT 1").bind(s0.uid).first();
+    if (old) return json({ id: old.id });
+    const id = [...crypto.getRandomValues(new Uint8Array(5))].map((x) => x.toString(16).padStart(2, "0")).join("");
+    await env.DB.prepare("INSERT INTO wcinv (id, uid, at) VALUES (?, ?, ?)").bind(id, s0.uid, Date.now()).run();
+    return json({ id });
+  }
+  if (route === "wcinv/done" && method === "POST") {
+    const b = await request.json().catch(() => ({})), id = String(b.id || ""), w = String(b.w || "");
+    if (!/^[a-f0-9]{10}$/.test(id) || !/^[A-Za-z0-9_-]{3,24}$/.test(w)) return json({ ok: 0 }, 400);
+    try {
+      await env.DB.prepare("CREATE TABLE IF NOT EXISTS wcinv (id TEXT PRIMARY KEY, uid TEXT, at INTEGER)").run();
+      const row = await env.DB.prepare("SELECT uid FROM wcinv WHERE id = ?").bind(id).first(); if (!row) return json({ ok: 0 });
+      await env.DB.prepare("CREATE TABLE IF NOT EXISTS push_log (k TEXT PRIMARY KEY, at INTEGER)").run();
+      const lk = "wcinv|" + id, last = await env.DB.prepare("SELECT at FROM push_log WHERE k = ?").bind(lk).first(), now = Date.now();
+      if (!last || now - last.at > 3600e3) {
+        await env.DB.prepare("INSERT INTO push_log (k, at) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET at = excluded.at").bind(lk, now).run();
+        let nm = ""; try { const r = await env.DB.prepare("SELECT json_extract(b, '$.kaptName') n FROM kapt WHERE id = ?").bind(w).first(); if (r && r.n) nm = String(r.n).replace(/\s*아파트\s*$/, "").trim(); } catch {}
+        const job = sendTo(env, row.uid, { t: "친구가 이상형 월드컵을 끝냈어요", b: nm ? `친구의 이상형은 ${nm} · 나랑 비교해 보세요` : "친구의 이상형을 확인해 보세요", u: "/#quick" }, new URL(request.url).origin).catch(() => {});
+        if (ctx && ctx.waitUntil) ctx.waitUntil(job); else await job;
+      }
+    } catch { /* 알림 실패는 무시 */ }
+    return json({ ok: 1 });
+  }
   if (route === "seen") {
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS seen (k TEXT, vid TEXT, at INTEGER, PRIMARY KEY (k, vid))").run();
     const okS = (k) => /^st:[A-Za-z0-9_.-]{1,40}:[a-z0-9]{1,12}$/.test(k || "");
@@ -1937,7 +1977,7 @@ export async function handleApi({ request, env, params, ctx }) {
       let b = {}; try { b = await request.json(); } catch {}
       const vid = String(b.vid || ""), E = b.E && typeof b.E === "object" ? b.E : {};
       if (!/^[a-z0-9]{8,24}$/.test(vid)) return json({ ok: 0 }, 400);
-      const OK = ["open", "q", "ok", "d5", "d5done", "share", "team", "map", "h2h", "more", "lrn", "learnopen", "trp", "qkprev", "goalset", "qdstart", "qdgo", "qdtk", "qdtkd", "qdbonus", "qdpr", "qdwarm", "nq", "vs", "vssend", "vsjoin", "vsmore", "vspopgo", "vspopdong", "helpask", "helpin", "helpre", "wcstart", "wcdone", "wcresume", "wcagain", "wchome", "wchomein", "wchomecmp", "lhome", "iosguide", "wcshare", "wcin", "wcindone", "dtip", "stip", "hlstart", "hlend", "hlshare", "hlin", "hlold", "fund", "wcre", "fitedit", "wcdeep","tkpick","dfind", "fitall"];
+      const OK = ["open", "q", "ok", "d5", "d5done", "share", "team", "map", "h2h", "more", "lrn", "learnopen", "trp", "qkprev", "goalset", "qdstart", "qdgo", "qdtk", "qdtkd", "qdbonus", "qdpr", "qdwarm", "nq", "vs", "vssend", "vsjoin", "vsmore", "vspopgo", "vspopdong", "helpask", "helpin", "helpre", "wcstart", "wcdone", "wcresume", "wcagain", "wchome", "wchomein", "wchomecmp", "lhome", "iosguide", "wcshare", "wcin", "wcindone", "dtip", "stip", "hlstart", "hlend", "hlshare", "hlin", "hlold", "fund", "wcre", "fitedit", "wcdeep","tkpick", "qlist","dfind", "fitall"];
       const st = [];
       for (const [e, v] of Object.entries(E)) { const n = Math.min(500, Math.floor(+v || 0)); if ((OK.includes(e) || /^lu_[a-z]{2}$/.test(e) || /^wt_(new|big|stn|sch|val|com|bal)$/.test(e)) && n > 0) st.push(env.DB.prepare("INSERT INTO qev (day, e, vid, n) VALUES (?, ?, ?, ?) ON CONFLICT (day, e, vid) DO UPDATE SET n = MIN(5000, n + excluded.n)").bind(day, e, vid, n)); }
       // 이상형 월드컵 우승 단지: 운영자 화면 집계용 (공개 순위·맞대결 집계에는 쓰지 않아요)

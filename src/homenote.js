@@ -254,12 +254,32 @@ export async function duelFlip(env, origin) {
     const { results } = await env.DB.prepare("SELECT k, p, COUNT(*) n FROM dv WHERE k LIKE ? AND k NOT LIKE '%|%|%' GROUP BY k, p").bind(`%${cid}%`).all();
     for (const r of results || []) add(r.k, r.p, r.n);
   }
-  const { results: R } = await env.DB.prepare("SELECT data FROM ratings").all();
+  const { results: R } = await env.DB.prepare("SELECT uid, data FROM ratings").all();
+  const MM = {}; // 맞대결별 이유(한마디): 투표한 사람에게 '상대편 새 이유' 알림용
   for (const r of R || []) {
     let d; try { d = JSON.parse(r.data); } catch { continue; }
-    for (const [k, v] of Object.entries(d.duel || {})) if (v && v.p && k.split("|").length === 2 && (cids.some((c) => k.includes(c)) || Wt[k] || Wa[k])) add(k, v.p, 1);
+    for (const [k, v] of Object.entries(d.duel || {})) if (v && v.p && k.split("|").length === 2 && (cids.some((c) => k.includes(c)) || Wt[k] || Wa[k])) {
+      add(k, v.p, 1);
+      if (Wa[k]) { const L = MM[k] = MM[k] || []; if (typeof v.m === "string" && v.m.trim()) L.push({ u: r.uid, p: v.p, at: +v.mat || +v.at || 0 }); if (Array.isArray(v.ms)) for (const z of v.ms.slice(0, 30)) if (z && typeof z.m === "string" && z.m.trim()) L.push({ u: r.uid, p: v.p, at: +z.at || 0 }); }
+    }
   }
   let sent = 0;
+  // 상대편 새 이유 알림: 내가 투표한 맞대결에 반대편 이유가 새로 올라오면 (한 사람에게 하루 한 번 · 글 내용은 알림에 넣지 않아요)
+  { const day = Math.floor((Date.now() + 9 * 36e5) / 864e5);
+    for (const [k, L] of Object.entries(MM)) {
+      const mk = `mc|${k}`, prev = await meta(env, mk), n = L.length;
+      if (prev === null || n <= +prev) { if (prev === null || n !== +prev) await setMeta(env, mk, n); continue; }
+      await setMeta(env, mk, n);
+      const nw = L.slice().sort((x, y) => y.at - x.at)[0]; if (!nw) continue;
+      const [a, b] = k.split("|"), P = V[k] || {}, other = nw.p === a ? b : a, pn = await nmOf(env, nw.p), on = await nmOf(env, other);
+      for (const [uid, pick] of Wa[k] || []) {
+        if (uid === nw.u || pick === nw.p) continue;
+        if (!(await once(env, `fm|${uid}|${day}`))) continue;
+        const mv = P[pick] || 0, ov = P[nw.p] || 0;
+        const m = { t: `${pn} 편에 새 이유가 올라왔어요`, b: `내가 고른 ${on} ${mv}표 : ${ov}표 · 내 편 이유도 남겨 보세요`, u: `/#duel-${a}-${b}` };
+        sent += await sendTo(env, uid, m, origin).catch(() => 0) ? 1 : 0;
+      }
+    } }
   for (const [k, P] of Object.entries(V)) {
     const [a, b] = k.split("|"), va = P[a] || 0, vb = P[b] || 0, tot = va + vb;
     if (tot < 3) continue;
