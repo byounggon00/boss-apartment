@@ -696,7 +696,7 @@ export async function handleApi({ request, env, params, ctx }) {
     }
     if (method === "PUT") {
       if (!(await isAdmin(env, request))) return json({ error: "admin only" }, 403);
-      const t = await request.text(); if (t.length > 300000) return json({ error: "too big" }, 413);
+      const t = await request.text(); if (t.length > 700000) return json({ error: "too big" }, 413);
       try { const o = JSON.parse(t); if (!o || typeof o !== "object" || Array.isArray(o)) throw 0; } catch { return json({ error: "bad json" }, 400); }
       const day = kday();
       await env.DB.prepare("INSERT OR REPLACE INTO rksnap (day, v, at) VALUES (?, ?, ?)").bind(day, t, Date.now()).run();
