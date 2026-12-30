@@ -1439,9 +1439,9 @@ export async function handleApi({ request, env, params, ctx }) {
     if (!got && env.KAKAO_REST_KEY && env.ADMIN_KEY) {
       if (!globalThis.__LCO) { try { const t = await (await env.ASSETS.fetch(new Request("https://assets.local/data/core.js"))).text(); const i = t.indexOf("RAW=") + 4, R = JSON.parse(t.slice(i, t.indexOf(";", i))); globalThis.__LCO = Object.fromEntries(R.filter((r) => r[25]).map((r) => [r[0], [r[25], r[26]]])); } catch { globalThis.__LCO = {}; } }
       const ll = globalThis.__LCO[id];
-      if (ll) { try { await handleApi({ request: new Request("https://daejang.app/api/life", { method: "POST", headers: { "content-type": "application/json", "x-admin-key": env.ADMIN_KEY }, body: JSON.stringify({ list: [{ id, lat: ll[0], lng: ll[1] }] }) }), env, params: { route: "life" }, ctx }); } catch {} got = await read(); }
+      if (ll) { try { await handleApi({ request: new Request("https://daejang.app/api/life", { method: "POST", headers: { "content-type": "application/json", "x-admin-key": env.ADMIN_KEY }, body: JSON.stringify({ list: [{ id, lat: ll[0], lng: ll[1] }] }) }), env, params: { route: ["life"] }, ctx }); } catch {} got = await read(); }
     }
-    return json({ L: got }, 200, { "cache-control": got ? "public, max-age=3600" : "no-store" });
+    return json({ L: got }, 200, { "cache-control": got && got[5] && "c" in got[5] ? "public, max-age=3600" : "no-store" });
   }
   if (route === "life") {
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS life (id TEXT PRIMARY KEY, mt INTEGER, hp INTEGER, pk INTEGER, at INTEGER)").run();
