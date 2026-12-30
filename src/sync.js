@@ -209,11 +209,14 @@ export async function syncStatus(env, lite = false) {
 }
 
 // 앱이 받아 가는 단지별 최근 거래. 행마다 이미 JSON이라 붙이기만 해요
+// 국토부 거래 이름이 앱 단지와 다른 번호로 이어져 있던 곳: 앱 단지 번호로 바꿔서 내려줘요 (텐즈힐 2단지)
+const KAL = { A13373302: "A13373301" };
+const kal = (rs) => { const has = new Set(rs.map((x) => x.k)); return rs.filter((x) => !(KAL[x.k] && has.has(KAL[x.k]))).map((x) => (KAL[x.k] ? { ...x, k: KAL[x.k] } : x)); };
 export async function trJson(env) {
   await ensure(env);
   const { results } = await env.DB.prepare("SELECT k, j FROM trk").all();
   const r = await env.DB.prepare("SELECT MAX(ok_at) AS t FROM sync_jobs").first();
-  return `{"t":${(r && r.t) || 0},"tr":{${results.map((x) => `"${x.k}":${x.j}`).join(",")}}}`;
+  return `{"t":${(r && r.t) || 0},"tr":{${kal(results).map((x) => `"${x.k}":${x.j}`).join(",")}}}`;
 }
 
 // 운영자가 거래 이름을 단지에 잇거나(k=단지 id), 목록에 없음으로 숨기거나(k="-"), 되돌려요(k="").
@@ -288,7 +291,7 @@ async function runRent(env, map, job) {
 export async function rentJson(env) {
   await ensure(env);
   const { results } = await env.DB.prepare("SELECT k, j FROM rtk").all();
-  return `{${results.map((x) => `"${x.k}":${x.j}`).join(",")}}`;
+  return `{${kal(results).map((x) => `"${x.k}":${x.j}`).join(",")}}`;
 }
 
 // ---- 분양권·입주권 전매: 아직 단지 목록에 없는 신축이 많아 '구|동|이름'으로 모아요 ----

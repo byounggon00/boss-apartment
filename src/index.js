@@ -231,7 +231,9 @@ export default {
     if (QZ_ON && h === 3 && mi >= 3 && mi < 8) ctx.waitUntil(qdNotify(env, "https://" + (env.CANON || "daejang.app"), "open").catch(() => {}));
     if (QZ_ON && h === 12 && mi >= 13 && mi < 18) ctx.waitUntil(qdNotify(env, "https://" + (env.CANON || "daejang.app"), "eve").catch(() => {}));
     // 오늘의 상식: 새벽 5시(한국) 문제 초안 만들기 → 운영자에게 알림 (승인하면 아침 7시부터 보여요)
-    if (h === 20 && mi < 5) ctx.waitUntil(nqGen(env, nqDay(Date.now() + 36e5)).then((r) => adminPush(env, r.ok ? { t: "오늘의 상식 초안 " + r.n + "문제", b: "검토하고 승인해 주세요 · 운영 현황 화면", u: "/#opsadm" } : { t: "오늘의 상식 초안 실패", b: String(r.err || "").slice(0, 80), u: "/#opsadm" }, "nq|" + nqDay(Date.now() + 36e5))).catch(() => {}));
+    // 부동산 공부를 앱에서 잠시 닫아 둔 동안은 매일 초안 만들기·알림도 쉬어요 (다시 열 때 NQ_ON 을 true 로)
+    const NQ_ON = false;
+    if (NQ_ON && h === 20 && mi < 5) ctx.waitUntil(nqGen(env, nqDay(Date.now() + 36e5)).then((r) => adminPush(env, r.ok ? { t: "오늘의 상식 초안 " + r.n + "문제", b: "검토하고 승인해 주세요 · 운영 현황 화면", u: "/#opsadm" } : { t: "오늘의 상식 초안 실패", b: String(r.err || "").slice(0, 80), u: "/#opsadm" }, "nq|" + nqDay(Date.now() + 36e5))).catch(() => {}));
     // 학원(나이스): 한 달에 한 번 목록, 주소 좌표는 크론마다 조금씩 — 다 끝나면 아무 일도 안 해요
     ctx.waitUntil(runAca(env).catch(() => {}));
     // 주변 개발 계획(서울시 정비사업 현황): 목록은 일주일마다, 좌표는 크론마다 조금씩 — 다 채우면 아무 일도 안 해요
