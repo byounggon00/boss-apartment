@@ -2439,12 +2439,24 @@ export async function handleApi({ request, env, params, ctx }) {
         o._loc = L; o._nm = N; o._pp = P;
         // 여기 어디 문제용: 대표 사진에 단지 이름이 보이는지 (1 보임 → 문제에서 빼요, 0 안 보임)
         o._nv = V;
+        // 로드뷰 바로 열기용 지점 번호(사진이 아니라 번호만) · 운영자 기기가 미리 찾아 둬요
+        const A = {}; for (const r of results) if (r.ap) A[r.cid] = r.ap; o._ap = A;
         return o;
       });
       return new Response(v, { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=60" } });
     }
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS views (cid TEXT PRIMARY KEY, pano INTEGER, pan REAL, tilt REAL, zoom REAL, updated INTEGER)").run();
     const cid = route.slice(6);
+    // 여러 단지의 로드뷰 지점 번호를 한 번에 저장 (운영자만) · 대표로 고른 사진은 건드리지 않아요
+    if (cid === "_ap" && method === "POST") {
+      if (!(await isAdmin(env, request))) return json({ error: "admin only" }, 403);
+      let d; try { d = await request.json(); } catch { return json({ error: "bad json" }, 400); }
+      try { await env.DB.prepare("ALTER TABLE views ADD COLUMN ap INTEGER").run(); } catch {}
+      const E = Object.entries((d && d.m) || {}).filter(([k, v]) => /^[A-Za-z0-9]{4,20}$/.test(k) && Number.isInteger(v) && v > 0).slice(0, 300);
+      if (E.length) await env.DB.batch(E.map(([k, v]) => env.DB.prepare("INSERT INTO views (cid, pano, pan, tilt, zoom, updated, ap) VALUES (?, 0, 0, 0, 0, ?, ?) ON CONFLICT(cid) DO UPDATE SET ap=excluded.ap").bind(k, Date.now(), v)));
+      await bust(env, "views");
+      return json({ ok: true, n: E.length });
+    }
     if (!/^[A-Za-z0-9]{4,20}$/.test(cid)) return json({ error: "bad id" }, 400);
     if (!(await isAdmin(env, request))) return json({ error: "admin only" }, 403);
     if (method === "DELETE") {
