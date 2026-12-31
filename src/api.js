@@ -785,6 +785,34 @@ export async function handleApi({ request, env, params, ctx }) {
     }
     return json({ error: "method" }, 405);
   }
+  // 학교 위치: 학교 이름(최대 3곳)을 단지 근처에서 카카오 장소(학교 분류)로 찾아 좌표를 돌려줘요 · 학교마다 한 번 찾으면 저장
+  // 학교 가는 길 지도에서 핀을 찍고, /api/walk 로 실제 걷는 길을 그려요
+  if (route === "sch1" && method === "GET") {
+    const id = String(url.searchParams.get("id") || ""), names = String(url.searchParams.get("n") || "").split("|").filter(Boolean).slice(0, 3);
+    if (!/^[A-Za-z0-9]{1,24}$/.test(id) || !names.length || !names.every((n) => /^[가-힣A-Za-z0-9·]{2,40}(초등학교|중학교|고등학교)$/.test(n))) return json({ error: "bad" }, 400);
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS schll (n TEXT PRIMARY KEY, v TEXT, at INTEGER)").run();
+    if (!globalThis.__LCO) { try { const t = await (await env.ASSETS.fetch(new Request("https://assets.local/data/core.js"))).text(); const i = t.indexOf("RAW=") + 4, R = JSON.parse(t.slice(i, t.indexOf(";", i))); globalThis.__LCO = Object.fromEntries(R.filter((r) => r[25]).map((r) => [r[0], [r[25], r[26]]])); } catch { globalThis.__LCO = {}; } }
+    const ll = globalThis.__LCO[id], out = [];
+    let miss = 0;
+    for (const n of names) {
+      const hit = await env.DB.prepare("SELECT v FROM schll WHERE n = ?").bind(n).first();
+      if (hit) { out.push(JSON.parse(hit.v)); continue; }
+      if (!env.KAKAO_REST_KEY || !ll) { out.push(null); miss = 1; continue; }
+      let v = null;
+      try {
+        const short = n.replace(/^서울(?=.)/, "");
+        const r = await fetch(`https://dapi.kakao.com/v2/local/search/keyword.json?query=${encodeURIComponent(n)}&category_group_code=SC4&x=${ll[1]}&y=${ll[0]}&radius=8000&sort=distance&size=15`, { headers: { authorization: `KakaoAK ${env.KAKAO_REST_KEY}` } });
+        if (r.ok) {
+          const D = ((await r.json()).documents || []).filter((d) => !/병설|유치원|분교|운동장|체육관|후문|정문/.test(d.place_name || ""));
+          const pick = D.find((d) => d.place_name === n || d.place_name === short) || D.find((d) => String(d.place_name).replace(/^서울/, "").replace(/\s/g, "") === short.replace(/\s/g, ""));
+          if (pick) v = [n, +(+pick.y).toFixed(6), +(+pick.x).toFixed(6)];
+        } else miss = 1;
+      } catch { miss = 1; }
+      if (v) await env.DB.prepare("INSERT OR REPLACE INTO schll (n, v, at) VALUES (?, ?, ?)").bind(n, JSON.stringify(v), Date.now()).run();
+      out.push(v);
+    }
+    return json({ S: out }, 200, { "cache-control": miss ? "no-store" : "public, max-age=86400" });
+  }
   if (route === "walk" && method === "GET") {
     const cid = String(url.searchParams.get("cid") || ""), P = s => String(url.searchParams.get(s) || "").split(",").map(Number);
     const a = P("a"), b = P("b"), ok = p => p.length === 2 && p[0] > 37.3 && p[0] < 37.75 && p[1] > 126.7 && p[1] < 127.3;
@@ -1435,13 +1463,13 @@ export async function handleApi({ request, env, params, ctx }) {
     const read = async () => { try { const r = await env.DB.prepare("SELECT mt, hp, pk, cc, cn, x2, v FROM life WHERE id = ?").bind(id).first(); if (r && r.v === 3 && r.x2) return [r.mt, r.hp, r.pk, r.cc ?? null, r.cn ?? null, JSON.parse(r.x2)]; } catch {} return null; };
     let got = await read();
     // 가장 가까운 어린이집·유치원 이름(c)이 없는 예전 기록이면 한 번 다시 모아요
-    if (got && got[5] && !("c" in got[5])) got = null;
+    if (got && got[5] && !(got[5].mv >= 2)) got = null; // mv 2: 대형마트에서 동네 슈퍼를 뺀 뒤 다시 모은 기록
     if (!got && env.KAKAO_REST_KEY && env.ADMIN_KEY) {
       if (!globalThis.__LCO) { try { const t = await (await env.ASSETS.fetch(new Request("https://assets.local/data/core.js"))).text(); const i = t.indexOf("RAW=") + 4, R = JSON.parse(t.slice(i, t.indexOf(";", i))); globalThis.__LCO = Object.fromEntries(R.filter((r) => r[25]).map((r) => [r[0], [r[25], r[26]]])); } catch { globalThis.__LCO = {}; } }
       const ll = globalThis.__LCO[id];
       if (ll) { try { await handleApi({ request: new Request("https://daejang.app/api/life", { method: "POST", headers: { "content-type": "application/json", "x-admin-key": env.ADMIN_KEY }, body: JSON.stringify({ list: [{ id, lat: ll[0], lng: ll[1] }] }) }), env, params: { route: ["life"] }, ctx }); } catch {} got = await read(); }
     }
-    return json({ L: got }, 200, { "cache-control": got && got[5] && "c" in got[5] ? "public, max-age=3600" : "no-store" });
+    return json({ L: got }, 200, { "cache-control": got && got[5] && got[5].mv >= 2 ? "public, max-age=3600" : "no-store" });
   }
   if (route === "life") {
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS life (id TEXT PRIMARY KEY, mt INTEGER, hp INTEGER, pk INTEGER, at INTEGER)").run();
@@ -1463,27 +1491,35 @@ export async function handleApi({ request, env, params, ctx }) {
       for (const x of L) {
         try {
           const xy = `x=${x.lng}&y=${x.lat}`;
-          const [m, h, p, c1, c5, rvq, sbq, bq] = await Promise.all([
-            get(`category.json?category_group_code=MT1&${xy}&radius=3000&sort=distance&size=1`),
+          const [m, h, p, c1, c5, rvq, sbq, bq, mq] = await Promise.all([
+            get(`category.json?category_group_code=MT1&${xy}&radius=3000&sort=distance&size=15`),
             get(`category.json?category_group_code=HP8&${xy}&radius=500&size=1`),
             get(`keyword.json?query=${encodeURIComponent("공원")}&${xy}&radius=2000&sort=distance&size=15`),
-            get(`category.json?category_group_code=PS3&${xy}&radius=1000&sort=distance&size=1`),
+            get(`category.json?category_group_code=PS3&${xy}&radius=1000&sort=distance&size=15`),
             get(`category.json?category_group_code=PS3&${xy}&radius=500&size=1`),
             get(`category.json?category_group_code=AT4&${xy}&radius=2000&sort=distance&size=15`),
             get(`keyword.json?query=${encodeURIComponent("스타벅스")}&${xy}&radius=2000&sort=distance&size=1`),
             get(`keyword.json?query=${encodeURIComponent("백화점")}&${xy}&radius=3000&sort=distance&size=10`),
+            get(`keyword.json?query=${encodeURIComponent("대형마트")}&${xy}&radius=3000&sort=distance&size=15`),
           ]);
+          // 카카오 MT1(대형마트) 묶음에는 GS더프레시·이마트에브리데이 같은 동네 슈퍼도 섞여 있어요 → 분류가 '대형마트'인 곳만 (창고형 포함)
+          const isMart = (d) => /대형마트/.test(d.category_name || "") && !/슈퍼|에브리데이|익스프레스|노브랜드|주차|식당|카페/.test((d.place_name || "") + " " + (d.category_name || "").replace(/대형마트/g, ""));
+          const md = [...(m.documents || []), ...(mq.documents || [])].filter(isMart).sort((a, b) => +a.distance - +b.distance)[0] || null;
+          // 단지 안 어린이집: 단지 좌표의 도로명주소(도로명 + 건물 본번)와 같은 주소에 있는 어린이집을 단지 안으로 봐요
+          let ca = null;
+          try { const r = await fetch(`https://dapi.kakao.com/v2/local/geo/coord2address.json?${xy}`, H); if (r.ok) { const j = await r.json(), ra = j.documents && j.documents[0] && j.documents[0].road_address; if (ra && ra.road_name && ra.main_building_no) ca = [ra.road_name, String(ra.main_building_no)]; } } catch (e) {}
+          const inC = (d) => { if (!ca) return 0; const a = String(d.road_address_name || ""); const i = a.indexOf(ca[0] + " " + ca[1]); if (i < 0) return 0; const nx = a.charAt(i + ca[0].length + 1 + ca[1].length); return nx === "" || nx === " " || nx === "(" ? 1 : 0; };
           // 하천·산책로: 청계천·중랑천·한강공원 같은 곳 (관광명소 중 하천·산책로·호수로 분류된 곳만)
           const rd = (rvq.documents || []).find((d) => /하천|산책로|호수|저수지|강변|둘레길/.test(d.category_name || "") || /(천|한강|천변)(\s|$)/.test(d.place_name || ""));
           const P = (d) => d ? [String(d.place_name).slice(0, 30), +d.distance, +(+d.y).toFixed(6), +(+d.x).toFixed(6)] : null;
           const sb = (sbq.documents || []).find((d) => /스타벅스/.test(d.place_name || ""));
           const bd = (bq.documents || []).find((d) => /백화점|쇼핑몰|복합쇼핑/.test(d.category_name || "") && !/주차|매장|식당|카페/.test(d.category_name || ""));
           const cn = c1.documents && c1.documents[0] ? +c1.documents[0].distance : 1000, cc = c5.meta ? +c5.meta.total_count || 0 : 0;
-          const mt = m.documents && m.documents[0] ? +m.documents[0].distance : 3000;
+          const mt = md ? +md.distance : 3000;
           const hp = h.meta ? +h.meta.total_count || 0 : 0;
           const pd = (p.documents || []).find((d) => /공원/.test(d.category_name || "") && !/주차|테마파크|놀이공원|묘지|공원묘원/.test(d.category_name + d.place_name));
           const pk = pd ? +pd.distance : 2000;
-          const x2 = JSON.stringify({ m: P(m.documents && m.documents[0]), p: P(pd), r: P(rd), s: P(sb), b: P(bd), c: P(c1.documents && c1.documents[0]) });
+          const x2 = JSON.stringify({ mv: 2, m: P(md), p: P(pd), r: P(rd), s: P(sb), b: P(bd), c: P(c1.documents && c1.documents[0]), cs: (c1.documents || []).slice(0, 15).map((d) => [String(d.place_name).slice(0, 30), +d.distance, inC(d)]), ca: ca ? ca.join(" ") : null });
           rows.push(env.DB.prepare("INSERT INTO life (id, mt, hp, pk, cc, cn, x2, v, at) VALUES (?, ?, ?, ?, ?, ?, ?, 3, ?) ON CONFLICT(id) DO UPDATE SET mt = excluded.mt, hp = excluded.hp, pk = excluded.pk, cc = excluded.cc, cn = excluded.cn, x2 = excluded.x2, v = 3, at = excluded.at").bind(x.id, mt, hp, pk, cc, cn, x2, Date.now()));
           done.push(x.id);
         } catch (e) { errs.push(x.id + ": " + String(e.message || e).slice(0, 80)); }
