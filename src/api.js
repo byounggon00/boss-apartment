@@ -1471,6 +1471,37 @@ export async function handleApi({ request, env, params, ctx }) {
     }
     return json({ L: got }, 200, { "cache-control": got && got[5] && got[5].mv >= 2 ? "public, max-age=3600" : "no-store" });
   }
+  // 교통 칸의 '병의원·공원'에 보여 줄 이름난 곳 하나씩: 5km 안 대학병원(없으면 종합병원) · 4km 안 서울 대표 공원
+  // 공원 목록만 정해 두고 위치는 카카오에서 찾아 저장해요 · 단지마다 한 번만 조회해요
+  if (route === "near1" && method === "GET") {
+    const id = String(url.searchParams.get("id") || "");
+    if (!/^A\d{6,12}$/.test(id)) return json({ error: "id" }, 400);
+    const OK = { "cache-control": "public, max-age=86400" }, NO = { "cache-control": "no-store" };
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS near1 (id TEXT PRIMARY KEY, v TEXT, at INTEGER)").run();
+    const hit = await env.DB.prepare("SELECT v FROM near1 WHERE id = ?").bind(id).first();
+    if (hit) return json(JSON.parse(hit.v), 200, OK);
+    if (!env.KAKAO_REST_KEY) return json({}, 200, NO);
+    if (!globalThis.__LCO) { try { const t = await (await env.ASSETS.fetch(new Request("https://assets.local/data/core.js"))).text(); const i = t.indexOf("RAW=") + 4, R = JSON.parse(t.slice(i, t.indexOf(";", i))); globalThis.__LCO = Object.fromEntries(R.filter((r) => r[25]).map((r) => [r[0], [r[25], r[26]]])); } catch { return json({}, 200, NO); } }
+    const ll = globalThis.__LCO[id];
+    if (!ll) return json({}, 200, NO);
+    try {
+      const get = async (q) => { const r = await fetch("https://dapi.kakao.com/v2/local/search/keyword.json?" + q, { headers: { authorization: `KakaoAK ${env.KAKAO_REST_KEY}` } }); if (!r.ok) throw new Error("kakao " + r.status); return (await r.json()).documents || []; };
+      const dist = (la, ln) => Math.round(Math.hypot((la - ll[0]) * 111000, (ln - ll[1]) * 88200));
+      const hosp = async (w) => (await get(`query=${encodeURIComponent(w)}&category_group_code=HP8&x=${ll[1]}&y=${ll[0]}&radius=5000&sort=distance&size=15`)).find((d) => new RegExp(w).test(d.category_name || "") && /(병원|의료원|메디컬센터)$/.test(d.place_name || "") && !/장례|동물|치과|한방|요양|정신|암병원|안과병원|어린이병원/.test(d.place_name));
+      const h = (await hosp("대학병원")) || (await hosp("종합병원"));
+      let row = await env.DB.prepare("SELECT v FROM near1 WHERE id = '_parks'").first(), PK = row ? JSON.parse(row.v) : null;
+      if (!PK) {
+        const N = ["서울숲", "올림픽공원", "월드컵공원", "여의도공원", "보라매공원", "북서울꿈의숲", "서울어린이대공원", "남산공원", "용산가족공원", "매헌시민의숲", "선유도공원", "서울식물원", "경의선숲길", "낙산공원", "도산공원", "석촌호수", "천호공원", "푸른수목원", "서서울호수공원", "중랑캠핑숲", "경춘선숲길", "용마폭포공원", "서대문독립공원", "효창공원", "여의도한강공원", "뚝섬한강공원", "반포한강공원", "망원한강공원", "잠실한강공원", "이촌한강공원", "잠원한강공원", "광나루한강공원", "난지한강공원", "양화한강공원", "강서한강공원"];
+        const sq = (x) => String(x || "").replace(/\s/g, "");
+        PK = (await Promise.all(N.map(async (n) => { const d = (await get(`query=${encodeURIComponent(n)}&rect=126.75,37.41,127.2,37.71&size=5`)).find((d) => sq(d.place_name) === n); return d ? [n, +(+d.y).toFixed(6), +(+d.x).toFixed(6)] : null; }))).filter(Boolean);
+        if (PK.length >= 20) await env.DB.prepare("INSERT OR REPLACE INTO near1 (id, v, at) VALUES ('_parks', ?, ?)").bind(JSON.stringify(PK), Date.now()).run();
+      }
+      const pk = PK.map((x) => [x[0], dist(x[1], x[2])]).filter((x) => x[1] <= 4000).sort((x, y) => x[1] - y[1])[0] || null;
+      const out = { h: h ? [String(h.place_name).slice(0, 30), +h.distance] : null, p: pk };
+      if (PK.length >= 20) await env.DB.prepare("INSERT OR REPLACE INTO near1 (id, v, at) VALUES (?, ?, ?)").bind(id, JSON.stringify(out), Date.now()).run();
+      return json(out, 200, PK.length >= 20 ? OK : NO);
+    } catch { return json({}, 200, NO); }
+  }
   if (route === "life") {
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS life (id TEXT PRIMARY KEY, mt INTEGER, hp INTEGER, pk INTEGER, at INTEGER)").run();
     // 어린이집·유치원(카카오 분류 PS3): cc = 500m 안 개수, cn = 가장 가까운 곳까지 m (1km 안에 없으면 1000)
