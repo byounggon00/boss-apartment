@@ -1,7 +1,7 @@
 // 대장 아파트 API — Cloudflare Pages Functions + D1
 // 경로: /api/me, /api/ratings (GET·PUT), /api/logout, /api/poll(s), /api/auth/:provider, /api/auth/:provider/callback
 
-import { runSync, syncStatus, trJson, molitPing, tmapSet, rentJson, silvJson, molitPing2 } from "./sync.js";
+import { runSync, syncStatus, trJson, molitPing, tmapSet, rentJson, rentOne, silvJson, molitPing2 } from "./sync.js";
 import { runKapt, kaptJson, kaptStatus, kaptPing, kaptPick, kaptKeys } from "./kapt.js";
 import { runPresale, presaleJson, presaleStatus, presalePing } from "./presale.js";
 import { runPlans, plansJson, plansStatus } from "./plans.js";
@@ -1650,6 +1650,11 @@ export async function handleApi({ request, env, params, ctx }) {
     }
   }
   if (route === "rent" && method === "GET") return new Response(await cached(env, "rent", 1800e3, rentJson), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=600" } });
+  if (route === "rent1" && method === "GET") {
+    const k = new URL(request.url).searchParams.get("k") || "";
+    if (!/^A\d{6,12}$/.test(k)) return json({ error: "bad k" }, 400);
+    return new Response(await rentOne(env, k), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=600" } });
+  }
   if (route === "silv" && method === "GET") return new Response(await cached(env, "silv", 1800e3, silvJson), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=600" } });
   if (route === "tr" && method === "GET") {
     return new Response(await cached(env, "tr", 1800e3, trJson), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=600" } });

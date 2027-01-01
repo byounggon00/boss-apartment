@@ -288,6 +288,12 @@ async function runRent(env, map, job) {
     return { key, err: String(e.message || e) };
   }
 }
+// 단지 한 곳의 전세·월세 계약 목록 (최근 1년) · [계약일, 전용, 보증금, 월세, 갱신=1]
+export async function rentOne(env, k) {
+  await ensure(env);
+  const { results } = await env.DB.prepare("SELECT d, ar, dep, mon, rn FROM rents WHERE k = ? ORDER BY d DESC LIMIT 300").bind(k).all();
+  return JSON.stringify(results.map((r) => [r.d, r.ar, r.dep, r.mon, r.rn]));
+}
 export async function rentJson(env) {
   await ensure(env);
   const { results } = await env.DB.prepare("SELECT k, j FROM rtk").all();
