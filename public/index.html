@@ -25,7 +25,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preload" href="/fonts/wm3.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" href="/fonts/wm-l.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" href="/fonts/wm-t.woff2" as="font" type="font/woff2" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@500;700&family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
-<style>
+<style>/* 컴퓨터: 글자를 칠 때마다 결과 길이가 바뀌며 스크롤바가 생겼다 사라져 화면이 좌우로 들썩여요 → 스크롤바 자리를 늘 비워 둬요 */html{scrollbar-gutter:stable}
+
 /* VOICE: 어두운 계기판 — 숫자는 크고 정확하게, 나머지는 조용하게
    IDEA: 야간 계측기. 검은 패널 위 주황 바늘이 "우리 동 대장"을 가리킨다
    PICTURE: 첫 화면의 단지 전경 + 주거 점수 패널, 지도 화면의 왕관 마커
@@ -2344,8 +2345,8 @@ const STPR=[["조경·산책로가 좋아요","apt"],["학교 가는 길이 편�
 function stPrompt(c){return `<div style="margin-top:12px"><b style="display:block;font-size:16px">살아 보니 제일 좋은 점은?</b><div style="display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:10px -20px 0;padding:0 20px">${STPR.map(([t,k])=>`<button class="pill" data-stedit="${c.id}" data-stc0="${k}" data-stpre="${esc(t)}" style="flex:none;min-height:34px;padding:0 13px;font-size:14.5px;font-weight:700">${esc(t)}</button>`).join("")}</div></div>`}
 // 옆 단지와 '목소리' 비교: 점수가 아니라 주민 이야기 수 (같은 동에서 이야기가 가장 많은 곳과)
 function stVoice(c){const n0=(storyAll()[c.id]||[]).filter(x=>!rptHid(x.key)).length;let best=null,bn=0;for(const x of C){if(x.id===c.id||x.dong!==c.dong||x.plan)continue;const n=(storyAll()[x.id]||[]).filter(y=>!rptHid(y.key)).length;if(n>bn){bn=n;best=x}}
-  if(best&&bn>n0)return `<div class="xs" style="margin-top:8px;line-height:1.6"><span style="display:block">옆 단지 <b style="color:var(--ink)">${esc(nmCore(best.name))}</b> 주민 이야기 <b class="num" style="color:var(--ink)">${bn}개</b></span><span style="display:block">우리 단지는 <b class="num" style="color:var(--or2)">${n0}개</b>예요</span></div>`;
-  if(n0>=2&&bn>0)return `<div class="xs" style="margin-top:10px">${esc(String(c.dong).replace(/\(.*\)/,""))}에서 주민 이야기가 가장 많은 단지예요</div>`;return ""}
+  /* 이야기가 몇 개 안 되면 비교가 의미 없어요 · 옆 단지가 5개 넘게, 3개 넘게 앞설 때만 */if(best&&bn>=5&&bn-n0>=3)return `<div class="xs" style="margin-top:8px;line-height:1.6"><span style="display:block">옆 단지 <b style="color:var(--ink)">${esc(nmCore(best.name))}</b> 주민 이야기 <b class="num" style="color:var(--ink)">${bn}개</b></span><span style="display:block">우리 단지는 <b class="num" style="color:var(--or2)">${n0}개</b>예요</span></div>`;
+  if(n0>=5&&bn>0)return `<div class="xs" style="margin-top:10px">${esc(String(c.dong).replace(/\(.*\)/,""))}에서 주민 이야기가 가장 많은 단지예요</div>`;return ""}
 function voiceSec(c,sc,A,res,revs){const nS=(storyAll()[c.id]||[]).filter(x=>x.mine||!rptHid(x.key)).length;let nQ=0;for(const d of Object.values(docs))if(d&&d.qs&&d.qs[c.id]&&typeof d.qs[c.id].t==="string")nQ++;
   const nR=A?sellNotes(c.id).length:0;
   if(c.plan)return `<section class="grp cd" id="voicesec" style="scroll-margin-top:12px"><div class="gh"><h2 style="font-size:20px">입주 예정 이야기</h2></div>
@@ -3684,7 +3685,7 @@ function vQuick(){const f=S.fit,ans=S.qAns||(S.qAns={}),QE=!!(f.wct||S.qEdit)&&S
     if(QE&&z){const sv=d=>`<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;return `<div class="qpick"><button data-act="wcq">${sv('<path d="M8 4h8v5a4 4 0 0 1-8 0z"/><path d="M8 6H5.5a2.5 2.5 0 0 0 2.6 4M16 6h2.5a2.5 2.5 0 0 1-2.6 4M12 13v4M8.5 20h7"/>')}<b>이상형 월드컵</b></button><button data-act="qlist" class="ql">${sv('<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4.5 6h.01M4.5 12h.01M4.5 18h.01" stroke-width="3"/>')}<b>리스트로 보기</b></button></div>`}
     // 16강을 채우기엔 단지가 적을 때: 막다른 회색 버튼 대신 지금 맞는 곳을 바로 보여 줘요
     if(!z){const n2=quickAll().L.length;return `<div class="qfew">16강을 하기엔 맞는 단지가 적어요</div><button class="save" data-act="${n2?"qlist":"qbudup"}" style="margin:0">${n2?`맞는 ${n2}곳 바로 보기`:"예산 넓히기"}</button>`}
-    return `<button class="save" data-act="wcq" style="margin:0">이상형 월드컵으로 찾기</button><div class="qsub">${z?`<span class="num">조건에 맞는 ${n.toLocaleString()}곳</span><span aria-hidden="true">·</span>`:""}<button data-go="qres">바로 순위 보기</button></div>`})()}</div>`}
+    return `<button class="save" data-act="wcq" style="margin:0">이상형 월드컵으로 찾기</button><div class="qsub"><button data-go="qres">바로 순위 보기 ›</button></div>`})()}</div>`}
 // 30초 결과 화면: 조건과 분리해서 보여주고 공유하는 화면
 // 결과가 적을 때: 조건 하나씩 풀어 보고 늘어나는 곳을 미리 계산해 제안해요
 let RLXC={};
