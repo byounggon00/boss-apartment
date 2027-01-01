@@ -1796,12 +1796,24 @@ export async function handleApi({ request, env, params, ctx }) {
     await env.DB.prepare("INSERT INTO wcinv (id, uid, at) VALUES (?, ?, ?)").bind(id, s0.uid, Date.now()).run();
     return json({ id });
   }
+  if (route === "wcinv/list" && method === "GET") {
+    const s0 = await session(env, request); if (!s0) return json({ L: [] });
+    try {
+      await env.DB.prepare("CREATE TABLE IF NOT EXISTS wcdone (id TEXT, w TEXT, t TEXT, f TEXT, at INTEGER)").run();
+      const { results } = await env.DB.prepare("SELECT d.w, d.t, d.f, d.at FROM wcdone d JOIN wcinv i ON i.id = d.id WHERE i.uid = ? ORDER BY d.at DESC LIMIT 10").bind(s0.uid).all();
+      return json({ L: results.map((r) => ({ w: r.w, t: r.t || "", f: r.f ? String(r.f).split(",") : [], at: r.at })) }, 200, { "cache-control": "no-store" });
+    } catch { return json({ L: [] }); }
+  }
   if (route === "wcinv/done" && method === "POST") {
     const b = await request.json().catch(() => ({})), id = String(b.id || ""), w = String(b.w || "");
     if (!/^[a-f0-9]{10}$/.test(id) || !/^[A-Za-z0-9_-]{3,24}$/.test(w)) return json({ ok: 0 }, 400);
+    const okI = (x) => /^[A-Za-z0-9_-]{3,24}$/.test(x || ""), f4 = (Array.isArray(b.f) ? b.f : []).filter(okI).slice(0, 4), tk = /^[a-z]{2,4}$/.test(b.t || "") ? b.t : "";
     try {
       await env.DB.prepare("CREATE TABLE IF NOT EXISTS wcinv (id TEXT PRIMARY KEY, uid TEXT, at INTEGER)").run();
       const row = await env.DB.prepare("SELECT uid FROM wcinv WHERE id = ?").bind(id).first(); if (!row) return json({ ok: 0 });
+      // 보낸 사람이 '함께 고르기'에서 볼 수 있게 친구 결과(우승·4강·취향)만 남겨요 · 친구가 누구인지는 남기지 않아요
+      await env.DB.prepare("CREATE TABLE IF NOT EXISTS wcdone (id TEXT, w TEXT, t TEXT, f TEXT, at INTEGER)").run();
+      await env.DB.prepare("INSERT INTO wcdone (id, w, t, f, at) VALUES (?, ?, ?, ?, ?)").bind(id, w, tk, f4.join(","), Date.now()).run();
       await env.DB.prepare("CREATE TABLE IF NOT EXISTS push_log (k TEXT PRIMARY KEY, at INTEGER)").run();
       const lk = "wcinv|" + id, last = await env.DB.prepare("SELECT at FROM push_log WHERE k = ?").bind(lk).first(), now = Date.now();
       if (!last || now - last.at > 3600e3) {
