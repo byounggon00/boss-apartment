@@ -813,6 +813,31 @@ export async function handleApi({ request, env, params, ctx }) {
     }
     return json({ S: out }, 200, { "cache-control": miss ? "no-store" : "public, max-age=86400" });
   }
+  // 소규모 단지 이름표: 단지 목록(K-apt)엔 없지만 국토부 아파트 실거래엔 나오는 작은 단지 · 점수·순위 없이 지도에 이름만
+  if (route === "small" && method === "GET") {
+    const gu = String(url.searchParams.get("gu") || ""), dong = String(url.searchParams.get("dong") || "");
+    if (!/^[가-힣]{2,5}구$/.test(gu) || !/^[가-힣0-9·.]{1,12}$/.test(dong)) return json({ error: "bad" }, 400);
+    try {
+      await env.DB.prepare("CREATE TABLE IF NOT EXISTS smallll (key TEXT PRIMARY KEY, v TEXT, at INTEGER)").run();
+      const { results } = await env.DB.prepare("SELECT u.name, MAX(u.jibun) AS jibun, SUM(u.n) AS n FROM tr_unmatched u LEFT JOIN tmap_x x ON x.key = u.gu||'|'||u.dong||'|'||u.name WHERE u.gu = ? AND u.dong = ? AND x.key IS NULL GROUP BY u.name ORDER BY n DESC LIMIT 40").bind(gu, dong).all();
+      const out = []; let miss = 0, calls = 0;
+      for (const r of results) {
+        const key = gu + "|" + dong + "|" + r.name, hit = await env.DB.prepare("SELECT v FROM smallll WHERE key = ?").bind(key).first();
+        let v = hit ? JSON.parse(hit.v) : undefined;
+        if (v === undefined) {
+          if (!env.KAKAO_REST_KEY || calls >= 12 || !r.jibun) { miss = 1; continue; }
+          calls++; v = null;
+          try {
+            const q = `서울 ${gu} ${dong} ${r.jibun}`, rr = await fetch(`https://dapi.kakao.com/v2/local/search/address.json?query=${encodeURIComponent(q)}&size=1`, { headers: { authorization: `KakaoAK ${env.KAKAO_REST_KEY}` } });
+            if (rr.ok) { const d = ((await rr.json()).documents || [])[0]; if (d) v = [+(+d.y).toFixed(6), +(+d.x).toFixed(6)]; } else { miss = 1; continue; }
+          } catch { miss = 1; continue; }
+          await env.DB.prepare("INSERT OR REPLACE INTO smallll (key, v, at) VALUES (?, ?, ?)").bind(key, JSON.stringify(v), Date.now()).run();
+        }
+        if (v) out.push({ n: r.name, la: v[0], ln: v[1], t: r.n || 0 });
+      }
+      return json({ L: out }, 200, { "cache-control": miss ? "no-store" : "public, max-age=21600" });
+    } catch { return json({ L: [] }); }
+  }
   if (route === "walk" && method === "GET") {
     const cid = String(url.searchParams.get("cid") || ""), P = s => String(url.searchParams.get(s) || "").split(",").map(Number);
     const a = P("a"), b = P("b"), ok = p => p.length === 2 && p[0] > 37.3 && p[0] < 37.75 && p[1] > 126.7 && p[1] < 127.3;
