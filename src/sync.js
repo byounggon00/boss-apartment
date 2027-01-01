@@ -331,6 +331,14 @@ export async function silvJson(env) {
   const { results } = await env.DB.prepare("SELECT gu, dong, name, d, ar, amt, kind FROM silv ORDER BY d DESC").all();
   const o = {};
   for (const r of results) (o[`${r.gu}|${r.dong}`] = o[`${r.gu}|${r.dong}`] || []).push([r.name, r.d, r.ar, r.amt, r.kind]);
+  // 이름 → 단지 id: 매매와 같은 이름표(tmap.json + 운영자가 맞춘 이름)로 이어요 · 앱은 이걸로 신축 단지 시세를 채워요
+  try {
+    const map = await (await env.ASSETS.fetch(new Request("https://assets.local/data/tmap.json"))).json(), id = {};
+    const { results: X } = await env.DB.prepare("SELECT key, k FROM tmap_x").all();
+    for (const x of X) map.n[x.key] = x.k;
+    for (const r of results) { const k = `${r.gu}|${r.dong}|${r.name}`, v = map.n[k]; if (v && v !== "-") id[k] = v; }
+    o._id = id;
+  } catch { /* 이름표가 없으면 앱이 이름으로 맞춰요 */ }
   return JSON.stringify(o);
 }
 
