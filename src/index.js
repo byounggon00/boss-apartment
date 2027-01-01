@@ -120,17 +120,27 @@ export default {
         .transform(new Response(page.body, { status: 200, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } }));
     }
     // /q : 이상형 월드컵(맞춤 대장 첫 화면) 초대 링크 (해시 주소는 카톡이 예전 미리보기를 오래 붙잡고 있어서 경로로 보내요)
-    if (/^\/q\/?$/.test(url.pathname)) {
+    const qsm = url.pathname.match(/^\/q\/([a-f0-9]{8})\/?$/);
+    if (/^\/q\/?$/.test(url.pathname) || qsm) {
       const page = await env.ASSETS.fetch(new Request(url.origin + "/", request));
+      // 짧은 주소(/q/id)면 저장해 둔 묶음을 꺼내서, 앱이 읽기 전에 /q?묶음 으로 주소를 바꿔 둬요
+      let sp = url.searchParams, pre = "";
+      if (qsm) {
+        let r = null; try { r = await env.DB.prepare("SELECT q FROM qsl WHERE id = ?").bind(qsm[1]).first(); } catch { /* 없음 */ }
+        if (r && /^[A-Za-z0-9_=&,-]{3,700}$/.test(r.q)) { sp = new URLSearchParams(r.q); pre = `<script>history.replaceState(null,"","/q?${r.q}")</script>`; }
+        else pre = `<script>history.replaceState(null,"","/q")</script>`;
+      }
       // 이상형 월드컵 결과 공유: ?w=단지id&t=취향 → 미리보기에 단지 이름·취향 (단지 id는 목록에 있는 것만, 취향은 정해진 6+1개만)
       const TN = { new: "신축파", big: "대단지파", stn: "역세권파", sch: "학세권파", val: "가성비파", com: "직주근접파", bal: "균형파" };
-      const w = url.searchParams.get("w") || "", tk = url.searchParams.get("t") || "";
+      const w = sp.get("w") || "", tk = sp.get("t") || "", nc = (sp.get("c") || "").split(",").filter(Boolean).length, back = sp.get("r") === "1";
       const nm = /^[A-Za-z0-9_-]{2,20}$/.test(w) ? (await names(env))[w] : "";
       const img = `${url.origin}/og-wc.png?v=20261226`;
-      const title = nm ? `내 이상형 아파트는 ${nm}` : "살고 싶은 아파트, 16강으로 찾기";
-      const desc = nm ? `${TN[tk] ? "나는 " + TN[tk] + " · " : ""}너는 무슨 파일까? 16강으로 찾아봐` : "3가지만 고르면 바로 시작 · 1분이면 내 이상형 아파트";
+      // 배우자 초대(같은 후보 c=)와 결과 돌려보내기(r=1)는 궁합 문구로
+      const title = back && nm ? "결과 도착 · 우리 집 취향 궁합" : nc >= 4 ? `우리 집 취향 궁합 · ${nc >= 16 ? 16 : nc >= 8 ? 8 : 4}강` : nm ? `내 이상형 아파트는 ${nm}` : "살고 싶은 아파트, 16강으로 찾기";
+      const desc = back && nm ? `상대 이상형은 ${nm} · 둘이 함께 볼 한 곳 확인하기` : nc >= 4 ? "같은 후보로 각자 고르면 둘이 함께 볼 한 곳이 나와요" : nm ? `${TN[tk] ? "나는 " + TN[tk] + " · " : ""}너는 무슨 파일까? 16강으로 찾아봐` : "3가지만 고르면 바로 시작 · 1분이면 내 이상형 아파트";
       const set = (v) => ({ element: (e) => e.setAttribute("content", v) });
       return new HTMLRewriter()
+        .on("head", { element: (e) => { if (pre) e.prepend(pre, { html: true }); } })
         .on("title", { element: (e) => e.setInnerContent(title) })
         .on('meta[property="og:title"]', set(title))
         .on('meta[property="og:description"]', set(desc))

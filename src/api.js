@@ -2516,6 +2516,15 @@ export async function handleApi({ request, env, params, ctx }) {
     for (const x of results || []) { const o = (M[x.r] = M[x.r] || { r: x.r, last: 0 }); o[x.ev] = x.n; o.last = Math.max(o.last, x.last); }
     return json(Object.values(M).sort((p, q) => q.last - p.last).slice(0, 50), 200, { "cache-control": "no-store" });
   }
+  // 월드컵 공유 짧은 주소: 긴 ?w=&f=&c= 묶음을 8자리 id로 (id는 앱이 정하고, 공유 창을 바로 띄우려고 저장은 뒤에서 해요)
+  if (route === "qsl" && method === "POST") {
+    let b = {}; try { b = await request.json(); } catch { /* 빈 요청 */ }
+    const id = String(b.id || ""), q = String(b.q || "");
+    if (!/^[a-f0-9]{8}$/.test(id) || !/^[A-Za-z0-9_=&,-]{3,700}$/.test(q)) return json({ error: "bad" }, 400);
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS qsl (id TEXT PRIMARY KEY, q TEXT, at INTEGER)").run();
+    await env.DB.prepare("INSERT OR IGNORE INTO qsl (id, q, at) VALUES (?, ?, ?)").bind(id, q, Date.now()).run();
+    return json({ id });
+  }
   if (route === "shl" && method === "POST") {
     let b = {}; try { b = await request.json(); } catch { /* 빈 요청 */ }
     const h = String(b.h || ""), t = String(b.t || "").slice(0, 80), d = String(b.d || "").slice(0, 160);
