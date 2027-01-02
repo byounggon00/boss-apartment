@@ -1037,17 +1037,89 @@ export async function handleApi({ request, env, params, ctx }) {
       const n = await load(r.nid); if (!n || !n.mem.includes(uid)) return json({ error: "member" }, 403);
       return new Response(r.img, { headers: { "content-type": "image/jpeg", "cache-control": "private, max-age=86400" } });
     }
+    // 우리 후보: 부부 둘이 함께 채우는 후보 단지 목록 (최대 20곳) · 한 번 연결하면 새 노트가 자동으로 둘이 같이 써져요
+    // 둘만 봐요 · 공개 순위·주거 점수에는 전혀 안 쓰여요
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS jnb (id TEXT PRIMARY KEY, mem TEXT, inv TEXT, cids TEXT, up INTEGER)").run();
+    const bMine = async (u) => { const { results } = await env.DB.prepare("SELECT * FROM jnb WHERE mem LIKE ? LIMIT 3").bind(`%"${u}"%`).all(); for (const r of results || []) { let mem = [], cids = []; try { mem = JSON.parse(r.mem); cids = JSON.parse(r.cids || "[]"); } catch {} if (mem.includes(u)) return { id: r.id, inv: r.inv, mem, cids }; } return null; };
+    const bSave = (x) => env.DB.prepare("UPDATE jnb SET mem = ?, cids = ?, inv = ?, up = ? WHERE id = ?").bind(JSON.stringify(x.mem), JSON.stringify(x.cids.slice(0, 20)), x.inv, Date.now(), x.id).run();
+    const bNew = async (u) => { const x = { id: rid(8), mem: [u], inv: rid(4), cids: [] }; await env.DB.prepare("INSERT INTO jnb (id, mem, inv, cids, up) VALUES (?, ?, ?, ?, ?)").bind(x.id, JSON.stringify(x.mem), x.inv, "[]", Date.now()).run(); return x; };
+    const bAdd = async (u, cid) => { const x = (await bMine(u)) || (await bNew(u)); if (!x.cids.includes(cid) && x.cids.length < 20) { x.cids.push(cid); await bSave(x); } return x; };
+    const okC = (c) => /^[A-Za-z0-9_-]{2,20}$/.test(String(c || ""));
+    // 연결: u 를 후보판 x 에 넣고, u 가 혼자 쓰던 후보판은 합쳐요 · 혼자 쓰던 후보 노트엔 배우자를 넣어요 (같은 단지를 둘이 따로 쓰고 있으면 그대로 둬요)
+    const bPair = async (x, u) => {
+      if (x.mem.includes(u)) return x; if (x.mem.length >= 2) return null;
+      const mine = await bMine(u); if (mine) { if (mine.mem.length >= 2) return null; for (const c of mine.cids) if (!x.cids.includes(c)) x.cids.push(c); await env.DB.prepare("DELETE FROM jnb WHERE id = ?").bind(mine.id).run(); }
+      x.mem.push(u); x.inv = rid(4); await bSave(x);
+      const { results } = await env.DB.prepare("SELECT id, cid, mem FROM jn WHERE mem LIKE ? OR mem LIKE ? ORDER BY up DESC LIMIT 80").bind(`%"${x.mem[0]}"%`, `%"${x.mem[1]}"%`).all();
+      const by = {}; for (const r of results || []) { let mem = []; try { mem = JSON.parse(r.mem); } catch {} if (!x.cids.includes(r.cid)) continue; (by[r.cid] = by[r.cid] || []).push({ id: r.id, mem }); }
+      for (const L of Object.values(by)) { if (L.length !== 1) continue; const n = L[0]; if (n.mem.length === 1 && x.mem.includes(n.mem[0])) { n.mem.push(x.mem.find((v) => v !== n.mem[0])); await env.DB.prepare("UPDATE jn SET mem = ? WHERE id = ?").bind(JSON.stringify(n.mem), n.id).run(); } }
+      return x;
+    };
+    if (route === "jn/board" && method === "GET") {
+      const x = await bMine(uid); if (!x) return json({ b: null, N: [] }, 200, { "cache-control": "private, no-store" });
+      const nk = {}; for (const u of x.mem) { const d = await docOf(env, u); nk[u] = String(d.nick || "").slice(0, 12); }
+      const N = [];
+      if (x.cids.length) { const { results } = await env.DB.prepare(`SELECT id, cid, mem, up, data FROM jn WHERE cid IN (${x.cids.map(() => "?").join(",")}) AND mem LIKE ? ORDER BY up DESC LIMIT 100`).bind(...x.cids, `%"${uid}"%`).all();
+        for (const r of results || []) { let mem = [], data = {}; try { mem = JSON.parse(r.mem); data = JSON.parse(r.data || "{}"); } catch {} if (!mem.includes(uid)) continue; const a = {}; for (const [k, v] of Object.entries(data.a || {})) { const o = {}; for (const u of mem) if (v[u] && v[u].v) o[u] = v[u].v; if (Object.keys(o).length) a[k] = o; } N.push({ id: r.id, cid: r.cid, mem, up: r.up, done: data.done || {}, a }); } }
+      return json({ b: { id: x.id, inv: x.inv, mem: x.mem, nk, cids: x.cids, me: uid }, N }, 200, { "cache-control": "private, no-store" });
+    }
     let b = {}; if (method === "POST") { try { b = await request.json(); } catch {} }
+    if (route === "jn/board" && method === "POST") {
+      if (b.op === "mk") { const x = (await bMine(uid)) || (await bNew(uid)); return json({ id: x.id, inv: x.inv }); }
+      if (b.op === "many") { /* 여러 곳 한 번에 담기 (궁합 결과 등) */ const L = (Array.isArray(b.cids) ? b.cids : []).filter(okC).slice(0, 20); let x = (await bMine(uid)) || (await bNew(uid)); for (const c of L) if (!x.cids.includes(c) && x.cids.length < 20) x.cids.push(c); await bSave(x); return json({ ok: 1, n: x.cids.length }); }
+      const cid = String(b.cid || ""); if (!okC(cid)) return json({ error: "cid" }, 400);
+      if (b.op === "del") { const x = await bMine(uid); if (x) { x.cids = x.cids.filter((c) => c !== cid); await bSave(x); } return json({ ok: 1 }); }
+      const x = await bAdd(uid, cid); if (!x.cids.includes(cid)) return json({ error: "limit" }, 429); return json({ ok: 1 });
+    }
+    if (route === "jn/board/join" && method === "POST") {
+      const id = String(b.id || ""), inv = String(b.inv || ""); if (!okId(id)) return json({ error: "id" }, 400);
+      const r = await env.DB.prepare("SELECT * FROM jnb WHERE id = ?").bind(id).first(); if (!r) return json({ error: "gone" }, 404);
+      let x = { id: r.id, inv: r.inv, mem: JSON.parse(r.mem || "[]"), cids: JSON.parse(r.cids || "[]") };
+      if (x.mem.includes(uid)) return json({ ok: 1 }); if (r.inv !== inv) return json({ error: "inv" }, 403);
+      const mine = await bMine(uid); if (mine && mine.mem.length >= 2) return json({ error: "paired" }, 409);
+      x = await bPair(x, uid); if (!x) return json({ error: "full" }, 409); return json({ ok: 1 });
+    }
+    if (route === "jn/board/leave" && method === "POST") {
+      const x = await bMine(uid); if (!x) return json({ ok: 1 });
+      const mem = x.mem.filter((u) => u !== uid);
+      if (!mem.length) await env.DB.prepare("DELETE FROM jnb WHERE id = ?").bind(x.id).run(); else { x.mem = mem; x.inv = rid(4); await bSave(x); }
+      return json({ ok: 1 });
+    }
+    // 노트를 다 썼어요: 배우자에게 알림 (노트마다 사람마다 1시간에 한 번)
+    if (route === "jn/done" && method === "POST") {
+      const id = String(b.id || ""); if (!okId(id)) return json({ error: "id" }, 400);
+      const n = await load(id); if (!n || !n.mem.includes(uid)) return json({ error: "member" }, 403);
+      const d = n.data || {}; d.done = d.done || {}; d.done[uid] = Date.now();
+      await env.DB.prepare("UPDATE jn SET data = ?, up = ? WHERE id = ?").bind(JSON.stringify(d), Date.now(), id).run();
+      const pt = n.mem.find((u) => u !== uid); let sent = 0;
+      if (pt) { try {
+        await env.DB.prepare("CREATE TABLE IF NOT EXISTS push_log (k TEXT PRIMARY KEY, at INTEGER)").run();
+        const lk = `jndone|${id}|${uid}`, last = await env.DB.prepare("SELECT at FROM push_log WHERE k = ?").bind(lk).first(), now = Date.now();
+        if (!last || now - last.at > 3600e3) {
+          await env.DB.prepare("INSERT INTO push_log (k, at) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET at = excluded.at").bind(lk, now).run();
+          const me = String((await docOf(env, uid)).nick || "배우자").slice(0, 12);
+          let nm = ""; try { const r = await env.DB.prepare("SELECT json_extract(b, '$.kaptName') n FROM kapt WHERE id = ?").bind(n.cid).first(); if (r && r.n) nm = String(r.n).replace(/\s*아파트\s*$/, "").trim(); } catch {}
+          const job = sendTo(env, pt, { t: `${me}님이 임장 노트를 다 썼어요`, b: nm ? `${nm} · 내 생각도 남겨 보세요` : "내 생각도 남겨 보세요", u: "/#jn-" + id }, new URL(request.url).origin).catch(() => 0);
+          if (ctx && ctx.waitUntil) ctx.waitUntil(job); else await job; sent = 1;
+        } else sent = 1;
+      } catch {} }
+      return json({ ok: 1, sent });
+    }
     if (route === "jn/new" && method === "POST") {
       const cid = String(b.cid || ""); if (!/^[A-Za-z0-9_-]{2,20}$/.test(cid)) return json({ error: "cid" }, 400);
       // 같은 단지에 내가 낀 노트가 있으면 그걸 다시 열어요
       const { results } = await env.DB.prepare("SELECT id, mem FROM jn WHERE cid = ? AND mem LIKE ? ORDER BY up DESC LIMIT 5").bind(cid, `%"${uid}"%`).all();
       const ex = (results || []).find((r) => { try { return JSON.parse(r.mem).includes(uid); } catch { return false; } });
-      if (ex) return json(await out(await load(ex.id)));
+      // 우리 후보에 넣고, 연결된 배우자가 있으면 같이 써요 (배우자가 먼저 만든 노트가 있으면 그 노트에 들어가요)
+      const bx = await bAdd(uid, cid), pt = bx.mem.length > 1 ? bx.mem.find((u) => u !== uid) : null;
+      if (ex) { const n0 = await load(ex.id); if (pt && n0.mem.length < 2 && !n0.mem.includes(pt)) { n0.mem.push(pt); await env.DB.prepare("UPDATE jn SET mem = ? WHERE id = ?").bind(JSON.stringify(n0.mem), n0.id).run(); } return json(await out(n0)); }
+      if (pt) { const { results: R2 } = await env.DB.prepare("SELECT id, mem FROM jn WHERE cid = ? AND mem LIKE ? ORDER BY up DESC LIMIT 5").bind(cid, `%"${pt}"%`).all();
+        const pn = (R2 || []).find((r) => { try { const m = JSON.parse(r.mem); return m.length === 1 && m[0] === pt; } catch { return false; } });
+        if (pn) { const n0 = await load(pn.id); n0.mem.push(uid); await env.DB.prepare("UPDATE jn SET mem = ?, up = ? WHERE id = ?").bind(JSON.stringify(n0.mem), Date.now(), n0.id).run(); return json(await out(n0)); } }
       const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM jn WHERE owner = ?").bind(uid).first();
       if (n && n.n >= 60) return json({ error: "limit" }, 429);
       const id = rid(8), inv = rid(4), now = Date.now();
-      await env.DB.prepare("INSERT INTO jn (id, cid, owner, mem, inv, at, up, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(id, cid, uid, JSON.stringify([uid]), inv, now, now, "{}").run();
+      await env.DB.prepare("INSERT INTO jn (id, cid, owner, mem, inv, at, up, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(id, cid, uid, JSON.stringify(pt ? [uid, pt] : [uid]), inv, now, now, "{}").run();
       return json(await out(await load(id)));
     }
     if (route === "jn/mine" && method === "GET") {
@@ -1064,7 +1136,9 @@ export async function handleApi({ request, env, params, ctx }) {
     if (route === "jn/join" && method === "POST") {
       const id = String(b.id || ""), inv = String(b.inv || ""); if (!okId(id)) return json({ error: "id" }, 400);
       const n = await load(id); if (!n) return json({ error: "gone" }, 404);
-      if (!n.mem.includes(uid)) { if (n.inv !== inv) return json({ error: "inv" }, 403); if (n.mem.length >= 2) return json({ error: "full" }, 409); n.mem.push(uid); await env.DB.prepare("UPDATE jn SET mem = ?, up = ? WHERE id = ?").bind(JSON.stringify(n.mem), Date.now(), id).run(); }
+      if (!n.mem.includes(uid)) { if (n.inv !== inv) return json({ error: "inv" }, 403); if (n.mem.length >= 2) return json({ error: "full" }, 409); n.mem.push(uid); await env.DB.prepare("UPDATE jn SET mem = ?, up = ? WHERE id = ?").bind(JSON.stringify(n.mem), Date.now(), id).run();
+        // 노트 초대로 들어오면 우리 후보도 연결해요 (둘 다 아직 다른 사람과 연결 안 됐을 때만)
+        try { const o = n.mem.find((u) => u !== uid); if (o) { const x = (await bMine(o)) || (await bNew(o)); if (!x.cids.includes(n.cid)) x.cids.push(n.cid); await bSave(x); const mb = await bMine(uid); if (x.mem.length < 2 && !(mb && mb.mem.length >= 2)) await bPair(x, uid); } } catch {} }
       return json(await out(n));
     }
     if (route === "jn/put" && method === "POST") {
@@ -1934,6 +2008,95 @@ export async function handleApi({ request, env, params, ctx }) {
       await env.DB.prepare("INSERT INTO wcp (k, vid, p, at) VALUES (?, ?, ?, ?) ON CONFLICT(k, vid) DO UPDATE SET p = excluded.p, at = excluded.at").bind(k, vid, pk, Date.now()).run();
       return json({ ok: 1 });
     }
+  }
+  // 주민만 아는 정보: 우리 집을 등록한 주민이 자기 단지에 5문항(3단 선택)으로 답해요
+  // 주고 받기: 내 단지에 답한 사람만 다른 단지 주민 답을 봐요 · 주민 3명 이상 모여야 열려요 · 순위·점수에는 안 쓰여요
+  if (route === "rq" || route.startsWith("rq/")) {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS rq (cid TEXT, uid TEXT, a TEXT, at INTEGER, PRIMARY KEY (cid, uid))").run();
+    // 주민 리포트: 임장 노트와 같은 질문에 살아 본 경험으로 답 + 한 줄 팁 3개 · 2단계 주고 받기 (내 단지 리포트를 쓰면 다른 단지 리포트 전문이 열려요)
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS rqr (cid TEXT, uid TEXT, d TEXT, yr TEXT, at INTEGER, fl INTEGER DEFAULT 0, PRIMARY KEY (cid, uid))").run();
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS rqw (cid TEXT, vid TEXT, at INTEGER, PRIMARY KEY (cid, vid))").run();
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS rqf (cid TEXT, ru TEXT, vid TEXT, PRIMARY KEY (cid, ru, vid))").run();
+    const RQK = ["el", "pk", "ns", "bs", "mg"], okC = (c) => /^[A-Za-z0-9_-]{2,20}$/.test(String(c || ""));
+    const s0 = await session(env, request), uid = s0 && s0.provider !== "guest" ? s0.uid : null;
+    const doc = uid ? await docOf(env, uid) : {}, hc = doc && doc.home && doc.home.cid;
+    const mineRow = uid && hc ? await env.DB.prepare("SELECT a FROM rq WHERE cid = ? AND uid = ?").bind(hc, uid).first() : null;
+    const myRep = uid && hc ? await env.DB.prepare("SELECT d, yr FROM rqr WHERE cid = ? AND uid = ?").bind(hc, uid).first() : null;
+    // 기다리기: 주민 리포트가 없을 때 '기다리는 사람'으로 세요 (로그인 없이 폰 번호(vid)로 · 한 번만)
+    if (route === "rq/wait" && method === "POST") {
+      const b = await request.json().catch(() => ({})), cid = String(b.cid || ""), vid = String(b.vid || "");
+      if (!okC(cid) || !/^[A-Za-z0-9_-]{6,24}$/.test(vid)) return json({ ok: 0 }, 400);
+      await env.DB.prepare("INSERT OR IGNORE INTO rqw (cid, vid, at) VALUES (?, ?, ?)").bind(cid, vid, Date.now()).run();
+      return json({ ok: 1 });
+    }
+    // 신고: 3명이 신고하면 그 리포트는 가려져요
+    if (route === "rq/flag" && method === "POST") {
+      const b = await request.json().catch(() => ({})), cid = String(b.cid || ""), vid = String(b.vid || "");
+      let ru = String(b.u || ""); const _v = String(b.vid || "");
+      if (!okC(cid) || !/^[A-Za-z0-9_-]{4,8}$/.test(ru) || !/^[A-Za-z0-9_-]{6,24}$/.test(vid)) return json({ ok: 0 }, 400);
+      const row = await env.DB.prepare("SELECT uid FROM rqr WHERE cid = ? AND substr(uid, -6) = ?").bind(cid, ru).first(); if (!row) return json({ ok: 0 });
+      ru = row.uid;
+      await env.DB.prepare("INSERT OR IGNORE INTO rqf (cid, ru, vid) VALUES (?, ?, ?)").bind(cid, ru, vid).run();
+      const c = await env.DB.prepare("SELECT COUNT(*) AS n FROM rqf WHERE cid = ? AND ru = ?").bind(cid, ru).first();
+      await env.DB.prepare("UPDATE rqr SET fl = ? WHERE cid = ? AND uid = ?").bind(c ? c.n : 0, cid, ru).run();
+      return json({ ok: 1 });
+    }
+    if (route === "rq/rep" && method === "POST") {
+      if (!uid) return json({ error: "login" }, 401);
+      const b = await request.json().catch(() => ({})), cid = String(b.cid || "");
+      if (!okC(cid) || cid !== hc) return json({ error: "home" }, 403);
+      const clean = (t) => String(t || "").replace(/\s+/g, " ").trim().slice(0, 200);
+      const bad = (t) => /\d{1,4}\s*동\s*\d{2,4}\s*호|\d{3,4}\s*호/.test(t) ? "unit" : /(억|천만|만\s*원|시세|호가|매매가|실거래가|집값)/.test(t) ? "price" : "";
+      const d = {}; let nv = 0;
+      for (const [k, x] of Object.entries(b.d || {}).slice(0, 40)) { if (!/^[a-z]{1,3}\d{1,2}$/.test(k)) continue; const v = [1, 3, 5].includes(+(x && x.v)) ? +x.v : 0, m = clean(x && x.m); if (m && bad(m)) return json({ error: bad(m) }, 422); if (v || m) { d[k] = { v, m }; if (v) nv++; } }
+      const tips = (Array.isArray(b.tips) ? b.tips : []).slice(0, 3).map(clean); for (const t of tips) if (t && bad(t)) return json({ error: bad(t) }, 422);
+      if (nv < 10 || !tips.some(Boolean)) return json({ error: "few" }, 400);
+      const yr = ["a", "b", "c", "d"].includes(b.yr) ? b.yr : "";
+      await env.DB.prepare("INSERT INTO rqr (cid, uid, d, yr, at, fl) VALUES (?, ?, ?, ?, ?, 0) ON CONFLICT(cid, uid) DO UPDATE SET d = excluded.d, yr = excluded.yr, at = excluded.at").bind(cid, uid, JSON.stringify({ a: d, t: tips }), yr, Date.now()).run();
+      await env.DB.prepare("DELETE FROM rqf WHERE cid = ? AND ru = ?").bind(cid, uid).run();
+      return json({ ok: 1 });
+    }
+    if (method === "POST") {
+      if (!uid) return json({ error: "login" }, 401);
+      const b = await request.json().catch(() => ({})), cid = String(b.cid || "");
+      if (!okC(cid) || cid !== hc) return json({ error: "home" }, 403);
+      const a = {}; for (const k of RQK) { const v = +((b.a || {})[k]); if ([1, 3, 5].includes(v)) a[k] = v; }
+      if (Object.keys(a).length < 3) return json({ error: "few" }, 400);
+      await env.DB.prepare("INSERT INTO rq (cid, uid, a, at) VALUES (?, ?, ?, ?) ON CONFLICT(cid, uid) DO UPDATE SET a = excluded.a, at = excluded.at").bind(cid, uid, JSON.stringify(a), Date.now()).run();
+      return json({ ok: 1 });
+    }
+    const cid = url.searchParams.get("cid"); if (!okC(cid)) return json({ error: "cid" }, 400);
+    const { results } = await env.DB.prepare("SELECT uid, a FROM rq WHERE cid = ? LIMIT 2000").bind(cid).all();
+    // 지금도 그 단지를 우리 집으로 둔 사람의 답만 세요 (이사 가면 빠져요)
+    const R = []; for (const r of results || []) { try { const d = await docOf(env, r.uid); if (d && d.home && d.home.cid === cid) R.push(JSON.parse(r.a)); } catch {} }
+    const un = !!mineRow, n = R.length, out = { n, un, home: hc || null, mine: !!(uid && hc === cid && mineRow), login: !!uid };
+    if (un && n >= 3) { const S = {}; for (const k of RQK) { const c = { 5: 0, 3: 0, 1: 0 }; for (const a of R) if (a[k]) c[a[k]]++; S[k] = c; } out.S = S; }
+    // 주민 리포트: 지금도 그 단지 주민인 사람 것만 · 신고 3번이면 빠져요 · 내 단지 리포트를 쓴 사람만 전문을 봐요
+    const { results: RR } = await env.DB.prepare("SELECT uid, d, yr, at FROM rqr WHERE cid = ? AND fl < 3 ORDER BY at DESC LIMIT 30").bind(cid).all();
+    const REP = []; for (const r of RR || []) { try { const dd = await docOf(env, r.uid); if (dd && dd.home && dd.home.cid === cid) REP.push({ u: r.uid, nk: String(dd.nick || "주민").slice(0, 12), yr: r.yr || "", at: r.at, ...JSON.parse(r.d) }); } catch {} }
+    const w = await env.DB.prepare("SELECT COUNT(*) AS n FROM rqw WHERE cid = ?").bind(cid).first();
+    out.rn = REP.length; out.wn = w ? w.n : 0; out.un2 = !!myRep;
+    if (uid && hc === cid && myRep) { try { out.my = { ...JSON.parse(myRep.d), yr: myRep.yr || "" }; } catch {} }
+    if (myRep) out.R = REP.slice(0, 10).map((x) => ({ ...x, u: x.u === uid ? "me" : x.u.slice(-6) }));
+    return json(out, 200, { "cache-control": "private, no-store" });
+  }
+  // 이상형 인기: 월드컵이 끝나면 출전 단지·4강·우승만 남겨요 (누가 했는지는 안 남김 · 같은 폰은 하루 한 판만 셈)
+  // 순위는 최근 7일 우승률(우승 ÷ 출전) · 30번 넘게 출전한 단지만 · 주거 점수·공개 순위에는 안 쓰여요
+  if (route === "wcst") {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS wcst (day TEXT, vid TEXT, f TEXT, s TEXT, w TEXT, PRIMARY KEY (day, vid))").run();
+    const okI = (x) => /^[A-Za-z0-9_-]{3,24}$/.test(x || ""), kst = (t) => new Date(t + 9 * 3600e3).toISOString().slice(0, 10);
+    if (method === "POST") {
+      const b = await request.json().catch(() => ({})), vid = String(b.vid || ""), w = String(b.w || "");
+      const f = [...new Set((Array.isArray(b.f) ? b.f : []).filter(okI))].slice(0, 16), s4 = [...new Set((Array.isArray(b.s) ? b.s : []).filter(okI))].slice(0, 4);
+      if (!/^[A-Za-z0-9_-]{6,24}$/.test(vid) || !okI(w) || f.length < 8 || !f.includes(w)) return json({ ok: 0 }, 400);
+      await env.DB.prepare("INSERT OR IGNORE INTO wcst (day, vid, f, s, w) VALUES (?, ?, ?, ?, ?)").bind(kst(Date.now()), vid, f.join(","), s4.join(","), w).run();
+      return json({ ok: 1 });
+    }
+    const since = kst(Date.now() - 6 * 864e5);
+    const { results } = await env.DB.prepare("SELECT f, s, w FROM wcst WHERE day >= ? LIMIT 20000").bind(since).all();
+    const A = {}, W = {}, F = {}; for (const r of results || []) { for (const id of String(r.f || "").split(",")) if (id) A[id] = (A[id] || 0) + 1; for (const id of String(r.s || "").split(",")) if (id) F[id] = (F[id] || 0) + 1; if (r.w) W[r.w] = (W[r.w] || 0) + 1; }
+    const L = Object.keys(A).filter((id) => A[id] >= 30 && W[id]).map((id) => ({ id, r: Math.round((W[id] / A[id]) * 1000) / 10, f: Math.round(((F[id] || 0) / A[id]) * 1000) / 10, n: A[id] })).sort((x, y) => y.r - x.r || y.f - x.f).slice(0, 200);
+    return json({ L, n: (results || []).length }, 200, { "cache-control": "public, max-age=600" });
   }
   // 이상형 월드컵 친구 초대: 보낸 사람(로그인)에게 링크 번호를 주고, 친구가 끝까지 하면 보낸 사람에게 알림 (링크 하나당 1시간에 한 번)
   if (route === "wcinv" && method === "POST") {
