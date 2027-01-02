@@ -77,6 +77,31 @@ export default {
         .on('meta[property="og:url"]', set(url.href))
         .transform(new Response(page.body, { status: 200, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } }));
     }
+    // /n/노트-초대 · /u/후보-초대 : 임장 노트·우리 후보 초대 링크. 카톡 미리보기에 단지 이름과 초대한 사람이 보이게
+    const nvm = url.pathname.match(/^\/(n|u)\/([a-f0-9]{16})-([a-f0-9]{8})\/?$/);
+    if (nvm) {
+      const page = await env.ASSETS.fetch(new Request(url.origin + "/", request));
+      const isN = nvm[1] === "n";
+      let title = isN ? "임장 노트, 둘이 같이 써요" : "우리 집 후보, 같이 채워요", desc = isN ? "각자 폰으로 체크하고 답이 같은지 비교해요" : "임장 다녀온 곳이 쌓이면 둘만의 순위가 생겨요";
+      try {
+        const r = await env.DB.prepare(isN ? "SELECT cid, mem, inv FROM jn WHERE id = ?" : "SELECT mem, inv FROM jnb WHERE id = ?").bind(nvm[2]).first();
+        if (r && r.inv === nvm[3]) {
+          const mem = JSON.parse(r.mem || "[]"); let nk = "";
+          try { const d = await env.DB.prepare("SELECT json_extract(data, '$.nick') AS n FROM ratings WHERE uid = ?").bind(mem[0]).first(); nk = String((d && d.n) || "").slice(0, 12); } catch {}
+          if (isN) { const N = await names(env); if (N[r.cid]) title = `${N[r.cid]} 임장 노트, 같이 써요`; }
+          if (nk) desc = `${nk}님이 초대했어요 · ${desc}`;
+        }
+      } catch { /* 미리보기만 기본값 */ }
+      const set = (v) => ({ element: (e) => e.setAttribute("content", v) });
+      return new HTMLRewriter()
+        .on("title", { element: (e) => e.setInnerContent(title + " · 대장 아파트") })
+        .on('meta[property="og:title"]', set(title))
+        .on('meta[property="og:description"]', set(desc))
+        .on('meta[name="description"]', set(desc))
+        .on('meta[property="og:image"]', set(url.origin + (isN ? "/og-note.png?v=20270102" : "/og-our.png?v=20270102")))
+        .on('meta[property="og:url"]', set(url.href))
+        .transform(new Response(page.body, { status: 200, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } }));
+    }
     // /r/리포트 : 임장 리포트 공유 링크. 카톡 미리보기에 단지 이름이 보이게
     const rm = url.pathname.match(/^\/r\/([a-f0-9]{10})\/?$/);
     if (rm) {

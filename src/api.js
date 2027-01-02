@@ -1022,11 +1022,14 @@ export async function handleApi({ request, env, params, ctx }) {
       if ((request.headers.get("content-type") || "").split(";")[0] !== "image/jpeg") return json({ error: "type" }, 415);
       const buf = await request.arrayBuffer();
       if (buf.byteLength < 1000 || buf.byteLength > 400000) return json({ error: "size" }, 413);
-      const c = await env.DB.prepare("SELECT COUNT(*) AS n FROM jnph WHERE nid = ? AND NOT (k = ? AND uid = ?)").bind(id, k, uid).first();
-      if (c && c.n >= 20) return json({ error: "limit" }, 429);
+      // 질문마다 한 사람 3장까지 (넘으면 가장 오래된 것을 바꿔요) · 노트당 40장
+      const mineK = await env.DB.prepare("SELECT id FROM jnph WHERE nid = ? AND k = ? AND uid = ? ORDER BY at").bind(id, k, uid).all();
+      const mk = (mineK.results || []);
+      const c = await env.DB.prepare("SELECT COUNT(*) AS n FROM jnph WHERE nid = ?").bind(id).first();
+      if (c && c.n - (mk.length >= 3 ? 1 : 0) >= 40) return json({ error: "limit" }, 429);
       if ((await personCheck(env, buf)) === "block") return json({ error: "person" }, 422);
       const pid = rid(10);
-      await env.DB.prepare("DELETE FROM jnph WHERE nid = ? AND k = ? AND uid = ?").bind(id, k, uid).run();
+      if (mk.length >= 3) await env.DB.prepare("DELETE FROM jnph WHERE id = ?").bind(mk[0].id).run();
       await env.DB.prepare("INSERT INTO jnph (id, nid, k, uid, at, img) VALUES (?, ?, ?, ?, ?, ?)").bind(pid, id, k, uid, Date.now(), buf).run();
       await env.DB.prepare("UPDATE jn SET up = ? WHERE id = ?").bind(Date.now(), id).run();
       return json({ id: pid, k, u: uid });
@@ -1149,6 +1152,8 @@ export async function handleApi({ request, env, params, ctx }) {
       if (b.k) { const k = String(b.k); if (!/^[a-z]{1,3}\d{1,2}$/.test(k)) return json({ error: "k" }, 400); d.a = d.a || {}; d.a[k] = d.a[k] || {};
         if (b.v == null && !b.m) delete d.a[k][uid]; else d.a[k][uid] = { v: [1, 3, 5].includes(+b.v) ? +b.v : 0, m: String(b.m || "").replace(/\s+/g, " ").trim().slice(0, 300), at: Date.now() };
         if (!Object.keys(d.a[k]).length) delete d.a[k]; }
+      // 임장 항목 고르기: 뺀 항목 · 더한 항목 · 직접 추가한 질문(10개까지) · 노트마다 둘이 같이 봐요
+      if (b.items) { const it = b.items, okK = (k) => /^[a-z]{1,3}\d{1,2}$/.test(String(k || "")); d.items = { off: [...new Set((Array.isArray(it.off) ? it.off : []).filter(okK))].slice(0, 60), add: [...new Set((Array.isArray(it.add) ? it.add : []).filter(okK))].slice(0, 60), cus: (Array.isArray(it.cus) ? it.cus : []).filter((x) => x && /^x\d{1,2}$/.test(x.k) && String(x.l || "").trim()).slice(0, 10).map((x) => ({ k: x.k, l: String(x.l).replace(/\s+/g, " ").trim().slice(0, 40) })) }; }
       if (b.mode !== undefined) d.mode = b.mode === "split" ? "split" : "blind";
       if (b.date !== undefined) d.date = /^\d{4}-\d{2}-\d{2}$/.test(String(b.date)) ? String(b.date) : "";
       const txt = JSON.stringify(d); if (txt.length > 60000) return json({ error: "size" }, 413);
