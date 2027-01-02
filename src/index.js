@@ -135,9 +135,10 @@ export default {
       const w = sp.get("w") || "", tk = sp.get("t") || "", nc = (sp.get("c") || "").split(",").filter(Boolean).length, back = sp.get("r") === "1";
       const nm = /^[A-Za-z0-9_-]{2,20}$/.test(w) ? (await names(env))[w] : "";
       const img = `${url.origin}/og-wc.png?v=20261226`;
-      // 배우자 초대(같은 후보 c=)와 결과 돌려보내기(r=1)는 궁합 문구로
-      const title = back && nm ? "결과 도착 · 우리 집 취향 궁합" : nc >= 4 ? `우리 집 취향 궁합 · ${nc >= 16 ? 16 : nc >= 8 ? 8 : 4}강` : nm ? `내 이상형 아파트는 ${nm}` : "살고 싶은 아파트, 16강으로 찾기";
-      const desc = back && nm ? `상대 이상형은 ${nm} · 둘이 함께 볼 한 곳 확인하기` : nc >= 4 ? "같은 후보로 각자 고르면 둘이 함께 볼 한 곳이 나와요" : nm ? `${TN[tk] ? "나는 " + TN[tk] + " · " : ""}너는 무슨 파일까? 16강으로 찾아봐` : "3가지만 고르면 바로 시작 · 1분이면 내 이상형 아파트";
+      // 단지 이름은 미리보기에 넣지 않아요(어디 살고 싶은지는 본인이 말할 일) · 배우자 초대(p=1)는 궁합, 친구는 "너는 무슨 파야?", 돌려보낸 결과는 결과 도착
+      const pp = sp.get("p") === "1", tn = TN[tk] || "";
+      const title = back ? (pp ? "결과 도착 · 우리 집 취향 궁합" : "결과 도착 · 취향 궁합") : pp && nc >= 4 ? `우리 집 취향 궁합 · ${nc >= 16 ? 16 : nc >= 8 ? 8 : 4}강` : tn ? `나는 ${tn}! 너는 무슨 파야?` : "살고 싶은 아파트, 16강으로 찾기";
+      const desc = back ? "둘이 함께 가 볼 곳 확인하기" : pp && nc >= 4 ? "같은 후보로 각자 고르면 둘이 함께 가 볼 곳이 나와요" : "두 곳 중 살고 싶은 곳만 고르면 1분 만에 내 이상형 아파트";
       const set = (v) => ({ element: (e) => e.setAttribute("content", v) });
       return new HTMLRewriter()
         .on("head", { element: (e) => { if (pre) e.prepend(pre, { html: true }); } })
