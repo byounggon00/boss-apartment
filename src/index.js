@@ -9,6 +9,7 @@ import { homeNotify, psNotify, weeklyDigest, duelFlip } from "./homenote.js";
 import { bust } from "./blob.js";
 import { runAca } from "./aca.js";
 import { runRebuild } from "./rebuild.js";
+import { runCctv } from "./cctv.js";
 const KAPT_CRON = "3-58/5 0-12 * * *"; // 한국 시간 오전 9시~밤 10시 (K-apt 서버가 밤에 자주 멈춰요)
 
 // 단지 id → 이름 (core.js 의 RAW 앞 두 칸). 인스턴스마다 한 번만 읽어요
@@ -248,6 +249,8 @@ export default {
     // 학원(나이스): 한 달에 한 번 목록, 주소 좌표는 크론마다 조금씩 — 다 끝나면 아무 일도 안 해요
     ctx.waitUntil(runAca(env).catch(() => {}));
     // 주변 개발 계획(서울시 정비사업 현황): 목록은 일주일마다, 좌표는 크론마다 조금씩 — 다 채우면 아무 일도 안 해요
+    // 공공 CCTV(행정안전부): 크론마다 몇 쪽씩 · 다 받으면 일주일 쉬어요
+    ctx.waitUntil(runCctv(env).catch(() => {}));
     ctx.waitUntil(runRebuild(env, 12).then((r) => (r.list || r.geo) && bust(env, "rebuild")).catch(() => {}));
     // 운영자가 올려 둔 수집 대기열(생활 편의·건축물대장·학교 공시·업무지구 시간)을 5분마다 조금씩
     ctx.waitUntil(runJobs(env, ctx, mi).catch(() => {}));

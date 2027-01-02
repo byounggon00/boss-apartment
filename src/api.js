@@ -6,6 +6,7 @@ import { runKapt, kaptJson, kaptStatus, kaptPing, kaptPick, kaptKeys } from "./k
 import { runPresale, presaleJson, presaleStatus, presalePing } from "./presale.js";
 import { runPlans, plansJson, plansStatus } from "./plans.js";
 import { runRebuild, rebuildJson, rebuildStatus } from "./rebuild.js";
+import { cctvNear, cctvStatus } from "./cctv.js";
 import { homeNotify, weeklyDigest } from "./homenote.js";
 import { cached, bust } from "./blob.js";
 import { bldRun, bldJson } from "./bld.js";
@@ -838,6 +839,21 @@ export async function handleApi({ request, env, params, ctx }) {
       return json({ L: out }, 200, { "cache-control": miss ? "no-store" : "public, max-age=21600" });
     } catch { return json({ L: [] }); }
   }
+  // 학교 가는 길 공공 CCTV: 단지 → 학교 도보 길(있으면 저장된 카카오 길, 없으면 직선) 30m 안 카메라 대수
+  if (route === "cctvway" && method === "GET") {
+    const cid = String(url.searchParams.get("cid") || ""), P = s => String(url.searchParams.get(s) || "").split(",").map(Number);
+    const a = P("a"), b = P("b"), ok = p => p.length === 2 && p[0] > 37.3 && p[0] < 37.75 && p[1] > 126.7 && p[1] < 127.3;
+    if (!/^[A-Za-z0-9]{1,24}$/.test(cid) || !ok(a) || !ok(b)) return json({ error: "bad" }, 400);
+    if (Math.hypot((a[0] - b[0]) * 111000, (a[1] - b[1]) * 88200) > 3000) return json({ n: null }, 200, { "cache-control": "public, max-age=86400" });
+    try {
+      const st = await cctvStatus(env); if (!st.rows) return json({ n: null }, 200, { "cache-control": "public, max-age=3600" });
+      let pts = [a, b], walk = 0;
+      try { const key = [cid, a.map(x => x.toFixed(4)).join(","), b.map(x => x.toFixed(4)).join(",")].join("|"), hit = await env.DB.prepare("SELECT v FROM walkr WHERE k = ?").bind(key).first(); const v = hit && JSON.parse(hit.v); if (v && Array.isArray(v.p) && v.p.length >= 2) { pts = v.p; walk = 1; } } catch { /* 직선 */ }
+      const r = await cctvNear(env, pts, 30);
+      return json({ n: r ? r.n : null, kid: r ? r.kid : null, walk }, 200, { "cache-control": "public, max-age=86400" });
+    } catch { return json({ n: null }, 200, { "cache-control": "no-store" }); }
+  }
+  if (route === "cctv/st" && method === "GET") { if (!(await isAdmin(env, request))) return json({ error: "admin only" }, 403); return json(await cctvStatus(env)); }
   if (route === "walk" && method === "GET") {
     const cid = String(url.searchParams.get("cid") || ""), P = s => String(url.searchParams.get(s) || "").split(",").map(Number);
     const a = P("a"), b = P("b"), ok = p => p.length === 2 && p[0] > 37.3 && p[0] < 37.75 && p[1] > 126.7 && p[1] < 127.3;
