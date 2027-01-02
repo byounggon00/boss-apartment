@@ -1006,11 +1006,37 @@ export async function handleApi({ request, env, params, ctx }) {
   // 좌표·동호수는 받지 않아요 · 로그인한 사람만 · 순위·점수에는 안 쓰여요
   if (route === "jn" || route.startsWith("jn/")) {
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS jn (id TEXT PRIMARY KEY, cid TEXT, owner TEXT, mem TEXT, inv TEXT, at INTEGER, up INTEGER, data TEXT)").run();
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS jnph (id TEXT PRIMARY KEY, nid TEXT, k TEXT, uid TEXT, at INTEGER, img BLOB)").run();
     const s = await session(env, request), uid = s && s.provider !== "guest" ? s.uid : null;
     if (!uid) return json({ error: "login" }, 401);
     const okId = (x) => /^[a-f0-9]{16}$/.test(String(x || ""));
     const load = async (id) => { const r = await env.DB.prepare("SELECT * FROM jn WHERE id = ?").bind(id).first(); if (!r) return null; let mem = [], data = {}; try { mem = JSON.parse(r.mem || "[]"); } catch {} try { data = JSON.parse(r.data || "{}"); } catch {} return { ...r, mem, data }; };
-    const out = async (n) => { const nk = {}; for (const u of n.mem) { const d = await docOf(env, u); nk[u] = String(d.nick || "").slice(0, 12); } return { id: n.id, cid: n.cid, inv: n.inv, me: uid, mem: n.mem, nk, up: n.up, data: n.data }; };
+    const out = async (n) => { const nk = {}; for (const u of n.mem) { const d = await docOf(env, u); nk[u] = String(d.nick || "").slice(0, 12); } const { results: P } = await env.DB.prepare("SELECT id, k, uid FROM jnph WHERE nid = ? ORDER BY at").bind(n.id).all(); return { id: n.id, cid: n.cid, inv: n.inv, me: uid, mem: n.mem, nk, up: n.up, data: n.data, ph: (P || []).filter((x) => n.mem.includes(x.uid)).map((x) => ({ id: x.id, k: x.k, u: x.uid })) }; };
+    // 임장 사진: 노트 멤버(부부 둘)만 보고 올려요 · 질문마다 한 사람 한 장 · 노트당 20장 · 사람이 크게 나온 사진은 막아요
+    // (폰에서 다시 저장해 올리니 사진 속 위치 정보는 남지 않아요)
+    const okP = (x) => /^[a-f0-9]{20}$/.test(String(x || ""));
+    if (route === "jn/ph" && method === "POST") {
+      const id = url.searchParams.get("id"), k = String(url.searchParams.get("k") || "");
+      if (!okId(id) || !/^[a-z]{1,3}\d{1,2}$/.test(k)) return json({ error: "id" }, 400);
+      const n = await load(id); if (!n) return json({ error: "gone" }, 404); if (!n.mem.includes(uid)) return json({ error: "member" }, 403);
+      if ((request.headers.get("content-type") || "").split(";")[0] !== "image/jpeg") return json({ error: "type" }, 415);
+      const buf = await request.arrayBuffer();
+      if (buf.byteLength < 1000 || buf.byteLength > 400000) return json({ error: "size" }, 413);
+      const c = await env.DB.prepare("SELECT COUNT(*) AS n FROM jnph WHERE nid = ? AND NOT (k = ? AND uid = ?)").bind(id, k, uid).first();
+      if (c && c.n >= 20) return json({ error: "limit" }, 429);
+      if ((await personCheck(env, buf)) === "block") return json({ error: "person" }, 422);
+      const pid = rid(10);
+      await env.DB.prepare("DELETE FROM jnph WHERE nid = ? AND k = ? AND uid = ?").bind(id, k, uid).run();
+      await env.DB.prepare("INSERT INTO jnph (id, nid, k, uid, at, img) VALUES (?, ?, ?, ?, ?, ?)").bind(pid, id, k, uid, Date.now(), buf).run();
+      await env.DB.prepare("UPDATE jn SET up = ? WHERE id = ?").bind(Date.now(), id).run();
+      return json({ id: pid, k, u: uid });
+    }
+    if (route === "jn/ph" && method === "GET") {
+      const pid = url.searchParams.get("p"); if (!okP(pid)) return json({ error: "id" }, 400);
+      const r = await env.DB.prepare("SELECT nid, img FROM jnph WHERE id = ?").bind(pid).first(); if (!r) return json({ error: "gone" }, 404);
+      const n = await load(r.nid); if (!n || !n.mem.includes(uid)) return json({ error: "member" }, 403);
+      return new Response(r.img, { headers: { "content-type": "image/jpeg", "cache-control": "private, max-age=86400" } });
+    }
     let b = {}; if (method === "POST") { try { b = await request.json(); } catch {} }
     if (route === "jn/new" && method === "POST") {
       const cid = String(b.cid || ""); if (!/^[A-Za-z0-9_-]{2,20}$/.test(cid)) return json({ error: "cid" }, 400);
@@ -1047,7 +1073,7 @@ export async function handleApi({ request, env, params, ctx }) {
       const d = n.data || {};
       if (b.split) { /* 나눠 쓰기: 영역 키 → 담당 uid (또는 '같이') */ const sp = {}; for (const [k, v] of Object.entries(b.split).slice(0, 20)) if (/^[a-z]{1,8}$/.test(k) && (v === "both" || n.mem.includes(v))) sp[k] = v; d.split = sp; }
       if (b.k) { const k = String(b.k); if (!/^[a-z]{1,3}\d{1,2}$/.test(k)) return json({ error: "k" }, 400); d.a = d.a || {}; d.a[k] = d.a[k] || {};
-        if (b.v == null && !b.m) delete d.a[k][uid]; else d.a[k][uid] = { v: [1, 3, 5].includes(+b.v) ? +b.v : 0, m: String(b.m || "").replace(/\s+/g, " ").trim().slice(0, 100), at: Date.now() };
+        if (b.v == null && !b.m) delete d.a[k][uid]; else d.a[k][uid] = { v: [1, 3, 5].includes(+b.v) ? +b.v : 0, m: String(b.m || "").replace(/\s+/g, " ").trim().slice(0, 300), at: Date.now() };
         if (!Object.keys(d.a[k]).length) delete d.a[k]; }
       if (b.mode !== undefined) d.mode = b.mode === "split" ? "split" : "blind";
       if (b.date !== undefined) d.date = /^\d{4}-\d{2}-\d{2}$/.test(String(b.date)) ? String(b.date) : "";
@@ -1055,10 +1081,16 @@ export async function handleApi({ request, env, params, ctx }) {
       await env.DB.prepare("UPDATE jn SET data = ?, up = ? WHERE id = ?").bind(txt, Date.now(), id).run();
       n.data = d; n.up = Date.now(); return json(await out(n));
     }
+    if (route === "jn/phdel" && method === "POST") {
+      const pid = String(b.p || ""); if (!okP(pid)) return json({ error: "id" }, 400);
+      await env.DB.prepare("DELETE FROM jnph WHERE id = ? AND uid = ?").bind(pid, uid).run();
+      return json({ ok: 1 });
+    }
     if (route === "jn/leave" && method === "POST") {
       const id = String(b.id || ""); if (!okId(id)) return json({ error: "id" }, 400);
       const n = await load(id); if (!n || !n.mem.includes(uid)) return json({ ok: 1 });
       const mem = n.mem.filter((u) => u !== uid);
+      await env.DB.prepare("DELETE FROM jnph WHERE nid = ? AND uid = ?").bind(id, uid).run();
       if (!mem.length) await env.DB.prepare("DELETE FROM jn WHERE id = ?").bind(id).run();
       else await env.DB.prepare("UPDATE jn SET mem = ?, owner = ?, inv = ?, up = ? WHERE id = ?").bind(JSON.stringify(mem), mem[0], rid(4), Date.now(), id).run();
       return json({ ok: 1 });
