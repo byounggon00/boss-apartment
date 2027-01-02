@@ -4655,7 +4655,7 @@ function wcTogether(t){if(!t||!t.w)return "";wcFrLoad();const F4=wcF4(t),W=myWat
   const bS="flex:1 1 0;min-width:0;display:inline-flex;align-items:center;justify-content:center;gap:6px;height:44px;padding:0 8px;border-radius:12px;border:1px solid var(--line);background:var(--card);font-size:15px;font-weight:800;white-space:nowrap";
   const f4=(t.R||[]).some(r=>r&&r.length===4)?"4강":"이상형";
   const btns=`<div style="display:flex;gap:8px;margin-top:14px"><button data-act="wcwatch" style="${bS};color:${on?"var(--mute)":"var(--nv)"}">${ic(on?"bell":"belloff",16,2.3)}${on?`${f4} 알림 켜짐`:`${f4} 실거래 알림`}</button><button data-act="wcshare" data-sp="1" style="${bS};color:var(--nv)">${ic("share",16,2.3)}배우자와 궁합 보기</button></div>`;
-  const fr=FL.slice(0,2).map(x=>coupleCard(t.w,F4,t.k,x.w,x.f,x.t,x.p===0?"친구":"배우자",t.R)).join("");
+  /* 가장 최근 궁합 하나만 · 예전 궁합은 MY에서 (두 개가 쌓이면 % 두 개가 헷갈려요) */const FS=FL.slice().sort((a,b)=>(b.at||0)-(a.at||0)),fr=FS.slice(0,1).map(x=>coupleCard(t.w,F4,t.k,x.w,x.f,x.t,x.p===0?"친구":"배우자",t.R)).join("")+(FS.length>1?`<button data-go="my" class="xs" style="display:block;margin:10px auto 0;padding:4px 6px;border:0;background:none;color:var(--ink2);font-weight:600">지난 궁합은 MY에서 볼 수 있어요 ›</button>`:"");
   return `<div class="pad">${btns}${fr?`<div style="margin-top:10px">${fr}</div>`:""}</div>`}
 function vFit(A){
   if(S.fit&&S.fit.xb!=null){delete S.fit.xb;saveFit()}
