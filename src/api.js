@@ -124,7 +124,7 @@ export async function opsStats(env) {
     multi: await one(`SELECT COUNT(*) AS n FROM (SELECT vid FROM qev WHERE e = 'wcdone' AND day >= ? AND ${EX} GROUP BY vid HAVING SUM(n) >= 2)`, d7), tastes: [], wins: [] };
   try { const { results } = await env.DB.prepare(`SELECT substr(e, 4) k, COUNT(DISTINCT vid) u FROM qev WHERE substr(e, 1, 3) = 'wt_' AND day >= ? AND ${EX} GROUP BY e ORDER BY u DESC`).bind(d7).all(); wc.tastes = (results || []).map((r) => [r.k, r.u]); } catch {}
   try { const { results } = await env.DB.prepare(`SELECT id, COUNT(DISTINCT vid) u FROM wcwin WHERE day >= ? AND ${EX} GROUP BY id ORDER BY u DESC LIMIT 10`).bind(d7).all(); wc.wins = (results || []).map((r) => [r.id, r.u]); } catch {}
-  const phWait = await one("SELECT COUNT(*) AS n FROM dph WHERE (src IS NULL OR src = '') AND COALESCE(ok, 0) >= 0 AND rp >= 1");
+  const phWait = await one("SELECT COUNT(*) AS n FROM dph WHERE (src IS NULL OR src = '') AND COALESCE(ok, 0) >= 0 AND (rp >= 1 OR (cid IS NOT NULL AND cid != '' AND COALESCE(rep, 0) = 0 AND COALESCE(ok, 0) = 0 AND hid = 0))");
   return { at: now, today, vis, users, votes, posts: C, proWait, ulist, eng, wc, phWait, exn };
 }
 // 매일 저녁 9시 요약 (하루 한 번)
@@ -1002,6 +1002,70 @@ export async function handleApi({ request, env, params, ctx }) {
   // 임장 체크리스트 사진: 640px로 줄인 jpg 를 D1에 저장. 아무도 추측할 수 없는 id 로만 열려요 (내 기록·내가 공유한 리포트에서만 링크가 보임)
   // 동네 사진첩: 그 동네 주민(우리 집·우리 동네를 등록한 사람)만 올려요 · 한 사람이 동네마다 3장 · 신고 3번이면 자동으로 가려요
   // 사진은 앱에서 1080px로 줄이고(EXIF 위치 정보도 지워짐) D1에 저장해요. 별도 저장소 설정 없이 동작
+  // 같이 쓰는 임장 노트: 부부(최대 2명)가 한 단지 노트를 함께 써요 · 초대 코드로 합류 · 항목마다 사람별 답(좋아요 5 · 보통 3 · 아쉬워요 1 + 한 줄 메모)
+  // 좌표·동호수는 받지 않아요 · 로그인한 사람만 · 순위·점수에는 안 쓰여요
+  if (route === "jn" || route.startsWith("jn/")) {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS jn (id TEXT PRIMARY KEY, cid TEXT, owner TEXT, mem TEXT, inv TEXT, at INTEGER, up INTEGER, data TEXT)").run();
+    const s = await session(env, request), uid = s && s.provider !== "guest" ? s.uid : null;
+    if (!uid) return json({ error: "login" }, 401);
+    const okId = (x) => /^[a-f0-9]{16}$/.test(String(x || ""));
+    const load = async (id) => { const r = await env.DB.prepare("SELECT * FROM jn WHERE id = ?").bind(id).first(); if (!r) return null; let mem = [], data = {}; try { mem = JSON.parse(r.mem || "[]"); } catch {} try { data = JSON.parse(r.data || "{}"); } catch {} return { ...r, mem, data }; };
+    const out = async (n) => { const nk = {}; for (const u of n.mem) { const d = await docOf(env, u); nk[u] = String(d.nick || "").slice(0, 12); } return { id: n.id, cid: n.cid, inv: n.inv, me: uid, mem: n.mem, nk, up: n.up, data: n.data }; };
+    let b = {}; if (method === "POST") { try { b = await request.json(); } catch {} }
+    if (route === "jn/new" && method === "POST") {
+      const cid = String(b.cid || ""); if (!/^[A-Za-z0-9_-]{2,20}$/.test(cid)) return json({ error: "cid" }, 400);
+      // 같은 단지에 내가 낀 노트가 있으면 그걸 다시 열어요
+      const { results } = await env.DB.prepare("SELECT id, mem FROM jn WHERE cid = ? AND mem LIKE ? ORDER BY up DESC LIMIT 5").bind(cid, `%"${uid}"%`).all();
+      const ex = (results || []).find((r) => { try { return JSON.parse(r.mem).includes(uid); } catch { return false; } });
+      if (ex) return json(await out(await load(ex.id)));
+      const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM jn WHERE owner = ?").bind(uid).first();
+      if (n && n.n >= 60) return json({ error: "limit" }, 429);
+      const id = rid(8), inv = rid(4), now = Date.now();
+      await env.DB.prepare("INSERT INTO jn (id, cid, owner, mem, inv, at, up, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(id, cid, uid, JSON.stringify([uid]), inv, now, now, "{}").run();
+      return json(await out(await load(id)));
+    }
+    if (route === "jn/mine" && method === "GET") {
+      const { results } = await env.DB.prepare("SELECT id, cid, mem, up, data FROM jn WHERE mem LIKE ? ORDER BY up DESC LIMIT 40").bind(`%"${uid}"%`).all();
+      const L = []; for (const r of results || []) { let mem = [], data = {}; try { mem = JSON.parse(r.mem); data = JSON.parse(r.data || "{}"); } catch {} if (!mem.includes(uid)) continue; const a = data.a || {}; let mine = 0, all = 0; for (const k in a) { all++; if (a[k][uid]) mine++; } L.push({ id: r.id, cid: r.cid, n: mem.length, up: r.up, all, mine }); }
+      return json({ L }, 200, { "cache-control": "private, no-store" });
+    }
+    if (route === "jn" && method === "GET") {
+      const id = url.searchParams.get("id"); if (!okId(id)) return json({ error: "id" }, 400);
+      const n = await load(id); if (!n) return json({ error: "gone" }, 404);
+      if (!n.mem.includes(uid)) return json({ error: "member", n: n.mem.length }, 403);
+      return json(await out(n), 200, { "cache-control": "private, no-store" });
+    }
+    if (route === "jn/join" && method === "POST") {
+      const id = String(b.id || ""), inv = String(b.inv || ""); if (!okId(id)) return json({ error: "id" }, 400);
+      const n = await load(id); if (!n) return json({ error: "gone" }, 404);
+      if (!n.mem.includes(uid)) { if (n.inv !== inv) return json({ error: "inv" }, 403); if (n.mem.length >= 2) return json({ error: "full" }, 409); n.mem.push(uid); await env.DB.prepare("UPDATE jn SET mem = ?, up = ? WHERE id = ?").bind(JSON.stringify(n.mem), Date.now(), id).run(); }
+      return json(await out(n));
+    }
+    if (route === "jn/put" && method === "POST") {
+      const id = String(b.id || ""); if (!okId(id)) return json({ error: "id" }, 400);
+      const n = await load(id); if (!n) return json({ error: "gone" }, 404); if (!n.mem.includes(uid)) return json({ error: "member" }, 403);
+      const d = n.data || {};
+      if (b.split) { /* 나눠 쓰기: 영역 키 → 담당 uid (또는 '같이') */ const sp = {}; for (const [k, v] of Object.entries(b.split).slice(0, 20)) if (/^[a-z]{1,8}$/.test(k) && (v === "both" || n.mem.includes(v))) sp[k] = v; d.split = sp; }
+      if (b.k) { const k = String(b.k); if (!/^[a-z]{1,3}\d{1,2}$/.test(k)) return json({ error: "k" }, 400); d.a = d.a || {}; d.a[k] = d.a[k] || {};
+        if (b.v == null && !b.m) delete d.a[k][uid]; else d.a[k][uid] = { v: [1, 3, 5].includes(+b.v) ? +b.v : 0, m: String(b.m || "").replace(/\s+/g, " ").trim().slice(0, 100), at: Date.now() };
+        if (!Object.keys(d.a[k]).length) delete d.a[k]; }
+      if (b.mode !== undefined) d.mode = b.mode === "split" ? "split" : "blind";
+      if (b.date !== undefined) d.date = /^\d{4}-\d{2}-\d{2}$/.test(String(b.date)) ? String(b.date) : "";
+      const txt = JSON.stringify(d); if (txt.length > 60000) return json({ error: "size" }, 413);
+      await env.DB.prepare("UPDATE jn SET data = ?, up = ? WHERE id = ?").bind(txt, Date.now(), id).run();
+      n.data = d; n.up = Date.now(); return json(await out(n));
+    }
+    if (route === "jn/leave" && method === "POST") {
+      const id = String(b.id || ""); if (!okId(id)) return json({ error: "id" }, 400);
+      const n = await load(id); if (!n || !n.mem.includes(uid)) return json({ ok: 1 });
+      const mem = n.mem.filter((u) => u !== uid);
+      if (!mem.length) await env.DB.prepare("DELETE FROM jn WHERE id = ?").bind(id).run();
+      else await env.DB.prepare("UPDATE jn SET mem = ?, owner = ?, inv = ?, up = ? WHERE id = ?").bind(JSON.stringify(mem), mem[0], rid(4), Date.now(), id).run();
+      return json({ ok: 1 });
+    }
+    return json({ error: "route" }, 404);
+  }
+
   if (route === "dph" || route.startsWith("dph/")) {
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS dph (id TEXT PRIMARY KEY, d TEXT, uid TEXT, at INTEGER, cap TEXT, img BLOB, rp INTEGER DEFAULT 0, hid INTEGER DEFAULT 0)").run();
     await env.DB.prepare("CREATE INDEX IF NOT EXISTS dph_d ON dph (d, at)").run();
@@ -1012,6 +1076,9 @@ export async function handleApi({ request, env, params, ctx }) {
     try { await env.DB.prepare("ALTER TABLE dph ADD COLUMN nk TEXT").run(); } catch {}
     // 운영자 확인: 1 괜찮음 · -1 숨김 (확인 목록에서 빠져요)
     try { await env.DB.prepare("ALTER TABLE dph ADD COLUMN ok INTEGER DEFAULT 0").run(); } catch {}
+    // 단지 대표 사진: 그 단지 주민이 '대표 사진으로' 올린 사진에 단지 id(cid)를 적어요 · 운영자가 승인(rep=1)한 사진만 목록 사진이 돼요 (-1 대표로는 안 씀)
+    try { await env.DB.prepare("ALTER TABLE dph ADD COLUMN cid TEXT").run(); } catch {}
+    try { await env.DB.prepare("ALTER TABLE dph ADD COLUMN rep INTEGER DEFAULT 0").run(); } catch {}
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS dphv (id TEXT, vid TEXT, wk INTEGER, PRIMARY KEY (id, vid, wk))").run();
     // 좋아요: 로그인한 사람만 · 사진마다 한 사람 한 번 (댓글은 없어요)
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS dphl (id TEXT, uid TEXT, at INTEGER, PRIMARY KEY (id, uid))").run();
@@ -1032,6 +1099,12 @@ export async function handleApi({ request, env, params, ctx }) {
       // 예전 사진은 닉네임이 비어 있어요: 한 번 찾아서 채워 둬요
       for (const r of results || []) if (!r.nk && !r.src && r.uid && r.uid !== "admin") { const dc = await docOf(env, r.uid); r.nk = String(dc.nick || "").slice(0, 12); if (r.nk) await env.DB.prepare("UPDATE dph SET nk = ? WHERE id = ?").bind(r.nk, r.id).run(); }
       return json({ L: (results || []).map((r) => ({ id: r.id, at: r.at, cap: r.cap || "", src: r.src || "", nk: r.src ? "" : r.nk || "", lk: r.lk || 0, wl: r.wl || 0, ml: !!r.ml, mine: !!uid && r.uid === uid })), n: (cnt && cnt.n) || 0, top: top && (top.dl >= 1 || top.lk >= 1) ? { id: top.id, nk: top.nk || "", dl: top.dl || 0, wl: top.wl || 0, lk: top.lk || 0 } : null }, 200, { "cache-control": "no-store" });
+    }
+    // 단지 대표 사진 목록: 승인된 사진 중 단지마다 좋아요가 가장 많은 한 장 · 앱이 한 번 받아 두고 목록 사진을 로드뷰 대신 바로 보여 줘요
+    if (route === "dph/reps" && method === "GET") {
+      const { results } = await env.DB.prepare("SELECT id, cid, nk, (SELECT COUNT(*) FROM dphl l WHERE l.id = dph.id) AS lk, at FROM dph WHERE rep = 1 AND hid = 0 AND cid IS NOT NULL AND cid != '' ORDER BY lk ASC, at ASC LIMIT 5000").all();
+      const m = {}; for (const r of results || []) m[r.cid] = { id: r.id, nk: r.nk || "" };
+      return json({ m }, 200, { "cache-control": "public, max-age=300" });
     }
     // 구 안 이번 주 인기 사진: 동네 여러 곳에서 이번 주 좋아요가 많은 사진 3장 (2개 이상)
     if (route === "dph/top" && method === "GET") {
@@ -1082,7 +1155,8 @@ export async function handleApi({ request, env, params, ctx }) {
       const pc = await personCheck(env, buf);
       if (pc === "block") return json({ error: "person" }, 422);
       const id = rid(10);
-      await env.DB.prepare("INSERT INTO dph (id, d, uid, at, cap, img, nk, rp) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(id, d, uid, Date.now(), cap, buf, String(doc.nick || "").slice(0, 12), pc === "review" ? 1 : 0).run();
+      const rcid = url.searchParams.get("cp") === "1" && /^[A-Za-z0-9_-]{2,20}$/.test(cid) && (adm || (doc.home && doc.home.cid === cid)) ? cid : null;
+      await env.DB.prepare("INSERT INTO dph (id, d, uid, at, cap, img, nk, rp, cid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(id, d, uid, Date.now(), cap, buf, String(doc.nick || "").slice(0, 12), pc === "review" ? 1 : 0, rcid).run();
       return json({ id });
     }
     const dwk = (t) => Math.floor((t + 9 * 36e5 - 4 * 864e5) / (7 * 864e5));
@@ -1193,7 +1267,7 @@ export async function handleApi({ request, env, params, ctx }) {
     if (route === "dph/review") {
       if (!(await isAdmin(env, request))) return json({ error: "admin" }, 403);
       if (method === "GET") {
-        const { results } = await env.DB.prepare("SELECT id, d, nk, cap, rp, hid, at, (SELECT COUNT(*) FROM dphr r WHERE r.id = dph.id) AS nr FROM dph WHERE (src IS NULL OR src = '') AND COALESCE(ok, 0) >= 0 AND rp >= 1 ORDER BY hid DESC, at DESC LIMIT 120").all();
+        const { results } = await env.DB.prepare("SELECT id, d, nk, cap, rp, hid, at, cid, rep, (SELECT COUNT(*) FROM dphr r WHERE r.id = dph.id) AS nr FROM dph WHERE (src IS NULL OR src = '') AND COALESCE(ok, 0) >= 0 AND (rp >= 1 OR (cid IS NOT NULL AND cid != '' AND COALESCE(rep, 0) = 0 AND COALESCE(ok, 0) = 0 AND hid = 0)) ORDER BY hid DESC, at DESC LIMIT 120").all();
         return json({ L: results || [] }, 200, { "cache-control": "no-store" });
       }
       if (method === "POST") {
@@ -1205,6 +1279,8 @@ export async function handleApi({ request, env, params, ctx }) {
         if (a === "hide") { await env.DB.prepare("UPDATE dph SET ok = -1, hid = 1 WHERE id = ?").bind(pid).run(); try { await caches.default.delete(ck); await caches.default.delete(ct); } catch {} }
         else if (a === "del") { await env.DB.prepare("DELETE FROM dph WHERE id = ?").bind(pid).run(); try { await env.DB.prepare("DELETE FROM thumb WHERE k = ?").bind("d-" + pid).run(); } catch {} try { await caches.default.delete(ck); await caches.default.delete(ct); } catch {} }
         else if (a === "ok") await env.DB.prepare("UPDATE dph SET ok = 1, rp = 0, hid = 0 WHERE id = ?").bind(pid).run();
+        else if (a === "rep") await env.DB.prepare("UPDATE dph SET ok = 1, rp = 0, hid = 0, rep = 1 WHERE id = ?").bind(pid).run();
+        else if (a === "norep") await env.DB.prepare("UPDATE dph SET ok = CASE WHEN rp >= 1 THEN ok ELSE 1 END, rep = -1 WHERE id = ?").bind(pid).run();
         else return json({ error: "a" }, 400);
         return json({ ok: 1 });
       }
